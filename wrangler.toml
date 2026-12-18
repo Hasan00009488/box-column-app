@@ -11,7 +11,7 @@ run_worker_first = true
 [[d1_databases]]
 binding = "DB"
 database_name = "box-column-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "06d1c962-9d71-4c0a-8fd4-7270716d823c"
 migrations_dir = "migrations"
 
 [vars]
