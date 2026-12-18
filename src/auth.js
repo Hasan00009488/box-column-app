@@ -1,4 +1,5 @@
-export const PASSWORD_ITERATIONS = 210000;
+// Cloudflare Workers supports at most 100,000 PBKDF2 iterations.
+export const PASSWORD_ITERATIONS = 100000;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const SESSION_COOKIE = '__Host-box-session';
 
