@@ -25,3 +25,5 @@ ADMIN_EMAIL = "hasantahmasebi2004@gmail.com"
 ADMIN_NAME = "حسن"
 # Local development only. NEVER set to "true" in production.
 ALLOW_DEV_AUTH = "false"
+
+# D1 migration runs in the Cloudflare deploy command.
