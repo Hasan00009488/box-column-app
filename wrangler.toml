@@ -16,11 +16,8 @@ database_id = "06d1c962-9d71-4c0a-8fd4-7270716d823c"
 migrations_dir = "migrations"
 
 [vars]
-# Example: hasan-team.cloudflareaccess.com  (no https://)
-ACCESS_TEAM_DOMAIN = "REPLACE_ME.cloudflareaccess.com"
-# Access application Audience (AUD) tag
-ACCESS_AUD = "REPLACE_WITH_ACCESS_AUD"
-# First admin; this exact email is bootstrapped as admin on first login
+# In-app password login is used; Cloudflare Access / Zero Trust is not required.
+# First admin; only this exact email may complete the one-time first-run setup.
 ADMIN_EMAIL = "hasantahmasebi2004@gmail.com"
 ADMIN_NAME = "حسن"
 # Local development only. NEVER set to "true" in production.

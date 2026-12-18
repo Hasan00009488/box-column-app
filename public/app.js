@@ -14,19 +14,89 @@ const priorityName=id=>S.priorities.find(p=>p.id===id)?.name||'بدون اولو
 const canEdit=()=>['admin','editor'].includes(S.me.role);
 const isAdmin=()=>S.me.role==='admin';
 function toast(msg){const t=$('#toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3500);}
+async function authPost(path,body){
+  const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json','x-box-app':'1'},body:JSON.stringify(body),cache:'no-store'});
+  let d; try{d=await r.json();}catch{d={};}
+  if(!r.ok) throw new Error(d.error||'خطا رخ داد');
+  return d;
+}
+function authScreen(setup,adminEmail=''){
+  $('#bottomNav').innerHTML='';
+  $('#app').innerHTML=header(setup?'ساخت حساب مدیر':'ورود به اپ','اپ مونتاژ باکس ستون')+`<main>
+    <form class="card" id="authForm" style="max-width:520px;margin:24px auto">
+      <h2>${setup?'حسن، رمز مدیر را انتخاب کن':'خوش آمدی'}</h2>
+      ${setup?`<p>این صفحه فقط همین یک بار برای ساخت حساب مدیر اصلی است. ایمیل خودت را وارد کن و یک رمز تازه برای همین اپ انتخاب کن.</p>
+      <p class="muted">رمز را برای هیچ‌کس، حتی لوتوس، نفرست و جایی امن یادداشت کن.</p>`:''}
+      <label>ایمیل یا نام کاربری</label>
+      <input name="email" dir="ltr" autocomplete="username" required value="${esc(adminEmail)}">
+      <label>${setup?'رمز تازه اپ':'رمز'}</label>
+      <input name="password" type="password" dir="ltr" autocomplete="${setup?'new-password':'current-password'}" minlength="10" required>
+      ${setup?`<label>تکرار رمز تازه</label><input name="password2" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
+      <p class="muted">دست‌کم ۱۰ نویسه باشد.</p>`:''}
+      <p id="authError" style="color:#b71c1c;font-weight:700"></p>
+      <button class="primary" style="width:100%;min-height:58px">${setup?'ساخت حساب و ورود':'ورود'}</button>
+    </form></main>`;
+  $('#authForm').onsubmit=async e=>{
+    e.preventDefault();
+    const data=Object.fromEntries(new FormData(e.target).entries());
+    const btn=e.target.querySelector('button'); btn.disabled=true;
+    try{
+      if(setup && data.password!==data.password2) throw new Error('رمز و تکرارش یکی نیست');
+      await authPost(setup?'/api/auth/setup':'/api/auth/login',{email:data.email,password:data.password});
+      page='home'; await load();
+    }catch(err){ $('#authError').textContent=err.message; btn.disabled=false; }
+  };
+}
+function changePasswordScreen(){
+  $('#bottomNav').innerHTML='';
+  $('#app').innerHTML=header('تغییر رمز موقت')+`<main>
+    <form class="card" id="changePasswordForm" style="max-width:520px;margin:24px auto">
+      <p>برای ادامه، رمز موقتی را که مدیر داده به یک رمز تازه و شخصی عوض کن.</p>
+      <label>رمز موقت فعلی</label><input name="currentPassword" type="password" dir="ltr" autocomplete="current-password" required>
+      <label>رمز تازه</label><input name="newPassword" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
+      <label>تکرار رمز تازه</label><input name="newPassword2" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
+      <p id="authError" style="color:#b71c1c;font-weight:700"></p>
+      <button class="primary" style="width:100%;min-height:58px">ذخیره رمز تازه</button>
+      <button type="button" style="width:100%;margin-top:10px" onclick="logout()">خروج</button>
+    </form></main>`;
+  $('#changePasswordForm').onsubmit=async e=>{
+    e.preventDefault();
+    const data=Object.fromEntries(new FormData(e.target).entries());
+    const btn=e.target.querySelector('button.primary'); btn.disabled=true;
+    try{
+      if(data.newPassword!==data.newPassword2) throw new Error('رمز تازه و تکرارش یکی نیست');
+      await authPost('/api/auth/change-password',{currentPassword:data.currentPassword,newPassword:data.newPassword});
+      toast('رمز عوض شد'); page='home'; await load();
+    }catch(err){ $('#authError').textContent=err.message; btn.disabled=false; }
+  };
+}
+window.logout=async()=>{
+  try{ await authPost('/api/auth/logout',{}); }catch{}
+  S=null; page='home'; await load();
+};
 async function load(){
   const r=await fetch('/api/state',{cache:'no-store'});
   let d; try{d=await r.json();}catch{location.reload();return;}
-  if(!r.ok){$('#app').innerHTML=`<main><div class="card"><h2>دسترسی ممکن نیست</h2><p>${esc(d.error||'خطا')}</p></div></main>`;return;}
+  if(!r.ok){
+    if(d.code==='PASSWORD_CHANGE_REQUIRED'){changePasswordScreen();return;}
+    if(r.status===401){
+      let st={setupRequired:false};
+      try{ st=await (await fetch('/api/auth/status',{cache:'no-store'})).json(); }catch{}
+      if(st.me?.must_change_password){changePasswordScreen();return;}
+      authScreen(!!st.setupRequired,st.adminEmail||'');
+      return;
+    }
+    $('#app').innerHTML=`<main><div class="card"><h2>دسترسی ممکن نیست</h2><p>${esc(d.error||'خطا')}</p></div></main>`;return;
+  }
   S=d; reportMonth=reportMonth||thisMonth(); calMonth=calMonth||thisMonth(); render();
 }
 let actionBusy=false;
 async function action(type,payload={}){
   if(actionBusy){toast('درخواست قبلی هنوز در حال انجام است');return;}
   actionBusy=true;
-  const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':crypto.randomUUID()},body:JSON.stringify({type,payload})});
+  const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':crypto.randomUUID(),'x-box-app':'1'},body:JSON.stringify({type,payload})});
   let d; try{d=await r.json();}catch{location.reload();return;}
-  if(!r.ok){actionBusy=false;toast(d.error||'خطا رخ داد');throw new Error(d.error);}
+  if(!r.ok){actionBusy=false;toast(d.error||'خطا رخ داد');if(r.status===401||d.code==='PASSWORD_CHANGE_REQUIRED')await load();throw new Error(d.error);}
   toast('ثبت شد'); await load(); actionBusy=false; return d.result;
 }
 function splitShares(total){const sign=total<0?-1:1,a=Math.abs(total),b=Math.floor(a/3),r=a%3;return[0,1,2].map(i=>sign*(b+(i<r?1:0)));}
@@ -49,6 +119,7 @@ function homePage(){
   const cards=[['register','ثبت ستون'],['columns','ستون‌ها'],['projects','پروژه، فاز و اولویت'],['invoices','صورت‌وضعیت ماهانه'],['report','گزارش ماهانه'],['calendar','تقویم'],['notes','یادداشت روزانه'],['expenses','هزینه‌ها'],['attendance','حضور و غیاب'],['payments','دریافتی‌ها و مساعده'],['compare','مقایسه پروژه‌ها']];
   if(isAdmin())cards.push(['settings','تنظیمات، دسترسی و پشتیبان']);
   return header('رصین سازه','اپ مونتاژ باکس ستون')+`<main>
+    <div class="card row"><div>وارد شده با <b>${esc(S.me.display_name||S.me.email)}</b><br><span class="muted" dir="ltr">${esc(S.me.email)}</span></div><button class="fixed" onclick="logout()">خروج</button></div>
     <div class="grid">
       <div class="card"><div class="muted">امروز</div><div class="big">${fmt(d.count)} ستون</div><div>${kg(d.grams)} کیلو • ${fmt(d.amount)} تومان</div></div>
       <div class="card"><div class="muted">این ماه</div><div class="big">${fmt(m.count)} ستون</div><div>${kg(m.grams)} کیلو • ${fmt(m.amount)} تومان</div></div>
@@ -227,17 +298,25 @@ function comparePage(){
 function settingsPage(){
   if(!isAdmin())return header('تنظیمات')+'<main><div class="card">فقط مدیر اصلی به این بخش دسترسی دارد.</div></main>';
   return header('تنظیمات و دسترسی')+`<main>
-  <div class="card"><h3>شریک‌ها و دسترسی</h3><p class="muted">بعد از افزودن ایمیل در اپ، همان ایمیل را در Cloudflare Access هم مجاز کنید.</p>
+  <div class="card"><h3>شریک‌ها و دسترسی</h3><p class="muted">برای هر شریک نام کاربری و یک رمز موقت بساز. شریک در اولین ورود مجبور است رمز موقت را عوض کند. قطع دسترسی، نشست او را همان لحظه باطل می‌کند.</p>
   ${S.users.map(u=>`<form data-action="user.update" class="card" style="background:#fafafa"><input type="hidden" name="id" value="${u.id}">
     <b dir="ltr">${esc(u.email)}</b><input name="display_name" value="${esc(u.display_name)}" placeholder="نام">
     <div class="row"><select name="role"><option value="admin" ${u.role==='admin'?'selected':''}>مدیر اصلی</option><option value="editor" ${u.role==='editor'?'selected':''}>ثبت و ویرایش</option><option value="viewer" ${u.role==='viewer'?'selected':''}>فقط مشاهده</option></select>
     <select name="partner_slot"><option value="">بدون جای شریک</option>${[1,2,3].map(i=>`<option value="${i}" ${u.partner_slot===i?'selected':''}>شریک ${i}</option>`).join('')}</select>
     <select name="is_active"><option value="1" ${u.is_active?'selected':''}>فعال</option><option value="0" ${!u.is_active?'selected':''}>قطع دسترسی</option></select>
-    <button class="fixed">ذخیره</button></div></form>`).join('')}
-  <form data-action="user.create"><h4>افزودن شخص</h4><input name="email" dir="ltr" type="email" placeholder="email@example.com" required>
-  <input name="display_name" placeholder="نام"><div class="row"><select name="role"><option value="viewer">فقط مشاهده</option><option value="editor">ثبت و ویرایش</option></select>
+    <button class="fixed">ذخیره</button></div></form>
+    ${u.role!=='admin'?`<form data-action="user.resetPassword" class="row" style="margin:-4px 0 14px"><input type="hidden" name="id" value="${u.id}">
+      <input name="password" type="password" dir="ltr" autocomplete="new-password" minlength="10" placeholder="رمز موقت تازه" required>
+      <button class="fixed">بازنشانی رمز</button></form>`:''}`).join('')}
+  <form data-action="user.create"><h4>افزودن شخص</h4><input name="email" dir="ltr" type="email" placeholder="ایمیل یا نام کاربری" required>
+  <input name="display_name" placeholder="نام"><input name="password" type="password" dir="ltr" autocomplete="new-password" minlength="10" placeholder="رمز موقت (دست‌کم ۱۰ نویسه)" required><div class="row"><select name="role"><option value="viewer">فقط مشاهده</option><option value="editor">ثبت و ویرایش</option></select>
   <select name="partner_slot"><option value="">بدون جای شریک</option>${[1,2,3].map(i=>`<option value="${i}">شریک ${i}</option>`).join('')}</select></div>
   <button class="primary">افزودن دسترسی</button></form></div>
+  <div class="card"><h3>تغییر رمز مدیر</h3>
+  <form id="adminChangePassword"><input name="currentPassword" type="password" dir="ltr" autocomplete="current-password" placeholder="رمز فعلی" required>
+  <input name="newPassword" type="password" dir="ltr" autocomplete="new-password" minlength="10" placeholder="رمز تازه" required>
+  <button class="primary">تغییر رمز من</button></form>
+  <button style="margin-top:10px" onclick="logout()">خروج از حساب</button></div>
   <div class="card"><h3>پشتیبان</h3><p>پس از هر تغییر، پشتیبان خودکار ساخته و ۲۰ نسخه آخر نگه داشته می‌شود.</p>
   <button class="primary" onclick="action('backup.create',{})">پشتیبان دستی</button>
   ${S.backups.map(b=>`<p>${esc(b.kind)} — ${new Date(b.created_at).toLocaleString('fa-IR')} — ${fmt(b.size)} بایت
@@ -247,6 +326,10 @@ function settingsPage(){
   </main>`;
 }
 function bindForms(){
+  const acp=$('#adminChangePassword');
+  if(acp)acp.onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(acp).entries());
+    try{await authPost('/api/auth/change-password',data);toast('رمز مدیر عوض شد');acp.reset();}
+    catch(err){toast(err.message);}};
   document.querySelectorAll('form[data-action]').forEach(form=>{
     form.onsubmit=async e=>{
       e.preventDefault();

@@ -1,66 +1,111 @@
 import { splitShares, normalizeCode, amountFor, isValidJalaliDate, monthOf, requireRole } from './lib.js';
+import { SESSION_TTL_MS, clearSessionCookie, hashPassword, isValidUsername, newSessionToken, normalizeUsername, parseCookies, redactSecrets, sessionCookie, sha256Base64Url, validatePassword, verifyPassword, SESSION_COOKIE } from './auth.js';
 
-const json = (data, status=200) => new Response(JSON.stringify(data), {status, headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
+const json = (data, status=200, extraHeaders={}) => new Response(JSON.stringify(data), {status, headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',...extraHeaders}});
 const now = () => Date.now();
 const uid = () => crypto.randomUUID();
 const TABLES = ['users','projects','phases','priorities','box_columns','company_payments','partner_payouts','expenses','attendance','daily_notes','invoices','invoice_columns'];
-let jwksCache = {at:0, keys:null};
-
-function b64urlToBytes(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4)s+='='; const bin=atob(s); return Uint8Array.from(bin,c=>c.charCodeAt(0)); }
-function b64urlJson(s){ return JSON.parse(new TextDecoder().decode(b64urlToBytes(s))); }
-
-async function verifyAccessJwt(request, env){
-  if(env.ALLOW_DEV_AUTH==='true'){
-    const dev=request.headers.get('x-dev-email');
-    if(dev) return dev.trim().toLowerCase();
-  }
-  const token=request.headers.get('cf-access-jwt-assertion');
-  if(!token) { const e=new Error('ورود لازم است'); e.status=401; throw e; }
-  const team=env.ACCESS_TEAM_DOMAIN;
-  if(!team || team.includes('REPLACE') || !env.ACCESS_AUD || env.ACCESS_AUD.includes('REPLACE')){
-    const e=new Error('تنظیمات ورود کامل نیست'); e.status=500; throw e;
-  }
-  const parts=token.split('.'); if(parts.length!==3) throw Object.assign(new Error('توکن نامعتبر است'),{status:401});
-  let header,payload; try{header=b64urlJson(parts[0]);payload=b64urlJson(parts[1]);}catch{throw Object.assign(new Error('توکن نامعتبر است'),{status:401});}
-  const iss=`https://${team}`;
-  if(payload.iss!==iss) throw Object.assign(new Error('صادرکننده توکن نامعتبر است'),{status:401});
-  const auds=Array.isArray(payload.aud)?payload.aud:[payload.aud];
-  if(!auds.includes(env.ACCESS_AUD)) throw Object.assign(new Error('مخاطب توکن نامعتبر است'),{status:401});
-  if(payload.nbf && payload.nbf*1000>Date.now()) throw Object.assign(new Error('توکن هنوز معتبر نیست'),{status:401});
-  if(!payload.exp || payload.exp*1000<=Date.now()) throw Object.assign(new Error('نشست تمام شده است'),{status:401});
-  if(header.alg!=='RS256') throw Object.assign(new Error('الگوریتم توکن نامعتبر است'),{status:401});
-  if(!jwksCache.keys || Date.now()-jwksCache.at>3600_000){
-    const r=await fetch(`https://${team}/cdn-cgi/access/certs`);
-    if(!r.ok) throw Object.assign(new Error('دریافت کلید ورود ناموفق بود'),{status:502});
-    jwksCache={at:Date.now(),keys:(await r.json()).keys||[]};
-  }
-  let jwk=jwksCache.keys.find(k=>k.kid===header.kid);
-  if(!jwk){const r=await fetch(`https://${team}/cdn-cgi/access/certs`); if(r.ok){jwksCache={at:Date.now(),keys:(await r.json()).keys||[]}; jwk=jwksCache.keys.find(k=>k.kid===header.kid);}}
-  if(!jwk) throw Object.assign(new Error('کلید توکن پیدا نشد'),{status:401});
-  const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
-  const ok=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,b64urlToBytes(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]));
-  if(!ok) throw Object.assign(new Error('امضای توکن نامعتبر است'),{status:401});
-  const email=String(payload.email||'').trim().toLowerCase();
-  if(!email) throw Object.assign(new Error('ایمیل در توکن نیست'),{status:401});
-  return email;
+function httpError(message,status=400,code){ return Object.assign(new Error(message),{status,code}); }
+function publicUser(u){
+  if(!u) return null;
+  return {id:u.id,email:u.email,display_name:u.display_name,role:u.role,partner_slot:u.partner_slot,is_active:u.is_active,
+    must_change_password:u.must_change_password?1:0,has_password:u.password_hash?1:0};
 }
-
-async function currentUser(env,email){
-  let user=await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first();
-  if(!user && env.ADMIN_EMAIL && email===String(env.ADMIN_EMAIL).trim().toLowerCase()){
-    const t=now();
-    await env.DB.prepare('INSERT INTO users(id,email,display_name,role,partner_slot,is_active,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?)')
-      .bind(uid(),email,env.ADMIN_NAME||'مدیر','admin',t,t).run();
-    user=await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first();
+function adminEmail(env){ return normalizeUsername(env.ADMIN_EMAIL); }
+async function setupRequired(env){
+  const row=await env.DB.prepare('SELECT COUNT(*) n FROM users WHERE password_hash IS NOT NULL').first();
+  return !row?.n;
+}
+async function createSession(env,userId){
+  const token=newSessionToken();
+  const id=await sha256Base64Url(token);
+  const t=now();
+  await env.DB.prepare('DELETE FROM sessions WHERE expires_at<=?').bind(t).run();
+  await env.DB.prepare('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at) VALUES(?,?,?,?,?)')
+    .bind(id,userId,t,t,t+SESSION_TTL_MS).run();
+  return token;
+}
+async function sessionUser(request,env,{allowMustChange=false}={}){
+  // Local-only escape hatch: even if the flag is set, it is ignored off localhost.
+  const host=new URL(request.url).hostname;
+  if(env.ALLOW_DEV_AUTH==='true' && ['localhost','127.0.0.1','::1'].includes(host)){
+    const dev=normalizeUsername(request.headers.get('x-dev-email'));
+    if(dev){
+      let user=await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(dev).first();
+      if(!user && dev===adminEmail(env)){
+        const t=now();
+        await env.DB.prepare('INSERT INTO users(id,email,display_name,role,partner_slot,is_active,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?)')
+          .bind(uid(),dev,env.ADMIN_NAME||'مدیر','admin',t,t).run();
+        user=await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(dev).first();
+      }
+      if(user?.is_active) return {user,sessionId:null,dev:true};
+    }
   }
-  if(!user || !user.is_active) throw Object.assign(new Error('دسترسی شما فعال نیست؛ با مدیر هماهنگ کنید'),{status:403});
-  return user;
+  const token=parseCookies(request.headers.get('cookie'))[SESSION_COOKIE];
+  if(!token) throw httpError('ورود لازم است',401,'AUTH_REQUIRED');
+  const sessionId=await sha256Base64Url(token);
+  const row=await env.DB.prepare(`SELECT s.id AS session_id,s.expires_at,s.last_seen_at,u.*
+    FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=?`).bind(sessionId).first();
+  if(!row || row.expires_at<=now() || !row.is_active){
+    if(row) await env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(sessionId).run().catch(()=>{});
+    throw httpError('نشست شما تمام شده است؛ دوباره وارد شوید',401,'AUTH_REQUIRED');
+  }
+  if(row.must_change_password && !allowMustChange)
+    throw httpError('برای ادامه، رمز موقت را عوض کنید',403,'PASSWORD_CHANGE_REQUIRED');
+  if(now()-row.last_seen_at>3600_000)
+    await env.DB.prepare('UPDATE sessions SET last_seen_at=? WHERE id=?').bind(now(),sessionId).run().catch(()=>{});
+  const {session_id,expires_at,last_seen_at,...user}=row;
+  return {user,sessionId};
+}
+async function attemptKey(request,username){
+  const ip=request.headers.get('cf-connecting-ip')||String(request.headers.get('x-forwarded-for')||'').split(',')[0].trim()||'unknown';
+  return sha256Base64Url(normalizeUsername(username)+'\n'+ip);
+}
+async function checkLoginLock(env,key){
+  const row=await env.DB.prepare('SELECT * FROM login_attempts WHERE attempt_key=?').bind(key).first();
+  if(row?.locked_until && row.locked_until>now())
+    throw httpError('تلاش‌های ورود زیاد بوده است؛ چند دقیقه بعد دوباره امتحان کنید',429,'LOGIN_LOCKED');
+  return row;
+}
+async function recordLoginFailure(env,key){
+  const t=now(), windowMs=15*60_000;
+  const row=await env.DB.prepare('SELECT * FROM login_attempts WHERE attempt_key=?').bind(key).first();
+  const fresh=!row || t-row.window_started_at>windowMs;
+  const failures=fresh?1:row.failures+1;
+  const lockedUntil=failures>=5?t+15*60_000:null;
+  await env.DB.prepare(`INSERT INTO login_attempts(attempt_key,failures,window_started_at,locked_until,updated_at) VALUES(?,?,?,?,?)
+    ON CONFLICT(attempt_key) DO UPDATE SET failures=excluded.failures,window_started_at=excluded.window_started_at,
+    locked_until=excluded.locked_until,updated_at=excluded.updated_at`)
+    .bind(key,failures,fresh?t:row.window_started_at,lockedUntil,t).run();
+}
+async function clearLoginFailures(env,key){
+  await env.DB.prepare('DELETE FROM login_attempts WHERE attempt_key=?').bind(key).run();
+}
+function requireSameOrigin(request,url){
+  const origin=request.headers.get('origin');
+  const referer=request.headers.get('referer');
+  const source=origin||referer;
+  if(source){
+    try{ if(new URL(source).host!==url.host) throw httpError('درخواست نامعتبر است',403); }
+    catch(e){ if(e.status) throw e; throw httpError('درخواست نامعتبر است',403); }
+  }
+  // Browsers send Origin on POST; this custom header also blocks simple cross-site form posts.
+  if(request.headers.get('x-box-app')!=='1') throw httpError('درخواست نامعتبر است',403);
+}
+async function readJson(request){
+  try{ return await request.json(); }
+  catch{ throw httpError('درخواست نامعتبر است',400); }
 }
 
 async function all(env,sql,...binds){ return (await env.DB.prepare(sql).bind(...binds).all()).results||[]; }
 async function snapshot(env,kind='auto'){
   const data={};
-  for(const t of TABLES) data[t]=await all(env,`SELECT * FROM ${t}`);
+  for(const t of TABLES){
+    // Password hashes/salts and session material never enter a backup file.
+    data[t]=t==='users'
+      ? await all(env,'SELECT id,email,display_name,role,partner_slot,is_active,created_at,updated_at FROM users')
+      : await all(env,`SELECT * FROM ${t}`);
+  }
   const payload=JSON.stringify({version:1,created_at:now(),data});
   await env.DB.prepare('INSERT INTO backups(id,kind,label,payload,created_at) VALUES(?,?,?,?,?)')
     .bind(uid(),kind,new Date().toISOString(),payload,now()).run();
@@ -79,7 +124,7 @@ function text(v,name){ const s=String(v??'').trim(); if(!s) throw Object.assign(
 
 async function getState(env,user){
   const [users,projects,phases,priorities,columns,payments,payouts,expenses,attendance,notes,invoices,invoiceColumns,backups,events]=await Promise.all([
-    all(env,'SELECT id,email,display_name,role,partner_slot,is_active FROM users ORDER BY partner_slot IS NULL,partner_slot,email'),
+    all(env,'SELECT id,email,display_name,role,partner_slot,is_active,must_change_password,(password_hash IS NOT NULL) AS has_password FROM users ORDER BY partner_slot IS NULL,partner_slot,email'),
     all(env,'SELECT * FROM projects WHERE archived=0 ORDER BY created_at'),
     all(env,'SELECT * FROM phases ORDER BY sort_order,created_at'),
     all(env,'SELECT * FROM priorities ORDER BY sort_order,created_at'),
@@ -95,7 +140,7 @@ async function getState(env,user){
     user.role==='admin'?all(env,'SELECT * FROM events ORDER BY created_at DESC LIMIT 100'):Promise.resolve([]),
   ]);
   const total=columns.reduce((s,c)=>s+c.amount,0);
-  return {me:user,users:user.role==='admin'?users:users.map(u=>({...u,email:''})),projects,phases,priorities,columns,payments,payouts,expenses,attendance,notes,invoices,invoiceColumns,backups,events,
+  return {me:publicUser(user),users:user.role==='admin'?users:users.map(u=>({...u,email:''})),projects,phases,priorities,columns,payments,payouts,expenses,attendance,notes,invoices,invoiceColumns,backups,events,
     summary:{totalAmount:total,totalGrams:columns.reduce((s,c)=>s+c.weight_grams,0),shares:splitShares(total)}};
 }
 
@@ -232,19 +277,54 @@ async function doAction(env,user,type,p){
       return {};
     }
     case 'user.create': {
-      const email=text(p.email,'ایمیل').toLowerCase();
-      await run('INSERT INTO users(id,email,display_name,role,partner_slot,is_active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)',
-        uid(),email,p.display_name||'',p.role==='editor'?'editor':'viewer',p.partner_slot?int(p.partner_slot,'جای شریک'):null,t,t);
+      const email=normalizeUsername(text(p.email,'نام کاربری یا ایمیل'));
+      if(!isValidUsername(email)) throw httpError('نام کاربری یا ایمیل معتبر نیست',400);
+      if(email===adminEmail(env)) throw httpError('این ایمیل برای مدیر اصلی است',409);
+      const password=validatePassword(p.password);
+      const hashed=await hashPassword(password);
+      try{
+        await run(`INSERT INTO users(id,email,display_name,role,partner_slot,is_active,password_hash,password_salt,password_iterations,password_updated_at,must_change_password,created_at,updated_at)
+          VALUES(?,?,?,?,?,1,?,?,?,?,1,?,?)`,
+          uid(),email,String(p.display_name||'').trim(),p.role==='editor'?'editor':'viewer',
+          p.partner_slot?slot(p.partner_slot):null,hashed.password_hash,hashed.password_salt,hashed.password_iterations,t,t,t);
+      }catch(e){
+        if(String(e.message).includes('UNIQUE')) throw httpError('این نام کاربری قبلاً ثبت شده یا جای این شریک پر است',409);
+        throw e;
+      }
       return {};
     }
     case 'user.update': {
       const target=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(p.id).first();
-      if(!target) throw Object.assign(new Error('کاربر پیدا نشد'),{status:404});
-      if(target.role==='admin' && (p.role!=='admin' || p.is_active===0 || p.is_active===false))
-        throw Object.assign(new Error('دسترسی مدیر اصلی کم یا قطع نمی‌شود'),{status:409});
-      await run('UPDATE users SET display_name=?,role=?,partner_slot=?,is_active=?,updated_at=? WHERE id=?',
-        p.display_name??target.display_name,p.role||target.role,p.partner_slot===undefined?target.partner_slot:(p.partner_slot||null),
-        p.is_active===undefined?target.is_active:(p.is_active?1:0),t,p.id);
+      if(!target) throw httpError('کاربر پیدا نشد',404);
+      const nextRole=p.role||target.role;
+      const nextActive=p.is_active===undefined?target.is_active:(p.is_active?1:0);
+      if(target.role==='admin' && (nextRole!=='admin' || !nextActive))
+        throw httpError('دسترسی مدیر اصلی کم یا قطع نمی‌شود',409);
+      if(target.role!=='admin' && nextRole==='admin')
+        throw httpError('فقط یک مدیر اصلی وجود دارد',409);
+      if(!['admin','editor','viewer'].includes(nextRole)) throw httpError('نقش معتبر نیست',400);
+      try{
+        await run('UPDATE users SET display_name=?,role=?,partner_slot=?,is_active=?,updated_at=? WHERE id=?',
+          p.display_name??target.display_name,nextRole,
+          p.partner_slot===undefined?target.partner_slot:(p.partner_slot?slot(p.partner_slot):null),
+          nextActive,t,p.id);
+      }catch(e){
+        if(String(e.message).includes('UNIQUE')) throw httpError('جای این شریک قبلاً پر شده است',409);
+        throw e;
+      }
+      if(!nextActive) await run('DELETE FROM sessions WHERE user_id=?',p.id);
+      return {};
+    }
+    case 'user.resetPassword': {
+      const target=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(p.id).first();
+      if(!target) throw httpError('کاربر پیدا نشد',404);
+      if(target.role==='admin') throw httpError('رمز مدیر اصلی از بخش تغییر رمز عوض می‌شود',409);
+      const hashed=await hashPassword(validatePassword(p.password));
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE users SET password_hash=?,password_salt=?,password_iterations=?,password_updated_at=?,must_change_password=1,updated_at=? WHERE id=?`)
+          .bind(hashed.password_hash,hashed.password_salt,hashed.password_iterations,t,t,p.id),
+        env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(p.id),
+      ]);
       return {};
     }
     case 'backup.create': await snapshot(env,'manual'); return {};
@@ -255,7 +335,7 @@ async function doAction(env,user,type,p){
       const parsed=JSON.parse(b.payload); const data=parsed.data;
       if(!data || TABLES.some(table=>!Array.isArray(data[table]))) throw Object.assign(new Error('فایل پشتیبان کامل نیست'),{status:400});
       data.users=await all(env,'SELECT * FROM users'); // access changes are never revived by restore
-      const stmts=[];
+      const stmts=[env.DB.prepare('DELETE FROM sessions')];
       for(const table of [...TABLES].reverse()) stmts.push(env.DB.prepare(`DELETE FROM ${table}`));
       for(const table of TABLES){
         for(const row of data[table]||[]){
@@ -282,22 +362,107 @@ export default {
       return new Response(res.body,{status:res.status,headers:h});
     }
     try{
-      const email=await verifyAccessJwt(request,env);
-      const user=await currentUser(env,email);
+      if(url.pathname==='/api/auth/status' && request.method==='GET'){
+        const needsSetup=await setupRequired(env);
+        let me=null;
+        try{ me=publicUser((await sessionUser(request,env,{allowMustChange:true})).user); }catch{}
+        return json({setupRequired:needsSetup,authenticated:!!me,me,
+          ...(needsSetup?{adminEmail:adminEmail(env)}:{})});
+      }
+      if(url.pathname==='/api/auth/setup' && request.method==='POST'){
+        requireSameOrigin(request,url);
+        const body=await readJson(request);
+        const email=normalizeUsername(body.email);
+        const key=await attemptKey(request,email);
+        await checkLoginLock(env,key);
+        if(!(await setupRequired(env)) || email!==adminEmail(env)){
+          await recordLoginFailure(env,key);
+          throw httpError('ساخت حساب مدیر در دسترس نیست',403,'SETUP_CLOSED');
+        }
+        const hashed=await hashPassword(validatePassword(body.password));
+        const t=now(); let user=null;
+        const existing=await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first();
+        try{
+          if(existing){
+            if(existing.role!=='admin' || existing.password_hash) throw httpError('ساخت حساب مدیر در دسترس نیست',403,'SETUP_CLOSED');
+            const r=await env.DB.prepare(`UPDATE users SET display_name=?,is_active=1,password_hash=?,password_salt=?,password_iterations=?,password_updated_at=?,must_change_password=0,updated_at=?
+              WHERE id=? AND password_hash IS NULL`)
+              .bind(env.ADMIN_NAME||existing.display_name||'مدیر',hashed.password_hash,hashed.password_salt,hashed.password_iterations,t,t,existing.id).run();
+            if(!r.meta?.changes) throw httpError('ساخت حساب مدیر در دسترس نیست',403,'SETUP_CLOSED');
+          }else{
+            await env.DB.prepare(`INSERT INTO users(id,email,display_name,role,partner_slot,is_active,password_hash,password_salt,password_iterations,password_updated_at,must_change_password,created_at,updated_at)
+              VALUES(?,?,?,?,1,1,?,?,?,?,0,?,?)`)
+              .bind(uid(),email,env.ADMIN_NAME||'مدیر','admin',hashed.password_hash,hashed.password_salt,hashed.password_iterations,t,t,t).run();
+          }
+        }catch(e){
+          if(String(e.message).includes('UNIQUE')) throw httpError('ساخت حساب مدیر در دسترس نیست',403,'SETUP_CLOSED');
+          throw e;
+        }
+        user=await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first();
+        await clearLoginFailures(env,key);
+        await event(env,user,'auth.setup','');
+        const token=await createSession(env,user.id);
+        return json({ok:true,me:publicUser(user)},200,{'set-cookie':sessionCookie(token)});
+      }
+      if(url.pathname==='/api/auth/login' && request.method==='POST'){
+        requireSameOrigin(request,url);
+        const body=await readJson(request);
+        const email=normalizeUsername(body.email);
+        const key=await attemptKey(request,email);
+        await checkLoginLock(env,key);
+        const user=await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first();
+        const ok=await verifyPassword(body.password,user);
+        if(!user || !user.is_active || !ok){
+          await recordLoginFailure(env,key);
+          throw httpError('نام کاربری یا رمز اشتباه است',401,'BAD_CREDENTIALS');
+        }
+        await clearLoginFailures(env,key);
+        await event(env,user,'auth.login','');
+        const token=await createSession(env,user.id);
+        return json({ok:true,me:publicUser(user)},200,{'set-cookie':sessionCookie(token)});
+      }
+      if(url.pathname==='/api/auth/logout' && request.method==='POST'){
+        requireSameOrigin(request,url);
+        try{
+          const {user,sessionId}=await sessionUser(request,env,{allowMustChange:true});
+          if(sessionId) await env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(sessionId).run();
+          await event(env,user,'auth.logout','').catch(()=>{});
+        }catch{}
+        return json({ok:true},200,{'set-cookie':clearSessionCookie()});
+      }
+      if(url.pathname==='/api/auth/change-password' && request.method==='POST'){
+        requireSameOrigin(request,url);
+        const {user,sessionId}=await sessionUser(request,env,{allowMustChange:true});
+        const body=await readJson(request);
+        if(!(await verifyPassword(body.currentPassword,user)))
+          throw httpError('رمز فعلی اشتباه است',401,'BAD_CREDENTIALS');
+        const next=validatePassword(body.newPassword);
+        if(next===String(body.currentPassword||'')) throw httpError('رمز جدید باید با رمز فعلی فرق داشته باشد',400);
+        const hashed=await hashPassword(next); const t=now();
+        await env.DB.batch([
+          env.DB.prepare(`UPDATE users SET password_hash=?,password_salt=?,password_iterations=?,password_updated_at=?,must_change_password=0,updated_at=? WHERE id=?`)
+            .bind(hashed.password_hash,hashed.password_salt,hashed.password_iterations,t,t,user.id),
+          ...(sessionId?[env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND id<>?').bind(user.id,sessionId)]:[]),
+        ]);
+        await event(env,user,'auth.changePassword','');
+        return json({ok:true});
+      }
+
+      const {user}=await sessionUser(request,env);
+      const email=user.email;
       if(url.pathname==='/api/state' && request.method==='GET') return json(await getState(env,user));
       if(url.pathname.startsWith('/api/backups/') && url.pathname.endsWith('/download')){
         requireRole(user,['admin']);
         const id=url.pathname.split('/')[3];
         const b=await env.DB.prepare('SELECT * FROM backups WHERE id=?').bind(id).first();
         if(!b) return json({error:'پشتیبان پیدا نشد'},404);
-        return new Response(b.payload,{headers:{'content-type':'application/json','content-disposition':`attachment; filename="box-backup-${b.created_at}.json"`,'cache-control':'no-store'}});
+        return new Response(b.payload,{headers:{'content-type':'application/json','content-disposition':`attachment; filename="box-backup-${b.created_at}.json"`,'cache-control':'no-store','x-content-type-options':'nosniff'}});
       }
       if(url.pathname==='/api/action' && request.method==='POST'){
-        const origin=request.headers.get('origin');
-        if(origin && new URL(origin).host!==url.host) return json({error:'درخواست نامعتبر است'},403);
+        requireSameOrigin(request,url);
         const key=request.headers.get('idempotency-key');
-        const body=await request.json();
-        const reqHash=JSON.stringify(body);
+        const body=await readJson(request);
+        const reqHash=await sha256Base64Url(JSON.stringify(body));
         if(key){
           const old=await env.DB.prepare('SELECT response FROM idempotency_keys WHERE actor_email=? AND key=?').bind(email,key).first();
           if(old){
@@ -312,7 +477,7 @@ export default {
         let result;
         try{ result=await doAction(env,user,body.type,body.payload||{}); }
         catch(e){ if(key) await env.DB.prepare('DELETE FROM idempotency_keys WHERE actor_email=? AND key=?').bind(email,key).run().catch(()=>{}); throw e; }
-        await event(env,user,body.type,JSON.stringify(body.payload||{}).slice(0,300));
+        await event(env,user,body.type,JSON.stringify(redactSecrets(body.payload||{})).slice(0,300));
         if(body.type!=='backup.restore') { try{ await snapshot(env,'auto'); }catch(e){ console.error('backup failed',e.message); } }
         const response={ok:true,result};
         if(key) await env.DB.prepare('UPDATE idempotency_keys SET response=? WHERE actor_email=? AND key=?').bind(JSON.stringify({hash:reqHash,response}),email,key).run();
@@ -320,7 +485,7 @@ export default {
       }
       return json({error:'مسیر پیدا نشد'},404);
     }catch(e){
-      return json({error:e.message||'خطای سرور'},e.status||500);
+      return json({error:e.message||'خطای سرور',code:e.code||null},e.status||500,e.code==='AUTH_REQUIRED'?{'set-cookie':clearSessionCookie()}:{});
     }
   }
 };
