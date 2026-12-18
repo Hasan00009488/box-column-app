@@ -27,3 +27,4 @@ ADMIN_NAME = "حسن"
 ALLOW_DEV_AUTH = "false"
 
 # D1 migration runs in the Cloudflare deploy command.
+# Retry deploy after migration command setup.
