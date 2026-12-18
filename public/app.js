@@ -38,7 +38,7 @@ function authScreen(setup,adminEmail=''){
       ${setup?`<p>این صفحه فقط همین یک بار برای ساخت حساب مدیر اصلی است. ایمیل خودت را وارد کن و یک رمز تازه برای همین اپ انتخاب کن.</p>
       <p class="muted">رمز را برای هیچ‌کس، حتی لوتوس، نفرست و جایی امن یادداشت کن.</p>`:''}
       <label>ایمیل یا نام کاربری</label>
-      <input name="email" dir="ltr" autocomplete="username" required value="${esc(adminEmail)}">
+      <input name="email" dir="ltr" type="text" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required value="${esc(adminEmail)}">
       <label>${setup?'رمز تازه اپ':'رمز'}</label>
       <input name="password" type="password" dir="ltr" autocomplete="${setup?'new-password':'current-password'}" minlength="10" required>
       ${setup?`<label>تکرار رمز تازه</label><input name="password2" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
@@ -333,7 +333,7 @@ function settingsPage(){
     ${u.role!=='admin'?`<form data-action="user.resetPassword" class="row" style="margin:-4px 0 14px"><input type="hidden" name="id" value="${u.id}">
       <input name="password" type="password" dir="ltr" autocomplete="new-password" minlength="10" placeholder="رمز موقت تازه" required>
       <button class="fixed">بازنشانی رمز</button></form>`:''}`).join('')}
-  <form data-action="user.create"><h4>افزودن شخص</h4><input name="email" dir="ltr" type="email" placeholder="ایمیل یا نام کاربری" required>
+  <form data-action="user.create"><h4>افزودن شخص</h4><input name="email" dir="ltr" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ایمیل یا نام کاربری (مثل amin)" required>
   <input name="display_name" placeholder="نام"><input name="password" type="password" dir="ltr" autocomplete="new-password" minlength="10" placeholder="رمز موقت (دست‌کم ۱۰ نویسه)" required><div class="row"><select name="role"><option value="viewer">فقط مشاهده</option><option value="editor">ثبت و ویرایش</option></select>
   <select name="partner_slot"><option value="">بدون جای شریک</option>${[1,2,3].map(i=>`<option value="${i}">شریک ${i}</option>`).join('')}</select></div>
   <button class="primary">افزودن دسترسی</button></form></div>
