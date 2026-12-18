@@ -20,7 +20,7 @@ ACCESS_TEAM_DOMAIN = "REPLACE_ME.cloudflareaccess.com"
 # Access application Audience (AUD) tag
 ACCESS_AUD = "REPLACE_WITH_ACCESS_AUD"
 # First admin; this exact email is bootstrapped as admin on first login
-ADMIN_EMAIL = "REPLACE_WITH_HASAN_EMAIL"
+ADMIN_EMAIL = "hasantahmasebi2004@gmail.com"
 ADMIN_NAME = "حسن"
 # Local development only. NEVER set to "true" in production.
 ALLOW_DEV_AUTH = "false"
