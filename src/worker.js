@@ -100,12 +100,12 @@ async function readJson(request){
 async function all(env,sql,...binds){ return (await env.DB.prepare(sql).bind(...binds).all()).results||[]; }
 async function snapshot(env,kind='auto'){
   const data={};
-  for(const t of TABLES){
-    // Password hashes/salts and session material never enter a backup file.
-    data[t]=t==='users'
-      ? await all(env,'SELECT id,email,display_name,role,partner_slot,is_active,created_at,updated_at FROM users')
-      : await all(env,`SELECT * FROM ${t}`);
-  }
+  // Parallel reads: this runs after every write, so keep it to one round-trip wave.
+  // Password hashes/salts and session material never enter a backup file.
+  const rows=await Promise.all(TABLES.map(t=>t==='users'
+    ? all(env,'SELECT id,email,display_name,role,partner_slot,is_active,created_at,updated_at FROM users')
+    : all(env,`SELECT * FROM ${t}`)));
+  TABLES.forEach((t,i)=>{ data[t]=rows[i]; });
   const payload=JSON.stringify({version:1,created_at:now(),data});
   await env.DB.prepare('INSERT INTO backups(id,kind,label,payload,created_at) VALUES(?,?,?,?,?)')
     .bind(uid(),kind,new Date().toISOString(),payload,now()).run();
@@ -356,6 +356,14 @@ export default {
     if(!url.pathname.startsWith('/api/')){
       const res=await env.ASSETS.fetch(request);
       const h=new Headers(res.headers);
+      // Versioned shell assets (?v=N) never change under the same URL: cache hard.
+      // HTML and the service worker must revalidate so updates are picked up fast.
+      if(url.searchParams.has('v') && /\.(js|css|svg|webmanifest)$/.test(url.pathname))
+        h.set('cache-control','public, max-age=31536000, immutable');
+      else if(url.pathname==='/sw.js' || url.pathname==='/' || url.pathname.endsWith('.html'))
+        h.set('cache-control','no-cache');
+      else if(/\.(js|css|svg|webmanifest|png|ico)$/.test(url.pathname))
+        h.set('cache-control','public, max-age=86400');
       h.set('x-content-type-options','nosniff');
       h.set('referrer-policy','no-referrer');
       h.set('content-security-policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self' data:");
@@ -485,7 +493,14 @@ export default {
       }
       return json({error:'مسیر پیدا نشد'},404);
     }catch(e){
-      return json({error:e.message||'خطای سرور',code:e.code||null},e.status||500,e.code==='AUTH_REQUIRED'?{'set-cookie':clearSessionCookie()}:{});
+      const extra={};
+      if(e.code==='AUTH_REQUIRED' && url.pathname==='/api/state'){
+        try{
+          extra.setupRequired=await setupRequired(env);
+          if(extra.setupRequired) extra.adminEmail=adminEmail(env);
+        }catch{}
+      }
+      return json({error:e.message||'خطای سرور',code:e.code||null,...extra},e.status||500,e.code==='AUTH_REQUIRED'?{'set-cookie':clearSessionCookie()}:{});
     }
   }
 };

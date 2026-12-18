@@ -7,12 +7,27 @@
 <title>اپ مونتاژ باکس ستون</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
-<link rel="stylesheet" href="/styles.css">
+<link rel="preload" as="script" href="/app.js?v=3">
+<link rel="stylesheet" href="/styles.css?v=3">
 </head>
 <body>
-<div id="app"><div class="loading">در حال بارگذاری…</div></div>
+<div id="app"><div class="loading">در حال بارگذاری…<br><span style="font-size:15px;color:#607d8b">اگه اینترنت کند باشه، کمی طول می‌کشه.</span></div></div>
 <nav id="bottomNav"></nav>
 <div id="toast"></div>
-<script src="/app.js" defer></script>
+<script>
+  // Watchdog: if app.js itself never arrives (very slow/flaky network),
+  // replace the endless spinner with a clear retry option.
+  setTimeout(function () {
+    if (!window.__booted) {
+      document.getElementById('app').innerHTML =
+        '<main><div class="card" style="text-align:center;margin-top:40px">' +
+        '<h2>اینترنت خیلی کند است</h2>' +
+        '<p>اپ هنوز کامل نیامده. اینترنت را چک کن و دوباره تلاش کن.</p>' +
+        '<button class="primary" style="width:100%;min-height:56px" onclick="location.reload()">دوباره تلاش کن</button>' +
+        '</div></main>';
+    }
+  }, 15000);
+</script>
+<script src="/app.js?v=3" defer></script>
 </body>
 </html>

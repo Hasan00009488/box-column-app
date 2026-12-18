@@ -1,3 +1,4 @@
+window.__booted=true;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('fa-IR');
@@ -14,8 +15,17 @@ const priorityName=id=>S.priorities.find(p=>p.id===id)?.name||'بدون اولو
 const canEdit=()=>['admin','editor'].includes(S.me.role);
 const isAdmin=()=>S.me.role==='admin';
 function toast(msg){const t=$('#toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3500);}
+async function fetchTimeout(url,opts={},ms=20000){
+  const ctl=new AbortController();
+  const timer=setTimeout(()=>ctl.abort(),ms);
+  try{ return await fetch(url,{...opts,signal:ctl.signal}); }
+  catch(e){
+    if(e.name==='AbortError') throw new Error('اینترنت خیلی کند است؛ دوباره تلاش کن.');
+    throw new Error('ارتباط با سرور برقرار نشد؛ اینترنت را چک کن و دوباره تلاش کن.');
+  } finally{ clearTimeout(timer); }
+}
 async function authPost(path,body){
-  const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json','x-box-app':'1'},body:JSON.stringify(body),cache:'no-store'});
+  const r=await fetchTimeout(path,{method:'POST',headers:{'content-type':'application/json','x-box-app':'1'},body:JSON.stringify(body),cache:'no-store'});
   let d; try{d=await r.json();}catch{d={};}
   if(!r.ok) throw new Error(d.error||'خطا رخ داد');
   return d;
@@ -74,19 +84,32 @@ window.logout=async()=>{
   try{ await authPost('/api/auth/logout',{}); }catch{}
   S=null; page='home'; await load();
 };
-async function load(){
-  const r=await fetch('/api/state',{cache:'no-store'});
-  let d; try{d=await r.json();}catch{location.reload();return;}
+function loadErrorScreen(msg){
+  $('#bottomNav').innerHTML='';
+  $('#app').innerHTML=`<main><div class="card" style="text-align:center;margin-top:40px"><h2>اتصال برقرار نشد</h2><p>${esc(msg)}</p><p class="muted">اطلاعاتت سر جاش است؛ فقط اینترنت به سرور نرسید.</p><button class="primary" style="width:100%;min-height:56px" onclick="load()">دوباره تلاش کن</button></div></main>`;
+}
+async function load(attempt=0){
+  let r;
+  try{ r=await fetchTimeout('/api/state',{cache:'no-store'},20000); }
+  catch(e){
+    if(attempt<1){ await new Promise(res=>setTimeout(res,2000)); return load(attempt+1); }
+    loadErrorScreen(e.message); return;
+  }
+  let d; try{d=await r.json();}catch{
+    if(attempt<1){ await new Promise(res=>setTimeout(res,2000)); return load(attempt+1); }
+    loadErrorScreen('پاسخ سرور کامل نرسید.'); return;
+  }
   if(!r.ok){
     if(d.code==='PASSWORD_CHANGE_REQUIRED'){changePasswordScreen();return;}
     if(r.status===401){
+      if(d.setupRequired!==undefined){ authScreen(!!d.setupRequired,d.adminEmail||''); return; }
       let st={setupRequired:false};
-      try{ st=await (await fetch('/api/auth/status',{cache:'no-store'})).json(); }catch{}
+      try{ st=await (await fetchTimeout('/api/auth/status',{cache:'no-store'},15000)).json(); }catch{}
       if(st.me?.must_change_password){changePasswordScreen();return;}
       authScreen(!!st.setupRequired,st.adminEmail||'');
       return;
     }
-    $('#app').innerHTML=`<main><div class="card"><h2>دسترسی ممکن نیست</h2><p>${esc(d.error||'خطا')}</p></div></main>`;return;
+    $('#app').innerHTML=`<main><div class="card"><h2>دسترسی ممکن نیست</h2><p>${esc(d.error||'خطا')}</p><button class="primary" style="width:100%;min-height:52px" onclick="load()">دوباره تلاش کن</button></div></main>`;return;
   }
   S=d; reportMonth=reportMonth||thisMonth(); calMonth=calMonth||thisMonth(); render();
 }
@@ -94,8 +117,10 @@ let actionBusy=false;
 async function action(type,payload={}){
   if(actionBusy){toast('درخواست قبلی هنوز در حال انجام است');return;}
   actionBusy=true;
-  const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':crypto.randomUUID(),'x-box-app':'1'},body:JSON.stringify({type,payload})});
-  let d; try{d=await r.json();}catch{location.reload();return;}
+  let r;
+  try{ r=await fetchTimeout('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':crypto.randomUUID(),'x-box-app':'1'},body:JSON.stringify({type,payload})},30000); }
+  catch(e){ actionBusy=false; toast(e.message); throw e; }
+  let d; try{d=await r.json();}catch{actionBusy=false;toast('پاسخ سرور کامل نرسید؛ صفحه را تازه کن و چک کن ثبت شده یا نه.');throw new Error('bad response');}
   if(!r.ok){actionBusy=false;toast(d.error||'خطا رخ داد');if(r.status===401||d.code==='PASSWORD_CHANGE_REQUIRED')await load();throw new Error(d.error);}
   toast('ثبت شد'); await load(); actionBusy=false; return d.result;
 }
@@ -355,5 +380,12 @@ function bindForms(){
     document.querySelector('[name=weight_kg]').oninput=updateLive; updateLive();
   }
 }
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if('serviceWorker' in navigator){
+  const hadController=!!navigator.serviceWorker.controller;
+  let reloaded=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    if(hadController&&!reloaded){reloaded=true;location.reload();}
+  });
+  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
+}
 load();
