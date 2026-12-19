@@ -76,7 +76,7 @@ async function authPost(path,body){
 }
 function authScreen(setup,adminEmail=''){
   $('#bottomNav').innerHTML='';
-  $('#app').innerHTML=header(setup?'ساخت حساب مدیر':'ورود به اپ','اپ مونتاژ باکس ستون')+`<main>
+  $('#app').innerHTML=header(setup?'ساخت حساب مدیر':'ورود به اپ','رصین سازه')+`<main>
     <form class="card" id="authForm" style="max-width:520px;margin:24px auto">
       <h2>${setup?'حسن، رمز مدیر را انتخاب کن':'خوش آمدی'}</h2>
       ${setup?`<p>این صفحه فقط همین یک بار برای ساخت حساب مدیر اصلی است. ایمیل خودت را وارد کن و یک رمز تازه برای همین اپ انتخاب کن.</p>
@@ -235,7 +235,7 @@ function homePage(){
   const d=sums(S.columns.filter(c=>c.work_date===today)), m=sums(S.columns.filter(c=>c.work_month===tm));
   const cards=[['register','ثبت ستون'],['columns','ستون‌ها'],['projects','پروژه، فاز و اولویت'],['invoices','صورت‌وضعیت ماهانه'],['report','گزارش ماهانه'],['calendar','تقویم'],['notes','یادداشت روزانه'],['expenses','هزینه‌ها'],['attendance','حضور و غیاب'],['payments','دریافتی‌ها و مساعده'],['compare','مقایسه پروژه‌ها']];
   if(isAdmin())cards.push(['settings','تنظیمات، دسترسی و پشتیبان']);
-  return header('رصین سازه','اپ مونتاژ باکس ستون')+`<main>
+  return header('رصین سازه','مونتاژ باکس ستون')+`<main>
     <div class="card row"><div>وارد شده با <b>${esc(S.me.display_name||S.me.email)}</b><br><span class="muted" dir="ltr">${esc(S.me.email)}</span></div><button class="fixed" onclick="logout()">خروج</button></div>
     <div class="grid">
       <div class="card"><div class="muted">امروز</div><div class="big">${fmt(d.count)} ستون</div><div>${kg(d.grams)} کیلو • ${fmt(d.amount)} تومان</div></div>

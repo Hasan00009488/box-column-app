@@ -1,7 +1,7 @@
 // App-shell service worker: cache-first with background refresh.
 // API/financial data is never cached. Bump VERSION with every shell change
 // and keep the ?v= query in index.html in sync.
-const VERSION = '5';
+const VERSION = '6';
 const CACHE = 'box-shell-v' + VERSION;
 const SHELL = [
   '/',
@@ -9,7 +9,11 @@ const SHELL = [
   '/styles.css?v=' + VERSION,
   '/app.js?v=' + VERSION,
   '/manifest.webmanifest',
-  '/icon.svg'
+  '/icon.svg',
+  '/icon-maskable.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', event => {
