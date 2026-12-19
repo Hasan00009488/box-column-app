@@ -1,7 +1,7 @@
 // App-shell service worker: cache-first with background refresh.
 // API/financial data is never cached. Bump VERSION with every shell change
 // and keep the ?v= query in index.html in sync.
-const VERSION = '6';
+const VERSION = '7';
 const CACHE = 'box-shell-v' + VERSION;
 const SHELL = [
   '/',

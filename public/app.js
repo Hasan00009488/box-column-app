@@ -44,11 +44,11 @@ async function syncQueue(){
       const failed=readJSON(OFFLINE_FAILED_KEY,[]);
       failed.push({...item,error:d.error||'خطا',failedAt:Date.now()});
       try{localStorage.setItem(OFFLINE_FAILED_KEY,JSON.stringify(failed));}catch{}
-      toast(`ستون ${item.payload.code||''} ارسال نشد: ${d.error||'خطا'}`);
+      toast(`ستون ${item.payload.code||''} ارسال نشد: ${d.error||'خطا'}`,'error');
     }
   }
   syncing=false;
-  if(sent){ toast(`${fmt(sent)} ستون آفلاین ارسال شد`); await load(); }
+  if(sent){ toast(`${fmt(sent)} ستون آفلاین ارسال شد`,'success'); await load(); }
 }
 const todayJalali=()=>new Intl.DateTimeFormat('fa-IR-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\//g,'-');
 const thisMonth=()=>todayJalali().slice(0,7);
@@ -58,7 +58,11 @@ const phaseName=id=>S.phases.find(p=>p.id===id)?.name||'بدون فاز';
 const priorityName=id=>S.priorities.find(p=>p.id===id)?.name||'بدون اولویت';
 const canEdit=()=>['admin','editor'].includes(S.me.role);
 const isAdmin=()=>S.me.role==='admin';
-function toast(msg){const t=$('#toast');t.textContent=msg;t.style.display='block';setTimeout(()=>t.style.display='none',3500);}
+let toastTimer=null;
+function toast(msg,type='info'){const t=$('#toast');t.textContent=msg;t.className=type==='success'?'toast-success':type==='error'?'toast-error':'toast-info';t.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.display='none',type==='error'?5000:3500);}
+const STATUS={assembled:'مونتاژ شد',delivered:'تحویل شد',approved:'شرکت تأیید کرد'};
+const statusBadge=st=>`<span class="badge badge-${esc(st)}">${esc(STATUS[st]||st)}</span>`;
+const emptyState=msg=>`<div class="card empty-state">${esc(msg)}</div>`;
 async function fetchTimeout(url,opts={},ms=20000){
   const ctl=new AbortController();
   const timer=setTimeout(()=>ctl.abort(),ms);
@@ -120,7 +124,7 @@ function changePasswordScreen(){
     try{
       if(data.newPassword!==data.newPassword2) throw new Error('رمز تازه و تکرارش یکی نیست');
       await authPost('/api/auth/change-password',{currentPassword:data.currentPassword,newPassword:data.newPassword});
-      toast('رمز عوض شد'); page='home'; await load();
+      toast('رمز عوض شد','success'); page='home'; await load();
     }catch(err){ $('#authError').textContent=err.message; btn.disabled=false; }
   };
 }
@@ -164,14 +168,16 @@ async function load(attempt=0){
   S=d; offlineMode=false; cacheState(d); reportMonth=reportMonth||thisMonth(); calMonth=calMonth||thisMonth(); render();
   syncQueue();
 }
+const SUCCESS_MESSAGES={'column.create':'ستون ثبت شد','column.update':'ویرایش ستون ذخیره شد','column.status':'وضعیت ستون عوض شد','column.delete':'ستون حذف شد','project.create':'پروژه ساخته شد','project.update':'پروژه ذخیره شد','phase.create':'فاز اضافه شد','phase.delete':'فاز حذف شد','priority.create':'اولویت اضافه شد','priority.bulk':'اولویت‌ها ساخته شدند','priority.delete':'اولویت حذف شد','expense.create':'هزینه ثبت شد','expense.delete':'هزینه حذف شد','attendance.upsert':'حضور ثبت شد','attendance.delete':'ثبت حضور حذف شد','note.create':'یادداشت ثبت شد','note.delete':'یادداشت حذف شد','invoice.create':'صورت‌وضعیت ساخته شد','invoice.status':'وضعیت صورت‌وضعیت عوض شد','invoice.delete':'صورت‌وضعیت حذف شد','payment.create':'دریافتی شرکت ثبت شد','payment.delete':'دریافتی حذف شد','payout.delete':'پرداخت حذف شد','user.create':'شخص اضافه شد و رمز موقت ساخته شد','user.update':'دسترسی ذخیره شد','user.resetPassword':'رمز موقت تازه ساخته شد','backup.create':'پشتیبان ساخته شد','backup.restore':'پشتیبان بازیابی شد'};
+function successMessage(type,payload={}){if(type==='payout.create')return payload.kind==='advance'?'مساعده ثبت شد':'پرداخت سهم ثبت شد';return SUCCESS_MESSAGES[type]||'ثبت شد';}
 let actionBusy=false;
 async function action(type,payload={}){
-  if(actionBusy){toast('درخواست قبلی هنوز در حال انجام است');return;}
+  if(actionBusy){toast('درخواست قبلی هنوز در حال انجام است','error');return;}
   if(type==='column.create'){
     const code=String(payload.code||'').trim().toLowerCase();
     const dup=S.columns.some(c=>c.project_id===payload.project_id&&String(c.code).trim().toLowerCase()===code)
       ||offlineQueue().some(i=>i.payload.project_id===payload.project_id&&String(i.payload.code||'').trim().toLowerCase()===code);
-    if(dup){toast('این کد قبلاً در همین پروژه ثبت شده است');throw new Error('duplicate code');}
+    if(dup){toast('این کد قبلاً در همین پروژه ثبت شده است','error');throw new Error('duplicate code');}
   }
   if(offlineMode){
     if(type==='column.create'){
@@ -180,7 +186,7 @@ async function action(type,payload={}){
       render();
       return {queued:true};
     }
-    toast('این کار اینترنت می‌خواهد؛ وقتی اینترنت وصل شد دوباره تلاش کن');
+    toast('این کار اینترنت می‌خواهد؛ وقتی اینترنت وصل شد دوباره تلاش کن','error');
     throw new Error('offline');
   }
   actionBusy=true;
@@ -201,11 +207,11 @@ async function action(type,payload={}){
       render();
       return {queued:true};
     }
-    toast(e.message); throw e;
+    toast(e.message,'error'); throw e;
   }
-  let d; try{d=await r.json();}catch{actionBusy=false;toast('پاسخ سرور کامل نرسید؛ صفحه را تازه کن و چک کن ثبت شده یا نه.');throw new Error('bad response');}
-  if(!r.ok){actionBusy=false;toast(d.error||'خطا رخ داد');if(r.status===401||d.code==='PASSWORD_CHANGE_REQUIRED')await load();throw new Error(d.error);}
-  toast('ثبت شد'); await load(); actionBusy=false; return d.result;
+  let d; try{d=await r.json();}catch{actionBusy=false;toast('پاسخ سرور کامل نرسید؛ صفحه را تازه کن و چک کن ثبت شده یا نه.','error');throw new Error('bad response');}
+  if(!r.ok){actionBusy=false;toast(d.error||'خطا رخ داد','error');if(r.status===401||d.code==='PASSWORD_CHANGE_REQUIRED')await load();throw new Error(d.error);}
+  toast(successMessage(type,payload),'success'); await load(); actionBusy=false; return d.result;
 }
 function splitShares(total){const sign=total<0?-1:1,a=Math.abs(total),b=Math.floor(a/3),r=a%3;return[0,1,2].map(i=>sign*(b+(i<r?1:0)));}
 function sums(cols){return{count:cols.length,grams:cols.reduce((s,c)=>s+c.weight_grams,0),amount:cols.reduce((s,c)=>s+c.amount,0)};}
@@ -235,11 +241,22 @@ function homePage(){
   const d=sums(S.columns.filter(c=>c.work_date===today)), m=sums(S.columns.filter(c=>c.work_month===tm));
   const cards=[['register','ثبت ستون'],['columns','ستون‌ها'],['projects','پروژه، فاز و اولویت'],['invoices','صورت‌وضعیت ماهانه'],['report','گزارش ماهانه'],['calendar','تقویم'],['notes','یادداشت روزانه'],['expenses','هزینه‌ها'],['attendance','حضور و غیاب'],['payments','دریافتی‌ها و مساعده'],['compare','مقایسه پروژه‌ها']];
   if(isAdmin())cards.push(['settings','تنظیمات، دسترسی و پشتیبان']);
+  const totalAmount=S.summary.totalAmount, received=S.payments.reduce((sum,p)=>sum+p.amount,0), recent=S.columns.slice(0,5);
   return header('رصین سازه','مونتاژ باکس ستون')+`<main>
     <div class="card row"><div>وارد شده با <b>${esc(S.me.display_name||S.me.email)}</b><br><span class="muted" dir="ltr">${esc(S.me.email)}</span></div><button class="fixed" onclick="logout()">خروج</button></div>
     <div class="grid">
       <div class="card"><div class="muted">امروز</div><div class="big">${fmt(d.count)} ستون</div><div>${kg(d.grams)} کیلو • ${fmt(d.amount)} تومان</div></div>
       <div class="card"><div class="muted">این ماه</div><div class="big">${fmt(m.count)} ستون</div><div>${kg(m.grams)} کیلو • ${fmt(m.amount)} تومان</div></div>
+    </div>
+    <div class="card dark-card"><h3>داشبورد</h3>
+      <div class="dash-row"><span>جمع کل کار</span><b>${fmt(totalAmount)} تومان</b></div>
+      <div class="dash-row"><span class="muted">${fmt(S.columns.length)} ستون • ${kg(S.summary.totalGrams)} کیلو</span><span></span></div>
+      <div class="dash-row"><span>دریافتی شرکت</span><b>${fmt(received)} تومان</b></div>
+      <h4 style="margin:14px 0 6px">سهم هر شریک از کل کار</h4>
+      ${S.summary.shares.map((v,i)=>`<div class="dash-row"><span>${esc(partnerName(i+1))}</span><b>${fmt(v)} تومان</b></div>`).join('')}
+    </div>
+    <div class="card"><div class="row"><h3 style="margin:0">۵ ستون آخر</h3><button class="fixed" onclick="go('columns')">مشاهده همه</button></div>
+      ${recent.length?recent.map(c=>`<div class="recent-row"><div><span class="code">${esc(c.code)}</span> ${statusBadge(c.status)}<br><span class="muted">${esc(projectName(c.project_id))} • ${esc(c.work_date)} • ${kg(c.weight_grams)} کیلو</span></div><b>${fmt(c.amount)} تومان</b></div>`).join(''):'<p class="muted">هنوز ستونی ثبت نشده است.</p>'}
     </div>
     ${canEdit()?`<button class="primary" style="width:100%;min-height:64px;font-size:20px;margin-bottom:14px" onclick="go('register')">ثبت ستون جدید</button>`:''}
     <div class="grid">${cards.map(([id,label])=>`<button class="menu-card" onclick="go('${id}')">${label}</button>`).join('')}</div>
@@ -270,20 +287,21 @@ function registerPage(edit=null){
 window.editColumn=id=>{const c=S.columns.find(x=>x.id===id);$('#app').innerHTML=registerPage(c);bindForms();};
 function columnsPage(){
   let cols=S.columns.filter(c=>(!search||c.code.toUpperCase().includes(search.toUpperCase()))&&(!filters.project||c.project_id===filters.project)&&(!filters.phase||c.phase_id===filters.phase)&&(!filters.priority||c.priority_id===filters.priority)&&(!filters.month||c.work_month===filters.month)&&(!filters.status||c.status===filters.status));
-  const status={assembled:'مونتاژ شد',delivered:'تحویل شد',approved:'شرکت تأیید کرد'};
+  const status=STATUS;
   return header('ستون‌ها')+`<main>
   <div class="card no-print"><label>جستجوی کد</label><input value="${esc(search)}" oninput="search=this.value;render()" placeholder="بخشی از کد">
   <div class="row"><select onchange="filters.project=this.value;render()"><option value="">همه پروژه‌ها</option>${options(S.projects,filters.project||'')}</select>
   <select onchange="filters.status=this.value;render()"><option value="">همه وضعیت‌ها</option>${Object.entries(status).map(([v,l])=>`<option value="${v}" ${filters.status===v?'selected':''}>${l}</option>`).join('')}</select>
   <input dir="ltr" placeholder="ماه 1405-09" value="${esc(filters.month||'')}" onchange="filters.month=this.value;render()"></div>
   <button onclick="downloadCsv()">دانلود Excel/CSV ستون‌ها</button></div>
-  ${cols.map(c=>`<div class="card"><div class="row"><div><span class="code">${esc(c.code)}</span> <span class="badge">${status[c.status]}</span></div><b>${fmt(c.amount)} تومان</b></div>
+  ${cols.map(c=>`<div class="card"><div class="row"><div><span class="code">${esc(c.code)}</span> ${statusBadge(c.status)}</div><b>${fmt(c.amount)} تومان</b></div>
     <p>${esc(projectName(c.project_id))} • ${esc(phaseName(c.phase_id))} • ${esc(priorityName(c.priority_id))}<br>${kg(c.weight_grams)} کیلو • ${esc(c.work_date)} • هر کیلو ${fmt(c.price_per_kg)} تومان</p>
     ${canEdit()?`<div class="row no-print"><button onclick="editColumn('${c.id}')">ویرایش</button>
     <select onchange="action('column.status',{id:'${c.id}',status:this.value})">${Object.entries(status).map(([v,l])=>`<option value="${v}" ${c.status===v?'selected':''}>${l}</option>`).join('')}</select>
     ${isAdmin()?`<button class="danger fixed" onclick="confirmAction('column.delete','${c.id}','این ستون حذف شود؟')">حذف</button>`:''}</div>`:''}
-  </div>`).join('')||'<div class="card">ستونی پیدا نشد.</div>'}</main>`;
+  </div>`).join('')||`<div class="card empty-state">با این فیلترها ستونی پیدا نشد.<br><button style="margin-top:12px" onclick="clearColumnFilters()">پاک کردن فیلترها</button></div>`}</main>`;
 }
+window.clearColumnFilters=()=>{search='';filters={};render();};
 window.confirmAction=(type,id,msg)=>{if(confirm(msg))action(type,{id});};
 function progress(done,total){if(!total)return'';const p=Math.min(100,Math.round(done/total*100));return `<div class="progress"><i style="width:${p}%"></i></div><small>${fmt(done)} از ${fmt(total)} • باقی ${fmt(Math.max(0,total-done))} • ${fmt(p)}٪</small>`;}
 function projectsPage(){
@@ -305,7 +323,7 @@ function projectsPage(){
       </div>`;
     }).join('')}
     </div>`;
-  }).join('')}</main>`;
+  }).join('')||emptyState('هنوز پروژه‌ای ساخته نشده است.')}</main>`;
 }
 function monthNav(month,setter){return `<div class="row no-print"><button onclick="${setter}(-1)">ماه قبل</button><input dir="ltr" value="${month}" onchange="reportMonth=calMonth=this.value;render()"><button onclick="${setter}(1)">ماه بعد</button></div>`;}
 window.shiftReport=d=>{reportMonth=shiftMonth(reportMonth,d);render();};
@@ -328,7 +346,7 @@ function reportPage(){
 }
 window.dayDetail=d=>{const c=S.columns.filter(x=>x.work_date===d);const ex=S.expenses.filter(x=>x.exp_date===d);const at=S.attendance.filter(x=>x.att_date===d&&x.status!=='present');const nt=S.notes.filter(x=>x.note_date===d);
 alert(d+'\n'+c.length+' ستون، '+(sums(c).grams/1000)+' کیلو\nهزینه: '+ex.reduce((a,e)=>a+e.amount,0)+' تومان\nغیبت/نیم‌روز: '+at.length+'\nیادداشت: '+(nt.map(n=>n.body).join(' | ')||'—'));};
-window.copyReport=()=>{const s=sums(S.columns.filter(c=>c.work_month===reportMonth));navigator.clipboard?.writeText(`گزارش ${reportMonth}\n${s.count} ستون، ${s.grams/1000} کیلو، ${s.amount.toLocaleString()} تومان`);toast('متن گزارش کپی شد');};
+window.copyReport=()=>{const s=sums(S.columns.filter(c=>c.work_month===reportMonth));navigator.clipboard?.writeText(`گزارش ${reportMonth}\n${s.count} ستون، ${s.grams/1000} کیلو، ${s.amount.toLocaleString()} تومان`);toast('متن گزارش کپی شد','success');};
 window.downloadCsv=()=>{
   const rows=[['code','project','phase','priority','weight_kg','price','amount','date','status'],...S.columns.map(c=>[c.code,projectName(c.project_id),phaseName(c.phase_id),priorityName(c.priority_id),c.weight_grams/1000,c.price_per_kg,c.amount,c.work_date,c.status])];
   const csv='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
@@ -347,7 +365,7 @@ function expensesPage(){
   <input name="exp_date" dir="ltr" value="${todayJalali()}"><select name="payer"><option value="shared">مشترک</option><option value="company">شرکت</option>${[1,2,3].map(i=>`<option value="partner${i}">${esc(partnerName(i))}</option>`).join('')}</select>
   <select name="project_id"><option value="">بدون پروژه</option>${options(S.projects)}</select><button class="primary">ثبت هزینه</button></form>`:''}
   <div class="card">این ماه: <b>${fmt(list.filter(e=>e.exp_month===tm).reduce((s,e)=>s+e.amount,0))} تومان</b> • کل: <b>${fmt(list.reduce((s,e)=>s+e.amount,0))} تومان</b></div>
-  ${list.map(e=>`<div class="card"><b>${esc(e.description)}</b> — ${fmt(e.amount)} تومان<p>${esc(e.exp_date)} • ${esc(e.payer)} ${e.project_id?'• '+esc(projectName(e.project_id)):''}</p>${isAdmin()?`<button class="danger" onclick="confirmAction('expense.delete','${e.id}','هزینه حذف شود؟')">حذف</button>`:''}</div>`).join('')}
+  ${list.map(e=>`<div class="card"><b>${esc(e.description)}</b> — ${fmt(e.amount)} تومان<p>${esc(e.exp_date)} • ${esc(e.payer)} ${e.project_id?'• '+esc(projectName(e.project_id)):''}</p>${isAdmin()?`<button class="danger" onclick="confirmAction('expense.delete','${e.id}','هزینه حذف شود؟')">حذف</button>`:''}</div>`).join('')||emptyState('هنوز هزینه‌ای ثبت نشده است.')}
   </main>`;
 }
 function attendancePage(){
@@ -357,13 +375,13 @@ function attendancePage(){
   <select name="status"><option value="present">حاضر</option><option value="absent">غایب</option><option value="half">نیم‌روز</option></select>
   <input name="note" placeholder="توضیح اختیاری"><button class="primary">ثبت حضور</button></form>`:''}
   ${S.attendance.map(a=>`<div class="card">${esc(a.att_date)} — ${esc(partnerName(a.partner_slot))}: <b>${{present:'حاضر',absent:'غایب',half:'نیم‌روز'}[a.status]}</b> ${esc(a.note||'')}
-  ${isAdmin()?`<button class="danger" onclick="confirmAction('attendance.delete','${a.id}','حذف شود؟')">حذف</button>`:''}</div>`).join('')}
+  ${isAdmin()?`<button class="danger" onclick="confirmAction('attendance.delete','${a.id}','ثبت حضور حذف شود؟')">حذف</button>`:''}</div>`).join('')||emptyState('هنوز حضور و غیابی ثبت نشده است.')}
   </main>`;
 }
 function notesPage(){
   return header('یادداشت روزانه')+`<main>
   ${canEdit()?`<form class="card" data-action="note.create"><input name="note_date" dir="ltr" value="${todayJalali()}"><textarea name="body" placeholder="یادداشت کارگاه" required></textarea><button class="primary">ثبت یادداشت</button></form>`:''}
-  ${S.notes.map(n=>`<div class="card"><b>${esc(n.note_date)}</b><p>${esc(n.body)}</p>${isAdmin()?`<button class="danger" onclick="confirmAction('note.delete','${n.id}','یادداشت حذف شود؟')">حذف</button>`:''}</div>`).join('')}
+  ${S.notes.map(n=>`<div class="card"><b>${esc(n.note_date)}</b><p>${esc(n.body)}</p>${isAdmin()?`<button class="danger" onclick="confirmAction('note.delete','${n.id}','یادداشت حذف شود؟')">حذف</button>`:''}</div>`).join('')||emptyState('هنوز یادداشتی ثبت نشده است.')}
   </main>`;
 }
 function invoicesPage(){
@@ -377,9 +395,9 @@ function invoicesPage(){
   <p class="muted">ستون‌های همان ماه که در صورت‌وضعیت دیگری نیستند خودکار انتخاب می‌شوند.</p>
   <button class="primary">ساخت صورت‌وضعیت</button></form>`:''}
   ${S.invoices.map(i=>`<div class="card"><h3>شماره ${esc(i.invoice_no)} — ${esc(i.period_ym)}</h3>
-  <p><span class="badge">${status[i.status]}</span> ${i.project_id?esc(projectName(i.project_id)):'همه پروژه‌ها'}<br>${fmt(i.total_count)} ستون • ${kg(i.total_grams)} کیلو • <b>${fmt(i.total_amount)} تومان</b></p>
+  <p><span class="badge badge-invoice-${esc(i.status)}">${status[i.status]}</span> ${i.project_id?esc(projectName(i.project_id)):'همه پروژه‌ها'}<br>${fmt(i.total_count)} ستون • ${kg(i.total_grams)} کیلو • <b>${fmt(i.total_amount)} تومان</b></p>
   ${isAdmin()?`<div class="row"><select onchange="action('invoice.status',{id:'${i.id}',status:this.value,date:'${todayJalali()}'})">${Object.entries(status).map(([v,l])=>`<option value="${v}" ${i.status===v?'selected':''}>${l}</option>`).join('')}</select>
-  <button class="danger fixed" onclick="confirmAction('invoice.delete','${i.id}','صورت‌وضعیت حذف شود؟')">حذف</button></div>`:''}</div>`).join('')||'<div class="card">صورت‌وضعیتی ثبت نشده.</div>'}
+  <button class="danger fixed" onclick="confirmAction('invoice.delete','${i.id}','صورت‌وضعیت حذف شود؟')">حذف</button></div>`:''}</div>`).join('')||emptyState('هنوز صورت‌وضعیتی ساخته نشده است.')}
   </main>`;
 }
 function paymentsPage(){
@@ -401,7 +419,7 @@ function paymentsPage(){
     const adv=S.payouts.filter(p=>p.partner_slot===slot&&p.kind==='advance').reduce((s,p)=>s+p.amount,0);
     const remain=shares[slot-1]-paid-adv;
     return `<div class="card"><h3>${esc(partnerName(slot))}</h3><p>سهم: ${fmt(shares[slot-1])} • پرداخت‌شده: ${fmt(paid)} • مساعده: ${fmt(adv)}<br><b>مانده سهم: ${fmt(remain)} تومان</b></p>
-    ${isAdmin()&&remain>0?`<button onclick="action('payout.create',{partner_slot:${slot},kind:'payout',amount:${remain},pay_date:'${todayJalali()}'})">پرداخت کامل مانده</button>`:''}</div>`;
+    ${isAdmin()&&remain>0?`<button onclick="if(confirm('مانده سهم ${esc(partnerName(slot))} (${fmt(remain)} تومان) کامل پرداخت‌شده ثبت شود؟'))action('payout.create',{partner_slot:${slot},kind:'payout',amount:${remain},pay_date:'${todayJalali()}'})">پرداخت کامل مانده</button>`:''}</div>`;
   }).join('')}
   <div class="card"><h3>دریافتی‌های شرکت</h3>${S.payments.map(p=>`<p>${esc(p.pay_date)} — ${fmt(p.amount)} تومان ${esc(p.note||'')} ${isAdmin()?`<button class="danger" onclick="confirmAction('payment.delete','${p.id}','حذف شود؟')">حذف</button>`:''}</p>`).join('')||'—'}</div>
   <div class="card"><h3>پرداخت و مساعده شریک‌ها</h3>${S.payouts.map(p=>`<p>${esc(p.pay_date)} — ${esc(partnerName(p.partner_slot))} — ${p.kind==='advance'?'مساعده':'پرداخت سهم'}: ${fmt(p.amount)} تومان ${isAdmin()?`<button class="danger" onclick="confirmAction('payout.delete','${p.id}','حذف شود؟')">حذف</button>`:''}</p>`).join('')||'—'}</div>
@@ -410,7 +428,7 @@ function paymentsPage(){
 function comparePage(){
   const rows=S.projects.map(p=>{const c=S.columns.filter(x=>x.project_id===p.id),s=sums(c),days=new Set(c.map(x=>x.work_date)).size||1;
     return{p,s,days,avg:s.amount/days,exp:S.expenses.filter(e=>e.project_id===p.id).reduce((a,e)=>a+e.amount,0)};}).sort((a,b)=>b.avg-a.avg);
-  return header('مقایسه پروژه‌ها')+`<main>${rows.map(r=>`<div class="card"><h3>${esc(r.p.name)}</h3><p>${fmt(r.s.count)} ستون • ${kg(r.s.grams)} کیلو • ${fmt(r.s.amount)} تومان<br>روز فعال: ${fmt(r.days)} • میانگین روزانه: ${fmt(Math.round(r.avg))} تومان<br>هزینه مرتبط: ${fmt(r.exp)} تومان</p></div>`).join('')}</main>`;
+  return header('مقایسه پروژه‌ها')+`<main>${rows.length?rows.map(r=>`<div class="card"><h3>${esc(r.p.name)}</h3><p>${fmt(r.s.count)} ستون • ${kg(r.s.grams)} کیلو • ${fmt(r.s.amount)} تومان<br>روز فعال: ${fmt(r.days)} • میانگین روزانه: ${fmt(Math.round(r.avg))} تومان<br>هزینه مرتبط: ${fmt(r.exp)} تومان</p></div>`).join(''):emptyState('هنوز پروژه‌ای برای مقایسه نیست.')}</main>`;
 }
 function settingsPage(){
   if(!isAdmin())return header('تنظیمات')+'<main><div class="card">فقط مدیر اصلی به این بخش دسترسی دارد.</div></main>';
@@ -422,7 +440,7 @@ function settingsPage(){
     <select name="partner_slot"><option value="">بدون جای شریک</option>${[1,2,3].map(i=>`<option value="${i}" ${u.partner_slot===i?'selected':''}>شریک ${i}</option>`).join('')}</select>
     <select name="is_active"><option value="1" ${u.is_active?'selected':''}>فعال</option><option value="0" ${!u.is_active?'selected':''}>قطع دسترسی</option></select>
     <button class="fixed">ذخیره</button></div></form>
-    ${u.role!=='admin'?`<form data-action="user.resetPassword" class="row" style="margin:-4px 0 14px"><input type="hidden" name="id" value="${u.id}">
+    ${u.role!=='admin'?`<form data-action="user.resetPassword" data-confirm="رمز این شخص بازنشانی شود؟ رمز قبلی‌اش دیگر کار نمی‌کند و از اپ بیرون می‌افتد." class="row" style="margin:-4px 0 14px"><input type="hidden" name="id" value="${u.id}">
       <input name="password" type="password" dir="ltr" autocomplete="new-password" minlength="10" placeholder="رمز موقت تازه" required>
       <button class="fixed">بازنشانی رمز</button></form>`:''}`).join('')}
   <form data-action="user.create"><h4>افزودن شخص</h4><input name="email" dir="ltr" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ایمیل یا نام کاربری (مثل amin)" required>
@@ -438,19 +456,26 @@ function settingsPage(){
   <button class="primary" onclick="action('backup.create',{})">پشتیبان دستی</button>
   ${S.backups.map(b=>`<p>${esc(b.kind)} — ${new Date(b.created_at).toLocaleString('fa-IR')} — ${fmt(b.size)} بایت
     <a class="btn" href="/api/backups/${b.id}/download">دانلود</a>
-    <button class="danger" onclick="if(confirm('اطلاعات فعلی با این پشتیبان جایگزین شود؟'))action('backup.restore',{id:'${b.id}'})">بازیابی</button></p>`).join('')}</div>
+    <button class="danger" onclick="if(confirm('اطلاعات فعلی با این پشتیبان جایگزین شود؟ قبل از بازیابی، از وضعیت فعلی هم پشتیبان گرفته می‌شود.'))action('backup.restore',{id:'${b.id}'})">بازیابی</button></p>`).join('')}</div>
   <div class="card"><h3>رویدادهای اخیر</h3>${S.events.map(e=>`<p>${new Date(e.created_at).toLocaleString('fa-IR')} — ${esc(e.actor_email||'')} — ${esc(e.action)}</p>`).join('')||'—'}</div>
   </main>`;
 }
 function bindForms(){
   const acp=$('#adminChangePassword');
   if(acp)acp.onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(acp).entries());
-    try{await authPost('/api/auth/change-password',data);toast('رمز مدیر عوض شد');acp.reset();}
-    catch(err){toast(err.message);}};
+    try{await authPost('/api/auth/change-password',data);toast('رمز مدیر عوض شد','success');acp.reset();}
+    catch(err){toast(err.message,'error');}};
   document.querySelectorAll('form[data-action]').forEach(form=>{
     form.onsubmit=async e=>{
       e.preventDefault();
       const data=Object.fromEntries(new FormData(form).entries());
+      const act=form.dataset.action;
+      let confirmMsg=form.dataset.confirm||'';
+      if(!confirmMsg&&act.endsWith('.delete'))confirmMsg='این مورد حذف شود؟';
+      if(!confirmMsg&&act==='user.resetPassword')confirmMsg='رمز این شخص بازنشانی شود؟';
+      if(!confirmMsg&&act==='backup.restore')confirmMsg='اطلاعات فعلی با این پشتیبان جایگزین شود؟';
+      if(!confirmMsg&&act==='user.update'&&String(data.is_active)==='0')confirmMsg='دسترسی این شخص قطع شود؟ همان لحظه از اپ بیرون می‌افتد.';
+      if(confirmMsg&&!confirm(confirmMsg))return;
       for(const k of ['price','amount','expected_count','count','start','partner_slot','is_active']) if(data[k]!==undefined&&data[k]!=='')data[k]=num(data[k]);
       if(data.weight_kg!==undefined)data.weight_kg=num(data.weight_kg);
       for(const k of ['phase_id','priority_id','project_id','invoice_id']) if(data[k]==='')data[k]=null;
