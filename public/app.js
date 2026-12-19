@@ -5,7 +5,51 @@ const fmt=n=>Number(n||0).toLocaleString('fa-IR');
 const kg=g=>(g/1000).toLocaleString('fa-IR',{maximumFractionDigits:3});
 const faDigits=s=>String(s??'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const num=s=>Number(faDigits(s).replace(/[,٬\s]/g,'').replace('٫','.'));
-let S=null, page='home', reportMonth='', calMonth='', search='', filters={};
+let S=null, page='home', reportMonth='', calMonth='', search='', filters={}, offlineMode=false;
+// Offline support: the last successfully loaded state is kept on this phone
+// so the app still opens when the server is unreachable, and new columns
+// recorded offline wait in a queue that is sent automatically (with the
+// same idempotency key, so a retry can never create a duplicate) as soon
+// as the connection works again. First login on a phone still needs
+// internet. Cached state is cleared on logout and when the server says
+// the session is no longer valid.
+const OFFLINE_STATE_KEY='boxOfflineState', OFFLINE_QUEUE_KEY='boxOfflineQueue', OFFLINE_FAILED_KEY='boxOfflineFailed';
+const readJSON=(k,f)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??f;}catch{return f;}};
+const offlineQueue=()=>readJSON(OFFLINE_QUEUE_KEY,[]);
+const saveOfflineQueue=q=>{try{localStorage.setItem(OFFLINE_QUEUE_KEY,JSON.stringify(q));}catch{}};
+function cacheState(d){try{localStorage.setItem(OFFLINE_STATE_KEY,JSON.stringify({savedAt:Date.now(),state:d}));}catch{}}
+function cachedState(){const c=readJSON(OFFLINE_STATE_KEY,null);return c?.state?.me?c:null;}
+function clearCachedState(){try{localStorage.removeItem(OFFLINE_STATE_KEY);}catch{}}
+function queueColumn(payload){
+  const q=offlineQueue();
+  q.push({key:crypto.randomUUID(),type:'column.create',payload,owner:S.me.email,queuedAt:Date.now()});
+  saveOfflineQueue(q);
+}
+let syncing=false;
+async function syncQueue(){
+  if(syncing||!S)return;
+  let q=offlineQueue().filter(i=>i.owner===S.me.email);
+  if(!q.length)return;
+  syncing=true;
+  let sent=0;
+  for(const item of [...q]){
+    let r;
+    try{ r=await fetchTimeout('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':item.key,'x-box-app':'1'},body:JSON.stringify({type:item.type,payload:item.payload})},30000); }
+    catch{ break; } // still unreachable: keep the rest queued
+    let d; try{d=await r.json();}catch{ break; }
+    q=q.filter(i=>i.key!==item.key);
+    saveOfflineQueue([...offlineQueue().filter(i=>i.owner!==S.me.email),...q]);
+    if(r.ok){ sent++; }
+    else{
+      const failed=readJSON(OFFLINE_FAILED_KEY,[]);
+      failed.push({...item,error:d.error||'خطا',failedAt:Date.now()});
+      try{localStorage.setItem(OFFLINE_FAILED_KEY,JSON.stringify(failed));}catch{}
+      toast(`ستون ${item.payload.code||''} ارسال نشد: ${d.error||'خطا'}`);
+    }
+  }
+  syncing=false;
+  if(sent){ toast(`${fmt(sent)} ستون آفلاین ارسال شد`); await load(); }
+}
 const todayJalali=()=>new Intl.DateTimeFormat('fa-IR-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\//g,'-');
 const thisMonth=()=>todayJalali().slice(0,7);
 const partnerName=slot=>{const u=S.users.find(x=>x.partner_slot===slot);return u?.display_name||('شریک '+slot);};
@@ -82,6 +126,7 @@ function changePasswordScreen(){
 }
 window.logout=async()=>{
   try{ await authPost('/api/auth/logout',{}); }catch{}
+  clearCachedState();
   S=null; page='home'; await load();
 };
 function loadErrorScreen(msg){
@@ -93,15 +138,20 @@ async function load(attempt=0){
   try{ r=await fetchTimeout('/api/state',{cache:'no-store'},20000); }
   catch(e){
     if(attempt<1){ await new Promise(res=>setTimeout(res,2000)); return load(attempt+1); }
+    const c=cachedState();
+    if(c){ S=c.state; offlineMode=true; reportMonth=reportMonth||thisMonth(); calMonth=calMonth||thisMonth(); render(); return; }
     loadErrorScreen(e.message); return;
   }
   let d; try{d=await r.json();}catch{
     if(attempt<1){ await new Promise(res=>setTimeout(res,2000)); return load(attempt+1); }
+    const c=cachedState();
+    if(c){ S=c.state; offlineMode=true; reportMonth=reportMonth||thisMonth(); calMonth=calMonth||thisMonth(); render(); return; }
     loadErrorScreen('پاسخ سرور کامل نرسید.'); return;
   }
   if(!r.ok){
     if(d.code==='PASSWORD_CHANGE_REQUIRED'){changePasswordScreen();return;}
     if(r.status===401){
+      clearCachedState();
       if(d.setupRequired!==undefined){ authScreen(!!d.setupRequired,d.adminEmail||''); return; }
       let st={setupRequired:false};
       try{ st=await (await fetchTimeout('/api/auth/status',{cache:'no-store'},15000)).json(); }catch{}
@@ -111,15 +161,48 @@ async function load(attempt=0){
     }
     $('#app').innerHTML=`<main><div class="card"><h2>دسترسی ممکن نیست</h2><p>${esc(d.error||'خطا')}</p><button class="primary" style="width:100%;min-height:52px" onclick="load()">دوباره تلاش کن</button></div></main>`;return;
   }
-  S=d; reportMonth=reportMonth||thisMonth(); calMonth=calMonth||thisMonth(); render();
+  S=d; offlineMode=false; cacheState(d); reportMonth=reportMonth||thisMonth(); calMonth=calMonth||thisMonth(); render();
+  syncQueue();
 }
 let actionBusy=false;
 async function action(type,payload={}){
   if(actionBusy){toast('درخواست قبلی هنوز در حال انجام است');return;}
+  if(type==='column.create'){
+    const code=String(payload.code||'').trim().toLowerCase();
+    const dup=S.columns.some(c=>c.project_id===payload.project_id&&String(c.code).trim().toLowerCase()===code)
+      ||offlineQueue().some(i=>i.payload.project_id===payload.project_id&&String(i.payload.code||'').trim().toLowerCase()===code);
+    if(dup){toast('این کد قبلاً در همین پروژه ثبت شده است');throw new Error('duplicate code');}
+  }
+  if(offlineMode){
+    if(type==='column.create'){
+      queueColumn(payload);
+      toast('آفلاینی؛ ستون روی گوشی ذخیره شد و وقتی اینترنت وصل شد خودش ارسال می‌شود');
+      render();
+      return {queued:true};
+    }
+    toast('این کار اینترنت می‌خواهد؛ وقتی اینترنت وصل شد دوباره تلاش کن');
+    throw new Error('offline');
+  }
   actionBusy=true;
   let r;
-  try{ r=await fetchTimeout('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':crypto.randomUUID(),'x-box-app':'1'},body:JSON.stringify({type,payload})},30000); }
-  catch(e){ actionBusy=false; toast(e.message); throw e; }
+  const key=crypto.randomUUID();
+  try{ r=await fetchTimeout('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':key,'x-box-app':'1'},body:JSON.stringify({type,payload})},30000); }
+  catch(e){
+    actionBusy=false;
+    if(type==='column.create'){
+      // Same idempotency key is kept in the queue: if the request actually
+      // reached the server before the connection dropped, the retry is
+      // recognised and no duplicate column is created.
+      const q=offlineQueue();
+      q.push({key,type,payload,owner:S.me.email,queuedAt:Date.now()});
+      saveOfflineQueue(q);
+      offlineMode=true;
+      toast('اینترنت نرسید؛ ستون روی گوشی ذخیره شد و وقتی اینترنت وصل شد خودش ارسال می‌شود');
+      render();
+      return {queued:true};
+    }
+    toast(e.message); throw e;
+  }
   let d; try{d=await r.json();}catch{actionBusy=false;toast('پاسخ سرور کامل نرسید؛ صفحه را تازه کن و چک کن ثبت شده یا نه.');throw new Error('bad response');}
   if(!r.ok){actionBusy=false;toast(d.error||'خطا رخ داد');if(r.status===401||d.code==='PASSWORD_CHANGE_REQUIRED')await load();throw new Error(d.error);}
   toast('ثبت شد'); await load(); actionBusy=false; return d.result;
@@ -132,12 +215,21 @@ function nav(){
 }
 window.go=p=>{page=p;render();window.scrollTo(0,0);};
 function header(title,sub=''){return `<header><h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</header>`;}
+function offlineBanner(){
+  const pending=S?offlineQueue().filter(i=>i.owner===S.me.email).length:0;
+  if(!offlineMode&&!pending)return '';
+  const parts=[];
+  if(offlineMode)parts.push('آفلاینی؛ اطلاعات آخرین ورودت را می‌بینی و ثبت ستون روی گوشی ذخیره می‌شود.');
+  if(pending)parts.push(`${fmt(pending)} ستون در صف ارسال است؛ اینترنت وصل شود خودش ارسال می‌شود.`);
+  return `<main style="padding-bottom:0"><div class="card" style="background:#fff3e0"><b>⚠️ ${parts.join(' ')}</b><button style="width:100%;margin-top:10px;min-height:48px" onclick="load()">دوباره تلاش کن</button></div></main>`;
+}
 function render(){
   nav();
   const pages={home:homePage,register:registerPage,columns:columnsPage,projects:projectsPage,report:reportPage,calendar:calendarPage,expenses:expensesPage,attendance:attendancePage,invoices:invoicesPage,payments:paymentsPage,notes:notesPage,compare:comparePage,settings:settingsPage};
-  $('#app').innerHTML=(pages[page]||homePage)();
+  $('#app').innerHTML=offlineBanner()+(pages[page]||homePage)();
   bindForms();
 }
+window.addEventListener('online',()=>{ if(offlineMode||offlineQueue().length) load(); });
 function homePage(){
   const today=todayJalali(), tm=thisMonth();
   const d=sums(S.columns.filter(c=>c.work_date===today)), m=sums(S.columns.filter(c=>c.work_month===tm));
