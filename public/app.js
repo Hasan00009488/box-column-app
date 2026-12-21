@@ -1,6 +1,6 @@
 window.__booted=true;
 const $=s=>document.querySelector(s);
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&'+'amp;','<':'&'+'lt;','>':'&'+'gt;','"':'&'+'quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('fa-IR');
 const kg=g=>(g/1000).toLocaleString('fa-IR',{maximumFractionDigits:3});
 const faDigits=s=>String(s??'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
@@ -350,7 +350,7 @@ function columnsPage(){
   <div class="row"><select onchange="filters.project=this.value;render()"><option value="">همه پروژه‌ها</option>${options(S.projects,filters.project||'')}</select>
   <select onchange="filters.status=this.value;render()"><option value="">همه وضعیت‌ها</option>${Object.entries(status).map(([v,l])=>`<option value="${v}" ${filters.status===v?'selected':''}>${l}</option>`).join('')}</select>
   <input dir="ltr" placeholder="ماه 1405-09" value="${esc(filters.month||'')}" onchange="filters.month=this.value;render()"></div>
-  <button onclick="downloadCsv()">دانلود Excel/CSV ستون‌ها</button></div>
+  <div class="row"><button onclick="downloadCsv()">دانلود Excel/CSV ستون‌ها</button>${canEdit()?`<button onclick="triggerImportFile()">📥 ورود از فایل</button>`:''}</div></div>
   ${cols.map(c=>`<div class="card"><div class="row"><div><span class="code">${esc(c.code)}</span> ${statusBadge(c.status)}</div><b>${fmt(c.amount)} تومان</b></div>
     <p>${esc(projectName(c.project_id))} • ${esc(phaseName(c.phase_id))} • ${esc(priorityName(c.priority_id))}<br>${kg(c.weight_grams)} کیلو • ${esc(c.work_date)} • هر کیلو ${fmt(c.price_per_kg)} تومان</p>
     ${canEdit()?`<div class="row no-print"><button onclick="editColumn('${c.id}')">ویرایش</button>
@@ -422,6 +422,260 @@ window.downloadCsv=()=>{
   }catch(e){
     toast('دانلود فایل ناموفق بود: '+(e?.message||'خطای نامشخص'),'error');
   }
+};
+function parseDelimitedText(text){
+  const clean=String(text||'').replace(/^\uFEFF/,'');
+  const firstLine=clean.split(/\r?\n/).find(l=>l.trim().length>0)||'';
+  const countDelim=d=>{let c=0,q=false;for(let i=0;i<firstLine.length;i++){const ch=firstLine[i];if(ch==='"')q=!q;else if(!q&&ch===d)c++;}return c;};
+  const counts=[[',',countDelim(',')],[';',countDelim(';')],['\t',countDelim('\t')]].sort((a,b)=>b[1]-a[1]);
+  const delim=counts[0][1]>0?counts[0][0]:',';
+  const rows=[];
+  let row=[], field='', inQ=false;
+  for(let i=0;i<clean.length;i++){
+    const ch=clean[i];
+    if(inQ){
+      if(ch==='"'){
+        if(clean[i+1]==='"'){ field+='"'; i++; }
+        else inQ=false;
+      } else field+=ch;
+    } else {
+      if(ch==='"') inQ=true;
+      else if(ch===delim){ row.push(field); field=''; }
+      else if(ch==='\r'||ch==='\n'){
+        if(ch==='\r'&&clean[i+1]==='\n') i++;
+        row.push(field); field='';
+        if(row.some(x=>String(x).trim()!=='')) rows.push(row);
+        row=[];
+      } else field+=ch;
+    }
+  }
+  row.push(field);
+  if(row.some(x=>String(x).trim()!=='')) rows.push(row);
+  return rows;
+}
+async function extractZipEntries(buf, wanted){
+  const bytes=new Uint8Array(buf);
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  let eocd=-1;
+  const minPos=Math.max(0,bytes.length-65557);
+  for(let i=bytes.length-22;i>=minPos;i--){
+    if(view.getUint32(i,true)===0x06054b50){ eocd=i; break; }
+  }
+  if(eocd<0) throw new Error('ساختار فایل اکسل معتبر نیست');
+  const cdEntries=view.getUint16(eocd+10,true);
+  const cdOffset=view.getUint32(eocd+16,true);
+  const dec=new TextDecoder('utf-8');
+  const out={};
+  let pos=cdOffset;
+  for(let n=0;n<cdEntries&&pos+46<=bytes.length;n++){
+    if(view.getUint32(pos,true)!==0x02014b50) break;
+    const method=view.getUint16(pos+10,true);
+    const compSize=view.getUint32(pos+20,true);
+    const nameLen=view.getUint16(pos+28,true);
+    const extraLen=view.getUint16(pos+30,true);
+    const commentLen=view.getUint16(pos+32,true);
+    const localOffset=view.getUint32(pos+42,true);
+    const name=dec.decode(bytes.subarray(pos+46,pos+46+nameLen));
+    pos+=46+nameLen+extraLen+commentLen;
+    if(!wanted(name)) continue;
+    if(localOffset+30>bytes.length||view.getUint32(localOffset,true)!==0x04034b50) continue;
+    const lNameLen=view.getUint16(localOffset+26,true);
+    const lExtraLen=view.getUint16(localOffset+28,true);
+    const dataStart=localOffset+30+lNameLen+lExtraLen;
+    const slice=bytes.subarray(dataStart,dataStart+compSize);
+    if(method===0){
+      out[name]=dec.decode(slice);
+    }else if(method===8){
+      if(typeof DecompressionStream==='undefined') throw new Error('مرورگر از خواندن مستقیم xlsx پشتیبانی نمی‌کند؛ فایل را با فرمت CSV ذخیره کنید');
+      const stream=new Blob([slice]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      out[name]=await new Response(stream).text();
+    }else{
+      throw new Error('روش فشرده‌سازی این فایل اکسل پشتیبانی نمی‌شود؛ با فرمت CSV ذخیره کنید');
+    }
+  }
+  return out;
+}
+function xlsxColIndex(ref){
+  const m=String(ref||'').match(/^([A-Za-z]+)/);
+  if(!m) return -1;
+  let idx=0;
+  for(const ch of m[1].toUpperCase()) idx=idx*26+(ch.charCodeAt(0)-64);
+  return idx-1;
+}
+async function parseXlsxBuffer(buf){
+  const entries=await extractZipEntries(buf,name=>name==='xl/sharedStrings.xml'||/^xl\/worksheets\/sheet\d+\.xml$/i.test(name));
+  const sheetName=entries['xl/worksheets/sheet1.xml']?'xl/worksheets/sheet1.xml':Object.keys(entries).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/i.test(k)).sort()[0];
+  if(!sheetName) throw new Error('برگه (Sheet) معتبری در فایل اکسل پیدا نشد');
+  const parser=new DOMParser();
+  const shared=[];
+  if(entries['xl/sharedStrings.xml']){
+    const ssDoc=parser.parseFromString(entries['xl/sharedStrings.xml'],'application/xml');
+    ssDoc.querySelectorAll('si').forEach(si=>{
+      const parts=Array.from(si.querySelectorAll('t')).map(t=>t.textContent||'');
+      shared.push(parts.join(''));
+    });
+  }
+  const shDoc=parser.parseFromString(entries[sheetName],'application/xml');
+  const rows=[];
+  shDoc.querySelectorAll('sheetData > row').forEach(rEl=>{
+    const row=[];
+    let fallbackIdx=0;
+    rEl.querySelectorAll('c').forEach(cEl=>{
+      const refIdx=xlsxColIndex(cEl.getAttribute('r'));
+      const idx=refIdx>=0?refIdx:fallbackIdx;
+      fallbackIdx=idx+1;
+      const t=cEl.getAttribute('t')||'';
+      let val='';
+      if(t==='s'){
+        const v=cEl.querySelector('v')?.textContent;
+        val=v!==undefined&&v!==null?(shared[Number(v)]??''):'';
+      }else if(t==='inlineStr'){
+        val=Array.from(cEl.querySelectorAll('t')).map(x=>x.textContent||'').join('');
+      }else if(t==='b'){
+        val=cEl.querySelector('v')?.textContent==='1'?'TRUE':'FALSE';
+      }else{
+        val=cEl.querySelector('v')?.textContent??'';
+      }
+      row[idx]=val;
+    });
+    for(let i=0;i<row.length;i++) if(row[i]===undefined) row[i]='';
+    if(row.some(x=>String(x).trim()!=='')) rows.push(row);
+  });
+  return rows;
+}
+function normImportKey(s){
+  return String(s??'').trim().toLowerCase().replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[\s_\-\u200c()（）]/g,'');
+}
+function mapImportHeader(h){
+  const k=normImportKey(h);
+  if(['code','کد','کدستون','ستون','شمارهستون','column','columncode','شناسه'].includes(k)) return 'code';
+  if(['project','projectname','projectid','پروژه','نامپروژه'].includes(k)) return 'project';
+  if(['phase','phasename','phaseid','فاز','نامفاز'].includes(k)) return 'phase';
+  if(['priority','priorityname','priorityid','اولویت','ناماولویت'].includes(k)) return 'priority';
+  if(['weightkg','weight','kg','وزن','وزنکیلو','وزنکیلوگرم','کیلو','کیلوگرم'].includes(k)) return 'weight_kg';
+  if(['date','workdate','تاریخ','تاریخشمسی','تاریخکار'].includes(k)) return 'work_date';
+  if(['status','وضعیت'].includes(k)) return 'status';
+  return null;
+}
+function mapImportStatus(v){
+  const k=normImportKey(v);
+  if(!k) return 'assembled';
+  if(k==='assembled'||k.includes('مونتاژ')) return 'assembled';
+  if(k==='delivered'||k.includes('تحویل')) return 'delivered';
+  if(k==='approved'||k.includes('تأیید')||k.includes('تایید')) return 'approved';
+  return 'assembled';
+}
+function normalizeImportDate(v){
+  const s=faDigits(String(v??'').trim()).replace(/\//g,'-');
+  const m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if(m) return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+  return todayJalali();
+}
+async function handleImportFile(input){
+  const file=input?.files?.[0];
+  if(!file) return;
+  try{
+    if(!canEdit()){ toast('شما مجوز ثبت ستون ندارید','error'); return; }
+    if(!S?.projects?.length){ toast('ابتدا دست‌کم یک پروژه بسازید','error'); return; }
+    const name=(file.name||'').toLowerCase();
+    if(name.endsWith('.xls')&&!name.endsWith('.xlsx')){
+      toast('فرمت قدیمی .xls پشتیبانی نمی‌شود؛ لطفاً فایل را با فرمت .xlsx یا .csv ذخیره و دوباره انتخاب کنید','error');
+      return;
+    }
+    toast('در حال خواندن فایل...','info');
+    let rows=[];
+    if(name.endsWith('.xlsx')){
+      rows=await parseXlsxBuffer(await file.arrayBuffer());
+    }else{
+      rows=parseDelimitedText(await file.text());
+    }
+    if(!rows.length){ toast('فایل خالی است','error'); return; }
+    const firstMapped=rows[0].map(mapImportHeader);
+    const hasHeader=firstMapped.some(Boolean);
+    const colMap=hasHeader?firstMapped:['code','project','phase','priority','weight_kg',null,null,'work_date','status'];
+    const dataRows=hasHeader?rows.slice(1):rows;
+    if(!dataRows.length){ toast('ردیف داده‌ای برای ورود در فایل پیدا نشد','error'); return; }
+    const defaultProjId=filters.project||S.projects[0]?.id;
+    const findByName=(list,val)=>{
+      const k=normImportKey(val);
+      if(!k||k==='—'||k==='-'||k==='بدونفاز'||k==='بدوناولویت') return null;
+      return list.find(x=>normImportKey(x.name)===k||String(x.id)===String(val).trim())||null;
+    };
+    const existing=new Set([
+      ...S.columns.map(c=>c.project_id+'\0'+String(c.code||'').trim().toLowerCase()),
+      ...offlineQueue().map(i=>i.payload.project_id+'\0'+String(i.payload.code||'').trim().toLowerCase())
+    ]);
+    let imported=0, queued=0, skipped=0, failed=0;
+    for(const r of dataRows){
+      const obj={};
+      colMap.forEach((field,idx)=>{ if(field&&r[idx]!==undefined) obj[field]=String(r[idx]).trim(); });
+      const code=String(obj.code||'').trim();
+      const weight_kg=num(obj.weight_kg);
+      if(!code||!(weight_kg>0)){ skipped++; continue; }
+      const proj=findByName(S.projects,obj.project);
+      const project_id=proj?proj.id:defaultProjId;
+      if(!project_id){ skipped++; continue; }
+      const dupKey=project_id+'\0'+code.toLowerCase();
+      if(existing.has(dupKey)){ skipped++; continue; }
+      const phase=findByName(S.phases.filter(p=>p.project_id===project_id),obj.phase);
+      const phase_id=phase?phase.id:null;
+      const prioPool=phase_id?S.priorities.filter(p=>p.phase_id===phase_id):S.priorities;
+      const prio=findByName(prioPool,obj.priority);
+      const priority_id=prio?prio.id:null;
+      const payload={project_id,phase_id,priority_id,code,weight_kg,work_date:normalizeImportDate(obj.work_date),status:mapImportStatus(obj.status)};
+      if(offlineMode){
+        queueColumn(payload);
+        existing.add(dupKey);
+        queued++;
+        continue;
+      }
+      const key=crypto.randomUUID();
+      try{
+        const resp=await fetchTimeout('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':key,'x-box-app':'1'},body:JSON.stringify({type:'column.create',payload})},30000);
+        let d={}; try{d=await resp.json();}catch{}
+        if(resp.ok){ existing.add(dupKey); imported++; }
+        else{
+          if(resp.status===401||d.code==='PASSWORD_CHANGE_REQUIRED'){ await load(); return; }
+          failed++;
+        }
+      }catch(_){
+        const q=offlineQueue();
+        q.push({key,type:'column.create',payload,owner:S.me.email,queuedAt:Date.now()});
+        saveOfflineQueue(q);
+        offlineMode=true;
+        existing.add(dupKey);
+        queued++;
+      }
+    }
+    if(imported>0) await load();
+    else if(queued>0) render();
+    const parts=[];
+    if(imported>0) parts.push(`${fmt(imported)} ستون وارد شد`);
+    if(queued>0) parts.push(`${fmt(queued)} ستون در صف آفلاین ذخیره شد`);
+    if(skipped>0) parts.push(`${fmt(skipped)} ردیف رد شد (تکراری یا ناقص)`);
+    if(failed>0) parts.push(`${fmt(failed)} ردیف خطا داشت`);
+    if(!parts.length) toast('هیچ ستون جدیدی وارد نشد','info');
+    else toast(parts.join(' • '), (imported>0||queued>0)?'success':'error');
+  }catch(e){
+    toast('ورود فایل ناموفق بود: '+(e?.message||'خطای نامشخص'),'error');
+  }finally{
+    if(input) input.value='';
+  }
+}
+window.triggerImportFile=()=>{
+  if(!canEdit()){ toast('شما مجوز ثبت ستون ندارید','error'); return; }
+  let inp=document.getElementById('importFileInput');
+  if(!inp){
+    inp=document.createElement('input');
+    inp.type='file';
+    inp.id='importFileInput';
+    inp.accept='.csv,.txt,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    inp.style.display='none';
+    inp.onchange=()=>handleImportFile(inp);
+    document.body.appendChild(inp);
+  }
+  inp.value='';
+  inp.click();
 };
 function calendarPage(){
   const [y,m]=calMonth.split('-').map(Number); const days=m<=6?31:m<=11?30:([1403,1408,1412,1416,1420,1424,1428,1432,1436].includes(y)?30:29);
