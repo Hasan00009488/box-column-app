@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 test('release manifest records the deployed version and assets', async () => {
   const m = JSON.parse(await readFile(new URL('../release-manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.deployedVersionId, 'fb388ffc-193e-4c14-83ef-75f382db7b5b');
+  assert.equal(m.deployedVersionId, 'fdbaa263-1919-4268-b4a1-96a4303e1df9');
   assert.ok(m.assets['/app.js'].size > 300000);
 });
 test('worker entry point uses the synchronized bundle', async () => {
