@@ -1,5 +1,3 @@
--- Idempotent synchronization for runtime-created tables and indexes.
--- This migration is non-destructive and is compatible with the current multi-admin model.
 CREATE TABLE IF NOT EXISTS support_tickets (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT, user_name TEXT, user_email TEXT,
@@ -21,4 +19,3 @@ CREATE TABLE IF NOT EXISTS project_parts (
   UNIQUE(project_id, code)
 );
 CREATE INDEX IF NOT EXISTS idx_project_parts_project ON project_parts(project_id);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username ON users(lower(username)) WHERE username IS NOT NULL AND username <> '';
