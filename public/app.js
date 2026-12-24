@@ -1,6 +1,8 @@
 window.__booted=true;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&'+'amp;','<':'&'+'lt;','>':'&'+'gt;','"':'&'+'quot;',"'":'&#39;'}[c]));
+// برای متن داخل رشته جاوااسکریپتِ داخل ویژگی HTML (مثل onclick): اول برای جاوااسکریپت فرار می‌دهیم، بعد برای ویژگی؛ esc به‌تنهایی آپاستروف را &#39; می‌کند که مرورگر قبل از اجرای کد برمی‌گرداند و رشته را می‌شکند.
+const escJs=s=>String(s??'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/&/g,'&'+'amp;').replace(/"/g,'&'+'quot;').replace(/</g,'&'+'lt;');
 const fmt=n=>Number(n||0).toLocaleString('fa-IR');
 const kg=g=>(g/1000).toLocaleString('fa-IR',{maximumFractionDigits:3});
 const faDigits=s=>String(s??'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
@@ -134,18 +136,18 @@ function authScreen(setup,adminEmail=''){
   loginProgress.reset();
   $('#bottomNav').innerHTML='';
   $('#app').innerHTML=header(setup?'ساخت حساب مدیر':'ورود به اپ','رصین سازه')+`<main>
-    <form class="card" id="authForm" style="max-width:520px;margin:24px auto">
+    <form class="card auth-card" id="authForm">
       <h2>${setup?'حسن، رمز مدیر را انتخاب کن':'خوش آمدی'}</h2>
       ${setup?`<p>این صفحه فقط همین یک بار برای ساخت حساب مدیر اصلی است. ایمیل خودت را وارد کن و یک رمز تازه برای همین اپ انتخاب کن.</p>
       <p class="muted">رمز را برای هیچ‌کس، حتی لوتوس، نفرست و جایی امن یادداشت کن.</p>`:''}
-      <label>ایمیل یا نام کاربری</label>
-      <input name="email" dir="ltr" type="text" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required value="${esc(adminEmail)}">
-      <label>${setup?'رمز تازه اپ':'رمز'}</label>
-      <input name="password" type="password" dir="ltr" autocomplete="${setup?'new-password':'current-password'}" minlength="10" required>
-      ${setup?`<label>تکرار رمز تازه</label><input name="password2" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
+      <label for="loginEmail">ایمیل یا نام کاربری</label>
+      <input id="loginEmail" name="email" dir="ltr" type="text" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required value="${esc(adminEmail)}">
+      <label for="loginPassword">${setup?'رمز تازه اپ':'رمز'}</label>
+      <input id="loginPassword" name="password" type="password" dir="ltr" autocomplete="${setup?'new-password':'current-password'}" minlength="10" required>
+      ${setup?`<label for="loginPassword2">تکرار رمز تازه</label><input id="loginPassword2" name="password2" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
       <p class="muted">دست‌کم ۱۰ نویسه باشد.</p>`:''}
-      <p id="authError" style="color:#b71c1c;font-weight:700"></p>
-      <button class="primary" style="width:100%;min-height:58px">${setup?'ساخت حساب و ورود':'ورود'}</button>
+      <p id="authError" class="text-danger" role="alert"></p>
+      <button class="primary btn-block-58">${setup?'ساخت حساب و ورود':'ورود'}</button>
     </form></main>`;
   $('#authForm').onsubmit=async e=>{
     e.preventDefault();
@@ -165,14 +167,14 @@ function authScreen(setup,adminEmail=''){
 function changePasswordScreen(){
   $('#bottomNav').innerHTML='';
   $('#app').innerHTML=header('تغییر رمز موقت')+`<main>
-    <form class="card" id="changePasswordForm" style="max-width:520px;margin:24px auto">
+    <form class="card auth-card" id="changePasswordForm">
       <p>برای ادامه، رمز موقتی را که مدیر داده به یک رمز تازه و شخصی عوض کن.</p>
-      <label>رمز موقت فعلی</label><input name="currentPassword" type="password" dir="ltr" autocomplete="current-password" required>
-      <label>رمز تازه</label><input name="newPassword" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
-      <label>تکرار رمز تازه</label><input name="newPassword2" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
-      <p id="authError" style="color:#b71c1c;font-weight:700"></p>
-      <button class="primary" style="width:100%;min-height:58px">ذخیره رمز تازه</button>
-      <button type="button" style="width:100%;margin-top:10px" onclick="logout()">خروج</button>
+      <label for="cpCurrent">رمز موقت فعلی</label><input id="cpCurrent" name="currentPassword" type="password" dir="ltr" autocomplete="current-password" required>
+      <label for="cpNew">رمز تازه</label><input id="cpNew" name="newPassword" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
+      <label for="cpNew2">تکرار رمز تازه</label><input id="cpNew2" name="newPassword2" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
+      <p id="authError" class="text-danger" role="alert"></p>
+      <button class="primary btn-block-58">ذخیره رمز تازه</button>
+      <button type="button" class="btn-block-mt" onclick="logout()">خروج</button>
     </form></main>`;
   $('#changePasswordForm').onsubmit=async e=>{
     e.preventDefault();
@@ -192,7 +194,7 @@ window.logout=async()=>{
 };
 function loadErrorScreen(msg){
   $('#bottomNav').innerHTML='';
-  $('#app').innerHTML=`<main><div class="card" style="text-align:center;margin-top:40px"><h2>اتصال برقرار نشد</h2><p>${esc(msg)}</p><p class="muted">اطلاعاتت سر جاش است؛ فقط اینترنت به سرور نرسید.</p><button class="primary" style="width:100%;min-height:56px" onclick="load()">دوباره تلاش کن</button></div></main>`;
+  $('#app').innerHTML=`<main><div class="card center-card"><h2>اتصال برقرار نشد</h2><p>${esc(msg)}</p><p class="muted">اطلاعاتت سر جاش است؛ فقط اینترنت به سرور نرسید.</p><button class="primary btn-block-56" onclick="load()">دوباره تلاش کن</button></div></main>`;
 }
 async function load(attempt=0){
   let r;
@@ -220,7 +222,7 @@ async function load(attempt=0){
       authScreen(!!st.setupRequired,st.adminEmail||'');
       return;
     }
-    $('#app').innerHTML=`<main><div class="card"><h2>دسترسی ممکن نیست</h2><p>${esc(d.error||'خطا')}</p><button class="primary" style="width:100%;min-height:52px" onclick="load()">دوباره تلاش کن</button></div></main>`;return;
+    $('#app').innerHTML=`<main><div class="card"><h2>دسترسی ممکن نیست</h2><p>${esc(d.error||'خطا')}</p><button class="primary btn-block-52" onclick="load()">دوباره تلاش کن</button></div></main>`;return;
   }
   S=d; offlineMode=false; cacheState(d); reportMonth=reportMonth||thisMonth(); calMonth=calMonth||thisMonth(); render();
   syncQueue();
@@ -274,7 +276,7 @@ function splitShares(total){const sign=total<0?-1:1,a=Math.abs(total),b=Math.flo
 function sums(cols){return{count:cols.length,grams:cols.reduce((s,c)=>s+c.weight_grams,0),amount:cols.reduce((s,c)=>s+c.amount,0)};}
 function nav(){
   const items=[['home','خانه'],['register','ثبت'],['columns','ستون‌ها'],['report','گزارش'],['payments','دریافتی‌ها']];
-  $('#bottomNav').innerHTML=items.map(([id,label])=>`<button class="${page===id?'active':''}" onclick="go('${id}')">${label}</button>`).join('');
+  $('#bottomNav').innerHTML=items.map(([id,label])=>`<button class="${page===id?'active':''}" ${page===id?'aria-current="page"':''} onclick="go('${id}')">${label}</button>`).join('');
 }
 window.go=p=>{page=p;render();window.scrollTo(0,0);};
 function header(title,sub=''){return `<header><h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</header>`;}
@@ -284,7 +286,7 @@ function offlineBanner(){
   const parts=[];
   if(offlineMode)parts.push('آفلاینی؛ اطلاعات آخرین ورودت را می‌بینی و ثبت ستون روی گوشی ذخیره می‌شود.');
   if(pending)parts.push(`${fmt(pending)} ستون در صف ارسال است؛ اینترنت وصل شود خودش ارسال می‌شود.`);
-  return `<main style="padding-bottom:0"><div class="card" style="background:#fff3e0"><b>⚠️ ${parts.join(' ')}</b><button style="width:100%;margin-top:10px;min-height:48px" onclick="load()">دوباره تلاش کن</button></div></main>`;
+  return `<main style="padding-bottom:0"><div class="card bg-warn"><b>⚠️ ${parts.join(' ')}</b><button class="btn-block-mt-48" onclick="load()">دوباره تلاش کن</button></div></main>`;
 }
 function render(){
   nav();
@@ -315,7 +317,7 @@ function homePage(){
     <div class="card"><div class="row"><h3 style="margin:0">۵ ستون آخر</h3><button class="fixed" onclick="go('columns')">مشاهده همه</button></div>
       ${recent.length?recent.map(c=>`<div class="recent-row"><div><span class="code">${esc(c.code)}</span> ${statusBadge(c.status)}<br><span class="muted">${esc(projectName(c.project_id))} • ${esc(c.work_date)} • ${kg(c.weight_grams)} کیلو</span></div><b>${fmt(c.amount)} تومان</b></div>`).join(''):'<p class="muted">هنوز ستونی ثبت نشده است.</p>'}
     </div>
-    ${canEdit()?`<button class="primary" style="width:100%;min-height:64px;font-size:20px;margin-bottom:14px" onclick="go('register')">ثبت ستون جدید</button>`:''}
+    ${canEdit()?`<button class="primary btn-register" onclick="go('register')">ثبت ستون جدید</button>`:''}
     <div class="grid">${cards.map(([id,label])=>`<button class="menu-card" onclick="go('${id}')">${label}</button>`).join('')}</div>
   </main>`;
 }
@@ -328,17 +330,17 @@ function registerPage(edit=null){
   const prios=S.priorities.filter(p=>p.phase_id===phid);
   return header('ثبت ستون')+`<main><form class="card" data-action="${edit?'column.update':'column.create'}" id="columnForm">
     ${edit?`<input type="hidden" name="id" value="${edit.id}">`:''}
-    <label>پروژه</label><select name="project_id" id="colProject">${options(S.projects,pid)}</select>
-    <label>فاز</label><select name="phase_id" id="colPhase"><option value="">بدون فاز</option>${options(phases,phid)}</select>
-    <label>اولویت</label><select name="priority_id" id="colPriority"><option value="">بدون اولویت</option>${options(prios,edit?.priority_id||last.priority_id||'')}</select>
-    <label>کد ستون</label><input name="code" dir="ltr" required value="${esc(edit?.code||'')}" autocomplete="off">
-    <label>وزن (کیلوگرم)</label><input name="weight_kg" inputmode="decimal" required value="${edit?edit.weight_grams/1000:''}">
-    <label>تاریخ شمسی</label><input name="work_date" dir="ltr" required value="${edit?.work_date||last.work_date||todayJalali()}" placeholder="1405-09-27">
-    <label>وضعیت</label><select name="status">
+    <label for="colProject">پروژه</label><select name="project_id" id="colProject">${options(S.projects,pid)}</select>
+    <label for="colPhase">فاز</label><select name="phase_id" id="colPhase"><option value="">بدون فاز</option>${options(phases,phid)}</select>
+    <label for="colPriority">اولویت</label><select name="priority_id" id="colPriority"><option value="">بدون اولویت</option>${options(prios,edit?.priority_id||last.priority_id||'')}</select>
+    <label for="colCode">کد ستون</label><input id="colCode" name="code" dir="ltr" required value="${esc(edit?.code||'')}" autocomplete="off">
+    <label for="colWeight">وزن (کیلوگرم)</label><input id="colWeight" name="weight_kg" inputmode="decimal" required value="${edit?edit.weight_grams/1000:''}">
+    <label for="colDate">تاریخ شمسی</label><input id="colDate" name="work_date" dir="ltr" required value="${edit?.work_date||last.work_date||todayJalali()}" placeholder="1405-09-27">
+    <label for="colStatus">وضعیت</label><select id="colStatus" name="status">
       ${[['assembled','مونتاژ شد'],['delivered','تحویل شد'],['approved','شرکت تأیید کرد']].map(([v,l])=>`<option value="${v}" ${edit?.status===v?'selected':''}>${l}</option>`).join('')}
     </select>
-    <div class="card" style="background:#fff3e0"><span class="muted">مبلغ تقریبی: </span><b id="liveAmount">—</b></div>
-    <button class="primary" style="width:100%">${edit?'ذخیره ویرایش':'ثبت ستون'}</button>
+    <div class="card bg-warn"><span class="muted">مبلغ تقریبی: </span><b id="liveAmount">—</b></div>
+    <button class="primary btn-block">${edit?'ذخیره ویرایش':'ثبت ستون'}</button>
   </form></main>`;
 }
 window.editColumn=id=>{const c=S.columns.find(x=>x.id===id);$('#app').innerHTML=registerPage(c);bindForms();};
@@ -346,15 +348,15 @@ function columnsPage(){
   let cols=S.columns.filter(c=>(!search||c.code.toUpperCase().includes(search.toUpperCase()))&&(!filters.project||c.project_id===filters.project)&&(!filters.phase||c.phase_id===filters.phase)&&(!filters.priority||c.priority_id===filters.priority)&&(!filters.month||c.work_month===filters.month)&&(!filters.status||c.status===filters.status));
   const status=STATUS;
   return header('ستون‌ها')+`<main>
-  <div class="card no-print"><label>جستجوی کد</label><input value="${esc(search)}" oninput="search=this.value;render()" placeholder="بخشی از کد">
-  <div class="row"><select onchange="filters.project=this.value;render()"><option value="">همه پروژه‌ها</option>${options(S.projects,filters.project||'')}</select>
-  <select onchange="filters.status=this.value;render()"><option value="">همه وضعیت‌ها</option>${Object.entries(status).map(([v,l])=>`<option value="${v}" ${filters.status===v?'selected':''}>${l}</option>`).join('')}</select>
-  <input dir="ltr" placeholder="ماه 1405-09" value="${esc(filters.month||'')}" onchange="filters.month=this.value;render()"></div>
+  <div class="card no-print"><label for="colSearch">جستجوی کد</label><input id="colSearch" value="${esc(search)}" oninput="search=this.value;render()" placeholder="بخشی از کد">
+  <div class="row"><select aria-label="فیلتر پروژه" onchange="filters.project=this.value;render()"><option value="">همه پروژه‌ها</option>${options(S.projects,filters.project||'')}</select>
+  <select aria-label="فیلتر وضعیت" onchange="filters.status=this.value;render()"><option value="">همه وضعیت‌ها</option>${Object.entries(status).map(([v,l])=>`<option value="${v}" ${filters.status===v?'selected':''}>${l}</option>`).join('')}</select>
+  <input aria-label="فیلتر ماه" dir="ltr" placeholder="ماه 1405-09" value="${esc(filters.month||'')}" onchange="filters.month=this.value;render()"></div>
   <div class="row"><button onclick="downloadCsv()">دانلود Excel/CSV ستون‌ها</button>${canEdit()?`<button onclick="triggerImportFile()">📥 ورود از فایل</button>`:''}</div></div>
   ${cols.map(c=>`<div class="card"><div class="row"><div><span class="code">${esc(c.code)}</span> ${statusBadge(c.status)}</div><b>${fmt(c.amount)} تومان</b></div>
     <p>${esc(projectName(c.project_id))} • ${esc(phaseName(c.phase_id))} • ${esc(priorityName(c.priority_id))}<br>${kg(c.weight_grams)} کیلو • ${esc(c.work_date)} • هر کیلو ${fmt(c.price_per_kg)} تومان</p>
     ${canEdit()?`<div class="row no-print"><button onclick="editColumn('${c.id}')">ویرایش</button>
-    <select onchange="action('column.status',{id:'${c.id}',status:this.value})">${Object.entries(status).map(([v,l])=>`<option value="${v}" ${c.status===v?'selected':''}>${l}</option>`).join('')}</select>
+    <select aria-label="وضعیت ستون" onchange="action('column.status',{id:'${c.id}',status:this.value})">${Object.entries(status).map(([v,l])=>`<option value="${v}" ${c.status===v?'selected':''}>${l}</option>`).join('')}</select>
     ${isAdmin()?`<button class="danger fixed" onclick="confirmAction('column.delete','${c.id}','این ستون حذف شود؟')">حذف</button>`:''}</div>`:''}
   </div>`).join('')||`<div class="card empty-state">با این فیلترها ستونی پیدا نشد.<br><button style="margin-top:12px" onclick="clearColumnFilters()">پاک کردن فیلترها</button></div>`}</main>`;
 }
@@ -371,7 +373,7 @@ function projectsPage(){
     <form data-action="phase.create" class="row"><input type="hidden" name="project_id" value="${p.id}"><input name="name" placeholder="نام فاز جدید" required><input name="expected_count" inputmode="numeric" placeholder="تعداد کل اختیاری"><button class="fixed">افزودن فاز</button></form>`:''}
     ${S.phases.filter(ph=>ph.project_id===p.id).map(ph=>{
       const phcols=pcols.filter(c=>c.phase_id===ph.id);
-      return `<div class="card" style="background:#fafafa"><h3>${esc(ph.name)}</h3>${progress(phcols.length,ph.expected_count)}
+      return `<div class="card bg-soft"><h3>${esc(ph.name)}</h3>${progress(phcols.length,ph.expected_count)}
       ${isAdmin()?`<div class="row"><form data-action="priority.create" class="row"><input type="hidden" name="phase_id" value="${ph.id}"><input name="name" placeholder="نام اولویت" required><input name="expected_count" placeholder="تعداد کل اختیاری"><button class="fixed">افزودن اولویت</button></form></div>
       <form data-action="priority.bulk" class="row"><input type="hidden" name="phase_id" value="${ph.id}"><input name="start" value="1"><input name="count" placeholder="چند اولویت؟"><input name="expected_count" placeholder="ستون هر اولویت"><button class="fixed">ساخت سریع</button></form>
       <button class="danger" onclick="confirmAction('phase.delete','${ph.id}','این فاز حذف شود؟')">حذف فاز</button>`:''}
@@ -382,7 +384,7 @@ function projectsPage(){
     </div>`;
   }).join('')||emptyState('هنوز پروژه‌ای ساخته نشده است.')}</main>`;
 }
-function monthNav(month,setter){return `<div class="row no-print"><button onclick="${setter}(-1)">ماه قبل</button><input dir="ltr" value="${month}" onchange="reportMonth=calMonth=this.value;render()"><button onclick="${setter}(1)">ماه بعد</button></div>`;}
+function monthNav(month,setter){return `<div class="row no-print"><button onclick="${setter}(-1)">ماه قبل</button><input aria-label="ماه" dir="ltr" value="${month}" onchange="reportMonth=calMonth=this.value;render()"><button onclick="${setter}(1)">ماه بعد</button></div>`;}
 window.shiftReport=d=>{reportMonth=shiftMonth(reportMonth,d);render();};
 window.shiftCal=d=>{calMonth=shiftMonth(calMonth,d);render();};
 function shiftMonth(ym,d){let[y,m]=ym.split('-').map(Number);m+=d;if(m<1){m=12;y--;}if(m>12){m=1;y++;}return y+'-'+String(m).padStart(2,'0');}
@@ -713,15 +715,15 @@ function invoicesPage(){
   const status={draft:'پیش‌نویس',sent:'ارسال‌شده',approved:'تأییدشده',paid:'پرداخت‌شده',cancelled:'لغوشده'};
   return header('صورت‌وضعیت ماهانه','بر اساس ماه شمسی، نه فاز و اولویت')+`<main>
   ${isAdmin()?`<form class="card" data-action="invoice.create"><h3>صورت‌وضعیت جدید</h3>
-  <label>ماه</label><input name="period_ym" dir="ltr" value="${thisMonth()}">
-  <label>شماره</label><input name="invoice_no" required placeholder="مثلاً 1405-09-01">
-  <label>پروژه</label><select name="project_id"><option value="">همه پروژه‌های ماه</option>${options(S.projects)}</select>
-  <label>تاریخ ارسال</label><input name="sent_date" dir="ltr" value="${todayJalali()}">
+  <label for="invPeriod">ماه</label><input id="invPeriod" name="period_ym" dir="ltr" value="${thisMonth()}">
+  <label for="invNo">شماره</label><input id="invNo" name="invoice_no" required placeholder="مثلاً 1405-09-01">
+  <label for="invProject">پروژه</label><select id="invProject" name="project_id"><option value="">همه پروژه‌های ماه</option>${options(S.projects)}</select>
+  <label for="invSentDate">تاریخ ارسال</label><input id="invSentDate" name="sent_date" dir="ltr" value="${todayJalali()}">
   <p class="muted">ستون‌های همان ماه که در صورت‌وضعیت دیگری نیستند خودکار انتخاب می‌شوند.</p>
   <button class="primary">ساخت صورت‌وضعیت</button></form>`:''}
   ${S.invoices.map(i=>`<div class="card"><h3>شماره ${esc(i.invoice_no)} — ${esc(i.period_ym)}</h3>
   <p><span class="badge badge-invoice-${esc(i.status)}">${status[i.status]}</span> ${i.project_id?esc(projectName(i.project_id)):'همه پروژه‌ها'}<br>${fmt(i.total_count)} ستون • ${kg(i.total_grams)} کیلو • <b>${fmt(i.total_amount)} تومان</b></p>
-  ${isAdmin()?`<div class="row"><select onchange="action('invoice.status',{id:'${i.id}',status:this.value,date:'${todayJalali()}'})">${Object.entries(status).map(([v,l])=>`<option value="${v}" ${i.status===v?'selected':''}>${l}</option>`).join('')}</select>
+  ${isAdmin()?`<div class="row"><select aria-label="وضعیت صورت‌وضعیت" onchange="action('invoice.status',{id:'${i.id}',status:this.value,date:'${todayJalali()}'})">${Object.entries(status).map(([v,l])=>`<option value="${v}" ${i.status===v?'selected':''}>${l}</option>`).join('')}</select>
   <button class="danger fixed" onclick="confirmAction('invoice.delete','${i.id}','صورت‌وضعیت حذف شود؟')">حذف</button></div>`:''}</div>`).join('')||emptyState('هنوز صورت‌وضعیتی ساخته نشده است.')}
   </main>`;
 }
@@ -744,7 +746,7 @@ function paymentsPage(){
     const adv=S.payouts.filter(p=>p.partner_slot===slot&&p.kind==='advance').reduce((s,p)=>s+p.amount,0);
     const remain=shares[slot-1]-paid-adv;
     return `<div class="card"><h3>${esc(partnerName(slot))}</h3><p>سهم: ${fmt(shares[slot-1])} • پرداخت‌شده: ${fmt(paid)} • مساعده: ${fmt(adv)}<br><b>مانده سهم: ${fmt(remain)} تومان</b></p>
-    ${isAdmin()&&remain>0?`<button onclick="if(confirm('مانده سهم ${esc(partnerName(slot))} (${fmt(remain)} تومان) کامل پرداخت‌شده ثبت شود؟'))action('payout.create',{partner_slot:${slot},kind:'payout',amount:${remain},pay_date:'${todayJalali()}'})">پرداخت کامل مانده</button>`:''}</div>`;
+    ${isAdmin()&&remain>0?`<button onclick="if(confirm('مانده سهم ${escJs(partnerName(slot))} (${fmt(remain)} تومان) کامل پرداخت‌شده ثبت شود؟'))action('payout.create',{partner_slot:${slot},kind:'payout',amount:${remain},pay_date:'${todayJalali()}'})">پرداخت کامل مانده</button>`:''}</div>`;
   }).join('')}
   <div class="card"><h3>دریافتی‌های شرکت</h3>${S.payments.map(p=>`<p>${esc(p.pay_date)} — ${fmt(p.amount)} تومان ${esc(p.note||'')} ${isAdmin()?`<button class="danger" onclick="confirmAction('payment.delete','${p.id}','حذف شود؟')">حذف</button>`:''}</p>`).join('')||'—'}</div>
   <div class="card"><h3>پرداخت و مساعده شریک‌ها</h3>${S.payouts.map(p=>`<p>${esc(p.pay_date)} — ${esc(partnerName(p.partner_slot))} — ${p.kind==='advance'?'مساعده':'پرداخت سهم'}: ${fmt(p.amount)} تومان ${isAdmin()?`<button class="danger" onclick="confirmAction('payout.delete','${p.id}','حذف شود؟')">حذف</button>`:''}</p>`).join('')||'—'}</div>
@@ -759,7 +761,7 @@ function settingsPage(){
   if(!isAdmin())return header('تنظیمات')+'<main><div class="card">فقط مدیر اصلی به این بخش دسترسی دارد.</div></main>';
   return header('تنظیمات و دسترسی')+`<main>
   <div class="card"><h3>شریک‌ها و دسترسی</h3><p class="muted">برای هر شریک نام کاربری و یک رمز موقت بساز. شریک در اولین ورود مجبور است رمز موقت را عوض کند. قطع دسترسی، نشست او را همان لحظه باطل می‌کند.</p>
-  ${S.users.map(u=>`<form data-action="user.update" class="card" style="background:#fafafa"><input type="hidden" name="id" value="${u.id}">
+  ${S.users.map(u=>`<form data-action="user.update" class="card bg-soft"><input type="hidden" name="id" value="${u.id}">
     <b dir="ltr">${esc(u.email)}</b><input name="display_name" value="${esc(u.display_name)}" placeholder="نام">
     <div class="row"><select name="role"><option value="admin" ${u.role==='admin'?'selected':''}>مدیر اصلی</option><option value="editor" ${u.role==='editor'?'selected':''}>ثبت و ویرایش</option><option value="viewer" ${u.role==='viewer'?'selected':''}>فقط مشاهده</option></select>
     <select name="partner_slot"><option value="">بدون جای شریک</option>${[1,2,3].map(i=>`<option value="${i}" ${u.partner_slot===i?'selected':''}>شریک ${i}</option>`).join('')}</select>

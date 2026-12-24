@@ -13,19 +13,19 @@
 <link rel="stylesheet" href="/styles.css?v=7">
 </head>
 <body>
-<div id="app"><div class="loading">در حال بارگذاری…<br><span style="font-size:15px;color:#607d8b">اگه اینترنت کند باشه، کمی طول می‌کشه.</span></div></div>
-<nav id="bottomNav"></nav>
-<div id="toast"></div>
+<div id="app"><div class="loading">در حال بارگذاری…<br><span class="loading-sub">اگه اینترنت کند باشه، کمی طول می‌کشه.</span></div></div>
+<nav id="bottomNav" aria-label="ناوبری اصلی"></nav>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
   // Watchdog: if app.js itself never arrives (very slow/flaky network),
   // replace the endless spinner with a clear retry option.
   setTimeout(function () {
     if (!window.__booted) {
       document.getElementById('app').innerHTML =
-        '<main><div class="card" style="text-align:center;margin-top:40px">' +
+        '<main><div class="card center-card">' +
         '<h2>اینترنت خیلی کند است</h2>' +
         '<p>اپ هنوز کامل نیامده. اینترنت را چک کن و دوباره تلاش کن.</p>' +
-        '<button class="primary" style="width:100%;min-height:56px" onclick="location.reload()">دوباره تلاش کن</button>' +
+        '<button class="primary btn-block-56" onclick="location.reload()">دوباره تلاش کن</button>' +
         '</div></main>';
     }
   }, 15000);
