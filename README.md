@@ -1,30 +1,26 @@
-# اپ مونتاژ باکس ستون — رصین سازه
+# رصین سازه — Box Column App
 
-نسخه فعلی انتشار: **v48-production-backup-ui** (Worker version `fdbaa263-1919-4268-b4a1-96a4303e1df9`)
+این شاخه/نسخه خروجی دقیق (byte-for-byte) از کد **زنده فعلی نسخه v75** است.
 
-دامنه اصلی: https://boxcolumnapp.dpdns.org
+- نسخه فعال Cloudflare Workers: `f3e3a8aa-5ac2-425a-b901-ccd86ceabc82`
+- پیام استقرار نسخه زنده: `Deploy v75: stronger premium motion layer; CSS only, preserve app logic, assets and D1.`
+- دامنه: `https://boxcolumnapp.dpdns.org`
 
-## همگام‌سازی سورس
+## بازکردن سورس کامل از خروجی زنده
 
-قبل از هر تغییر یا انتشار، سورس و دارایی‌ها را از نسخه زنده بگیرید و هش‌ها را تطبیق دهید:
+فایل‌های متنی بزرگ (`public/app.js`، `public/styles.css`، `public/index.html`، `public/sw.js` و باندل دقیق Worker یعنی `src/worker.generated.js`) به‌صورت آرشیو بی‌اتلاف Brotli/Base64 در `snapshots/live-v75/` نگهداری می‌شوند. بقیه ۱۰ فایل ایستا (آیکون‌ها، فونت، مانیفست و APK) بدون تغییر در `public/` موجود هستند.
 
 ```bash
-export CLOUDFLARE_API_TOKEN='...'
-export CLOUDFLARE_ACCOUNT_ID='...'
-npm run export:live
-npm run build
+npm install
+npm run unpack:live   # استخراج ۵ فایل متنی دقیق نسخه زنده
+npm run verify:live   # استخراج + بررسی SHA-256 هر ۱۵ فایل public و Worker
+npm run build         # verify + typecheck + test
 ```
 
-نسخه قبلی برای بازگشت: `fb388ffc-193e-4c14-83ef-75f382db7b5b` و شاخه پشتیبان `backup-before-v48-production`.
+نقطه ورود Worker در `src/worker.js` به `src/worker.generated.js` اشاره می‌کند. باندل `worker.generated.js` دقیقاً همان کدی است که Cloudflare در حال اجراست.
 
-## تغییرات v48
+## توسعه و استقرار
 
-- اصلاح ساخت دستورهای INSERT در بازیابی پشتیبان و اعتبارسنجی حجم قبل از ساخت snapshot.
-- جلوگیری از حذف بکاپ‌های دستی در خطای بازیابی و سقف ۳۰ تایی برای بکاپ دستی فقط پس از ساخت موفق.
-- حذف کامل وصله‌های متنی زمان اجرای app.js و sw.js و تزریق CSS در Worker؛ سرو فایل‌های واقعی public.
-- بازگشت کامل استایل تم دوم و اصلاح تیتر داشبورد، دکمه حالت شب و خانه تعطیل در تم تاریک.
-- مهاجرت 0005 برای حذف محدودیت تک‌مدیری و اجرای امن مهاجرت‌ها روی دیتابیس تازه.
-
-## کاربران
-
-حسن مدیر اصلی و امین نیز admin با دسترسی کامل است. اکبر viewer است.
+- اجرای محلی: `npm run dev`
+- برای استقرار فقط از `npm run deploy` استفاده کنید تا قبل از deploy حتماً سورس از snapshot زنده استخراج و hash آن راستی‌آزمایی شود. اجرای مستقیم `wrangler deploy` بدون استخراج snapshot توصیه نمی‌شود.
+- تغییرات schema در پوشه `migrations/` (از جمله ۰۰۰۴ و ۰۰۰۵) حفظ شده است.

@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-test('release manifest records the deployed version and assets', async () => {
-  const m = JSON.parse(await readFile(new URL('../release-manifest.json', import.meta.url), 'utf8'));
-  assert.equal(m.deployedVersionId, 'fdbaa263-1919-4268-b4a1-96a4303e1df9');
-  assert.ok(m.assets['/app.js'].size > 300000);
-});
-test('worker entry point uses the synchronized bundle', async () => {
-  const source = await readFile(new URL('../src/worker.js', import.meta.url), 'utf8');
-  assert.match(source, /worker\.generated\.js/);
+import { execFileSync } from 'node:child_process';
+
+test('exact live v75 release metadata and snapshot integrity', async () => {
+  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
+  const manifest = JSON.parse(await readFile('release-manifest.json', 'utf8'));
+  assert.equal(manifest.deployedVersionId, 'f3e3a8aa-5ac2-425a-b901-ccd86ceabc82');
+  execFileSync(process.execPath, ['scripts/verify-live.mjs'], { stdio: 'pipe' });
 });
