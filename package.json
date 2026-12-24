@@ -1,1 +1,20 @@
-{"name":"box-column-app","private":true,"type":"module","scripts":{"export:live":"node scripts/export-live.mjs","verify:live":"node scripts/verify-live.mjs","dev":"wrangler dev","test":"node --test","typecheck":"node --check src/worker.js && node --check src/lib.js && node --check src/auth.js && node --check public/app.js","build":"npm run verify:live && npm run typecheck && npm test","deploy":"npm run build && wrangler deploy"},"devDependencies":{"wrangler":"^4.0.0"}}
+{
+  "name": "box-column-app",
+  "version": "75.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "unpack:live": "node scripts/unpack-live-snapshot.mjs",
+    "export:live": "node scripts/unpack-live-snapshot.mjs",
+    "verify:live": "node scripts/verify-live.mjs",
+    "prebuild": "node scripts/unpack-live-snapshot.mjs",
+    "dev": "wrangler dev",
+    "test": "node --test test/release.test.js",
+    "typecheck": "node --check src/worker.js && node --check src/worker.generated.js && node --check public/app.js",
+    "build": "npm run verify:live && npm run typecheck && npm test",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
