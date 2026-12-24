@@ -1,0 +1,19 @@
+name = "box-column-backup"
+main = "backup-workflow.ts"
+compatibility_date = "2026-12-23"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# این مقادیر را با مقادیر واقعی حساب خود جایگزین کنید
+ACCOUNT_ID = "YOUR_CLOUDFLARE_ACCOUNT_ID"
+DATABASE_ID = "06d1c962-9d71-4c0a-8fd4-7270716d823c"
+
+[[workflows]]
+name = "backup-workflow"
+binding = "BACKUP_WORKFLOW"
+class_name = "BackupWorkflow"
+schedules = ["0 3 * * *"]  # هر شب ساعت ۳ صبح UTC
+
+[[r2_buckets]]
+binding = "BACKUP_BUCKET"
+bucket_name = "box-column-backups"
