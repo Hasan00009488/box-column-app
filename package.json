@@ -7,7 +7,7 @@
     "unpack:live": "node scripts/unpack-live-snapshot.mjs",
     "export:live": "node scripts/unpack-live-snapshot.mjs",
     "verify:live": "node scripts/verify-live.mjs",
-    "prebuild": "node scripts/unpack-live-snapshot.mjs",
+    "prebuild": "node scripts/unpack-live-snapshot.mjs && node scripts/fetch-live-assets.mjs",
     "dev": "wrangler dev",
     "test": "node --test test/release.test.js",
     "typecheck": "node --check src/worker.js && node --check src/worker.generated.js && node --check public/app.js",
