@@ -12,17 +12,18 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = true
 
-# External backup: nightly full D1 dump (tables + photos) to a private R2
-# bucket, from inside this Worker. No API token or account id needed.
-# The bucket "box-column-backups" must exist BEFORE deploying this config,
-# otherwise the Cloudflare build fails and the live app stays on the old
-# version (nothing breaks, but the backup is not active either).
+# External backup: nightly full D1 dump (tables + photos) to Workers KV.
+# KV is included in the Workers Free plan (1 GB, 1000 writes/day, 25 MiB
+# max value; payloads are gzipped and chunked) and needs NO payment method,
+# unlike R2 activation. Declared without a namespace id so Cloudflare
+# automatic provisioning creates the namespace on deploy. If a later deploy
+# ever complains the namespace already exists, pin its id here from
+# dashboard > Storage & Databases > KV (the id is not a secret).
 [triggers]
 crons = ["45 20 * * *"] # 00:15 Asia/Tehran every night
 
-[[r2_buckets]]
-binding = "BACKUP_R2"
-bucket_name = "box-column-backups"
+[[kv_namespaces]]
+binding = "BACKUP_KV"
 
 [[d1_databases]]
 binding = "DB"

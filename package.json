@@ -9,7 +9,7 @@
     "verify:live": "node scripts/verify-live.mjs",
     "prebuild": "node scripts/unpack-live-snapshot.mjs && node scripts/fetch-live-assets.mjs",
     "dev": "wrangler dev",
-    "test": "node --test test/release.test.js test/photo-persistence.test.js test/pin-login.test.js test/last-seen.test.js test/r2-backup.test.js test/push.test.js",
+    "test": "node --test --test-concurrency=1 test/release.test.js test/photo-persistence.test.js test/pin-login.test.js test/last-seen.test.js test/kv-backup.test.js test/push.test.js",
     "typecheck": "node --check src/worker.js && node --check src/worker.generated.js && node --check public/app.js && node --check public/sw.js",
     "build": "npm run verify:live && npm run typecheck && npm test",
     "deploy": "npm run build && wrangler deploy"
