@@ -3,6 +3,9 @@ main = "src/worker.js"
 compatibility_date = "2025-01-01"
 workers_dev = true
 
+[build]
+command = "node scripts/unpack-live-snapshot.mjs && node scripts/fetch-live-assets.mjs"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
