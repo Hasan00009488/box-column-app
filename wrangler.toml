@@ -37,6 +37,9 @@ ADMIN_EMAIL = "hasantahmasebi2004@gmail.com"
 ADMIN_NAME = "حسن"
 # Local development only. NEVER set to "true" in production.
 ALLOW_DEV_AUTH = "false"
+# Web Push needs no manual VAPID keys: the Worker generates the pair once and
+# keeps the private key only in D1. Optional override (Cloudflare secrets,
+# never commit values): VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY.
 
 # D1 migration runs in the Cloudflare deploy command.
 # Retry deploy after migration command setup.
