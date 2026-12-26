@@ -4714,7 +4714,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='59';
+const APP_SHELL_VERSION='60';
 let updateState={available:false,serverVersion:null,waitingWorker:null,applying:false,reloaded:false};
 function updateBannerEl(){
   let el=document.getElementById('updateBanner');
@@ -4771,6 +4771,53 @@ function pendingWorkSummary(){
   if(hasUnsavedForm()) parts.push('فرم نیمه‌پرشده');
   return parts;
 }
+
+// Mandatory APK install (Hasan: «نصب APK تازه رو هم اجباری کن»): inside an
+// APK older than 3.3 the app is blocked full-screen until APK 3.3 is
+// installed. The current APK identifies itself in the user agent
+// (RasinSaze/3.3, and it also exposes the RasinNative bridge); older APKs
+// are plain Android WebViews («; wv)») with no version signal, and that
+// absence means old. A real browser, the installed PWA and iPhone have
+// neither signal and are never blocked.
+const REQUIRED_APK_VERSION='3.3';
+function installedApkVersion(){
+  const m=String(navigator.userAgent||'').match(/RasinSaze\/(\d+)\.(\d+)/i);
+  return m?[Number(m[1]),Number(m[2])]:null;
+}
+function apkInstallRequired(){
+  const v=installedApkVersion();
+  if(v) return v[0]<3||(v[0]===3&&v[1]<3);
+  if(nativeNotifyBridge()) return false;
+  return isAndroidWebViewApp();
+}
+function apkMandatoryEl(){
+  let el=document.getElementById('apkMandatoryBanner');
+  if(!el){ el=document.createElement('div'); el.id='apkMandatoryBanner'; el.setAttribute('role','alertdialog'); el.setAttribute('aria-modal','true'); document.body.appendChild(el); }
+  return el;
+}
+function renderApkMandatoryBanner(){
+  const el=apkMandatoryEl();
+  if(!apkInstallRequired()){ el.style.display='none'; el.innerHTML=''; return; }
+  const pending=pendingWorkSummary();
+  const pendingHtml=pending.length
+    ?'<span>⚠️ الان '+pending.join(' و ')+' دارید. صف آفلاین و عکس‌ها روی گوشی نگه داشته می‌شوند؛ پیش از حذف نسخه‌ی قبلی به اینترنت وصل شوید تا ارسال شوند، چون با حذف برنامه صف‌های ارسال‌نشده و فرم نیمه‌پرشده پاک می‌شوند.</span>'
+    :'';
+  el.innerHTML='<div class="update-banner-text"><b>نصب نسخه‌ی جدید برنامه اجباری است</b>'
+    +'<span>این نسخه‌ی قدیمی برنامه دیگر قابل استفاده نیست. برای ادامه‌ی کار باید نسخه‌ی جدید (APK ۳.۳) را دانلود و نصب کنید؛ تا نصب آن ادامه‌ی کار ممکن نیست.</span>'
+    +pendingHtml
+    +'<span>راهنمای نصب: دکمه‌ی «دانلود با مرورگر گوشی» را بزنید، دانلود که تمام شد فایل را باز و نصب کنید. اگر نصب روی نسخه‌ی قبلی نشد، اول نسخه‌ی قبلی را حذف و بعد فایل تازه را نصب کنید؛ داده‌های کارگاه روی سرور است و پاک نمی‌شود.</span></div>'
+    +'<div class="update-banner-actions">'
+    +'<a class="btn primary" id="apkMandatoryDownloadBtn" href="'+apkDownloadHref()+'">دانلود با مرورگر گوشی</a>'
+    +'<button type="button" class="btn" id="apkMandatoryCopyBtn">کپی لینک دانلود</button>'
+    +'<button type="button" class="btn" id="apkMandatoryHelpBtn">راهنمای نصب</button>'
+    +'</div>';
+  el.style.display='flex';
+  el.querySelector('#apkMandatoryDownloadBtn').onclick=()=>window.apkDownloadFeedback();
+  el.querySelector('#apkMandatoryCopyBtn').onclick=()=>window.copyApkDownloadLink();
+  el.querySelector('#apkMandatoryHelpBtn').onclick=()=>window.openApkDownloadHelp();
+}
+renderApkMandatoryBanner();
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) renderApkMandatoryBanner(); });
 async function applyAppUpdate(){
   if(updateState.applying) return;
   const pending=pendingWorkSummary();

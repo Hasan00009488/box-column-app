@@ -1143,13 +1143,14 @@ td{color:var(--text)!important;border-color:var(--border-subtle)!important}
 .cal-pill.cal-holiday, .day.holiday .cal-pill.cal-holiday { background: var(--warning-soft) !important; color: var(--warning) !important; border: 1px solid var(--warning) !important; }
 
 /* Mandatory in-app update: full-screen blocking overlay, no dismiss. */
-#updateBanner{position:fixed;inset:0;z-index:900;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:rgba(15,23,42,.72);color:var(--text,#263238);padding:20px}
-#updateBanner .update-banner-text{background:var(--surface,#fff);border:1px solid var(--accent-border,#ffcc9e);border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.22);max-width:520px;width:100%}
-#updateBanner .update-banner-text{display:flex;flex-direction:column;gap:6px}
-#updateBanner .update-banner-text span{font-size:13px;color:var(--muted,#546e7a)}
-#updateBanner .update-banner-actions{display:flex;flex-direction:column;gap:8px;width:100%;max-width:520px}
-#updateBanner button{min-height:48px;padding:8px 16px;border-radius:12px;font-weight:700}
-@media print{#updateBanner{display:none!important}}
+#updateBanner,#apkMandatoryBanner{position:fixed;inset:0;z-index:900;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:rgba(15,23,42,.72);color:var(--text,#263238);padding:20px}
+#updateBanner .update-banner-text,#apkMandatoryBanner .update-banner-text{background:var(--surface,#fff);border:1px solid var(--accent-border,#ffcc9e);border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.22);max-width:520px;width:100%}
+#updateBanner .update-banner-text,#apkMandatoryBanner .update-banner-text{display:flex;flex-direction:column;gap:6px}
+#updateBanner .update-banner-text span,#apkMandatoryBanner .update-banner-text span{font-size:13px;color:var(--muted,#546e7a)}
+#updateBanner .update-banner-actions,#apkMandatoryBanner .update-banner-actions{display:flex;flex-direction:column;gap:8px;width:100%;max-width:520px}
+#updateBanner button,#apkMandatoryBanner button,#apkMandatoryBanner a.btn{min-height:48px;padding:8px 16px;border-radius:12px;font-weight:700}
+#apkMandatoryBanner{z-index:950}
+@media print{#updateBanner,#apkMandatoryBanner{display:none!important}}
 
 /* میانگین روزانه */
 .daily-avg-row{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--border)}
