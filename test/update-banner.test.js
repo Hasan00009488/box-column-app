@@ -15,7 +15,7 @@ test('update banner replaces silent auto-reload', async () => {
   const index = await readFile('public/index.html', 'utf8');
 
   assert.match(app, /نسخه‌ی جدید برنامه آماده است/);
-  assert.match(app, /id="updateNowBtn">بروزرسانی</);
+  assert.match(app, /id="updateNowBtn">بروزرسانی همین‌جا</);
   assert.match(app, /id="updateLaterBtn">بعداً</);
   assert.match(app, /UPDATE_SNOOZE_KEY/, '«بعداً» snoozes instead of blocking work');
   // No silent reload on controllerchange: only after the user's tap.
@@ -50,4 +50,27 @@ test('applying an update warns about unsaved work and keeps durable queues', asy
   assert.match(app, /hasUnsavedForm\(\)/);
   assert.match(app, /صف آفلاین و عکس‌ها روی گوشی نگه داشته می‌شوند/);
   assert.match(app, /showConfirmModal\(\{title:'بروزرسانی برنامه'/);
+});
+
+
+test('update is in-place with feedback, not a silent download', async () => {
+  const app = await readFile('public/app.js', 'utf8');
+  const worker = await readFile('src/worker.generated.js', 'utf8');
+  // Wording says plainly that no file is downloaded.
+  assert.match(app, /بروزرسانی داخل برنامه فایل دانلود نمی‌کند/);
+  // Applying state stays visible instead of the banner vanishing.
+  assert.match(app, /در حال بروزرسانی…/);
+  assert.match(app, /if\(updateState\.applying\)\{/);
+  // WebView reload busts the HTTP cache so the old shell cannot return.
+  assert.match(app, /u\.searchParams\.set\('t',String\(Date\.now\(\)\)\)/);
+  assert.match(app, /location\.replace\(u\.toString\(\)\)/);
+  // Success is confirmed after landing on the new shell.
+  assert.match(app, /rasinUpdateAppliedTo/);
+  assert.match(app, /برنامه به نسخه‌ی جدید بروزرسانی شد/);
+  // Separate, clearly labelled APK download inside the WebView banner,
+  // and the worker serves the new 3.0 camera APK at that address.
+  assert.match(app, /دانلود نسخه‌ی جدید برنامه \(APK ۳\.۰\)/);
+  assert.match(worker, /APK_3_0_B64/);
+  assert.match(worker, /url\.pathname === "\/rasin-saze\.apk"/);
+  assert.match(worker, /apkVersion: "3\.0"/);
 });

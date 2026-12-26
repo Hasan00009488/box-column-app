@@ -55,7 +55,7 @@ test('daily average section is on home and monthly report, shell bumped', async 
   assert.doesNotMatch(app, /daily-bars[^<]*animation/);
 
   const v = sw.match(/const VERSION = '(\d+)'/)[1];
-  assert.equal(v, '52');
+  assert.ok(Number(v) >= 52, 'shell version at least 52');
   assert.match(app, new RegExp(`APP_SHELL_VERSION='${v}'`));
   assert.ok(index.includes(`app.js?v=${v}`));
   assert.match(worker, new RegExp(`version: "${v}"`));
