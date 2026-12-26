@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 
 // In-app update banner: a newer deploy must surface «نسخه‌ی جدید برنامه
-// آماده است» with «بروزرسانی» / «بعداً» instead of the old silent auto-reload
+// آماده است» with mandatory «بروزرسانی همین‌جا» instead of the old silent auto-reload
 // (service worker skipWaiting + controllerchange reload), which could yank
 // a half-filled column form away. Detection is dual: waiting service
 // worker + /api/app-version polling (APK WebView may not fire SW updates).
@@ -16,8 +16,8 @@ test('update banner replaces silent auto-reload', async () => {
 
   assert.match(app, /نسخه‌ی جدید برنامه آماده است/);
   assert.match(app, /id="updateNowBtn">بروزرسانی همین‌جا</);
-  assert.match(app, /id="updateLaterBtn">بعداً</);
-  assert.match(app, /UPDATE_SNOOZE_KEY/, '«بعداً» snoozes instead of blocking work');
+  assert.doesNotMatch(app, /updateLaterBtn/, 'mandatory update has no dismiss');
+  assert.doesNotMatch(app, /UPDATE_SNOOZE/, 'mandatory update has no snooze');
   // No silent reload on controllerchange: only after the user's tap.
   assert.doesNotMatch(app, /if\(hadController&&!reloaded\)\{reloaded=true;location\.reload\(\);\}/);
   assert.match(app, /if\(updateState\.applying&&!updateState\.reloaded\)/);
@@ -68,9 +68,9 @@ test('update is in-place with feedback, not a silent download', async () => {
   assert.match(app, /rasinUpdateAppliedTo/);
   assert.match(app, /برنامه به نسخه‌ی جدید بروزرسانی شد/);
   // Separate, clearly labelled APK download inside the WebView banner,
-  // and the worker serves the new 3.1 camera APK at that address.
-  assert.match(app, /دانلود نسخه‌ی جدید برنامه \(APK ۳\.۱\)/);
-  assert.match(worker, /APK_3_1_B64/);
+  // and the worker serves the new 3.2 camera APK at that address.
+  assert.match(app, /دانلود نسخه‌ی جدید برنامه \(APK ۳\.۲\)/);
+  assert.match(worker, /APK_3_2_B64/);
   assert.match(worker, /url\.pathname === "\/rasin-saze\.apk"/);
-  assert.match(worker, /apkVersion: "3\.1"/);
+  assert.match(worker, /apkVersion: "3\.2"/);
 });
