@@ -4751,7 +4751,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='61';
+const APP_SHELL_VERSION='62';
 let updateState={available:false,serverVersion:null,waitingWorker:null,applying:false,reloaded:false};
 function updateBannerEl(){
   let el=document.getElementById('updateBanner');
