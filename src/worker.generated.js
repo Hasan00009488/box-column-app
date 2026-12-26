@@ -4763,7 +4763,7 @@ var worker_default = {
         // Public, cache-free shell version so the page (including the APK
         // WebView, where service-worker updates may not fire) can show the
         // in-app update banner when a newer deploy is live.
-        return json({ version: "61", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });
+        return json({ version: "62", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });
       }
       if (url.pathname === "/api/auth/status" && request.method === "GET") {
         const needsSetup = await setupRequired(env);
