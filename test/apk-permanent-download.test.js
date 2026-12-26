@@ -25,11 +25,11 @@ test('permanent APK download card + tap feedback in every environment', async ()
   // Settings (admin + non-admin) render the permanent card.
   assert.ok((app.match(/\$\{pwaInstallCard\(true\)\}/g) || []).length >= 4);
   // Clear label + honest explanation that icon/name change after install.
-  assert.match(app, /install-card-title">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۲\)/);
+  assert.match(app, /install-card-title">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۳\)/);
   assert.match(app, /آیکون و نام برنامه روی گوشی \(Rasin Sazeh\) بعد از دانلود و نصب همین فایل عوض می‌شود/);
   // WebView button opens help modal; browser/PWA gets the direct download.
-  assert.match(app, /data-ui="click:openApkDownloadHelp">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۲\)/);
-  assert.match(app, /apkDownloadAttrs\(\)\} data-ui="click:apkDownloadFeedback">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۲\)/);
+  assert.match(app, /data-ui="click:openApkDownloadHelp">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۳\)/);
+  assert.match(app, /apkDownloadAttrs\(\)\} data-ui="click:apkDownloadFeedback">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۳\)/);
   assert.match(app, /data-ui="click:copyApkDownloadLink">کپی لینک دانلود/);
   // Tap feedback: handed to phone browser / download started + copy fallback.
   assert.match(app, /window\.apkDownloadFeedback=/);
@@ -39,10 +39,10 @@ test('permanent APK download card + tap feedback in every environment', async ()
   assert.match(app, /id="apkDlStatus"/);
   assert.ok((app.match(/click:apkDownloadFeedback/g) || []).length >= 4);
   // After the in-place update, WebView users are pointed at the APK install.
-  assert.match(app, /برای آیکون و نام تازه، APK ۳\.۲ را از تنظیمات دانلود و نصب کنید/);
+  assert.match(app, /برای آیکون و نام تازه، APK ۳\.۳ را از تنظیمات دانلود و نصب کنید/);
   // Shell version bumped everywhere so the update banner fires once more.
-  assert.match(app, /const APP_SHELL_VERSION='58';/);
-  assert.match(sw, /const VERSION = '58';/);
-  assert.match(worker, /version: "58", apkUrl: "\/rasin-saze\.apk", apkVersion: "3\.2"/);
-  assert.ok(!index.includes('?v=57') && index.includes('?v=58'));
+  assert.match(app, /const APP_SHELL_VERSION='59';/);
+  assert.match(sw, /const VERSION = '59';/);
+  assert.match(worker, /version: "59", apkUrl: "\/rasin-saze\.apk", apkVersion: "3\.3"/);
+  assert.ok(!index.includes('?v=58') && index.includes('?v=59'));
 });

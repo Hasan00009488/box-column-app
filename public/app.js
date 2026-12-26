@@ -4370,9 +4370,9 @@ function isAndroidWebViewApp(){
 // an Android intent:// VIEW link, and always offer a help modal with the
 // direct address + copy button as a guaranteed fallback. In a real browser
 // / PWA the plain same-origin download link works as before.
-function apkDownloadUrl(){ return location.origin+'/rasin-saze.apk?v=3.2'; }
+function apkDownloadUrl(){ return location.origin+'/rasin-saze.apk?v=3.3'; }
 function apkDownloadHref(){
-  if(!isAndroidWebViewApp()) return '/rasin-saze.apk?v=3.2';
+  if(!isAndroidWebViewApp()) return '/rasin-saze.apk?v=3.3';
   const u=new URL(apkDownloadUrl());
   return 'intent://'+u.host+u.pathname+u.search
     +'#Intent;scheme=https;action=android.intent.action.VIEW'
@@ -4398,7 +4398,7 @@ window.apkDownloadFeedback=()=>{
 };
 window.openApkDownloadHelp=()=>{
   openModal(`
-    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">دانلود نسخه‌ی جدید برنامه (APK ۳.۲)</h2><button type="button" class="fixed" data-ui="click:closeModal">بستن</button></div>
+    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</h2><button type="button" class="fixed" data-ui="click:closeModal">بستن</button></div>
     <p class="muted" style="margin-top:0">نسخه‌ی فعلی برنامه روی گوشی دانلود فایل را خودش انجام نمی‌دهد؛ دکمه‌ی زیر دانلود را به مرورگر گوشی می‌سپارد.</p>
     <div style="margin:12px 0"><a class="btn primary" style="width:100%" href="${apkDownloadHref()}" data-ui="click:apkDownloadFeedback">دانلود با مرورگر گوشی</a></div>
     <p id="apkDlStatus" class="muted" style="display:none;font-size:13px"></p>
@@ -4421,6 +4421,37 @@ function cameraWebViewHintHtml(){
 const PUSH_OPT_OUT_KEY='rasinPushOptOut';
 const PUSH_BANNER_KEY='rasinPushBannerDismissed';
 let pushUi={checked:false,subscribed:false,busy:false};
+
+// Native Android notifications inside the APK shell: the shell exposes
+// window.RasinNative and polls /api/notifications in the background with
+// the user's own session cookie (no Firebase / third-party push service).
+// Polling runs about every 15 minutes, so a notification can arrive with
+// up to ~15 minutes delay; that is the honest limit of the free route.
+function nativeNotifyBridge(){
+  try{ return (window.RasinNative&&typeof window.RasinNative.notificationState==='function')?window.RasinNative:null; }catch{ return null; }
+}
+function nativeNotifyState(){
+  const b=nativeNotifyBridge(); if(!b)return null;
+  try{ return JSON.parse(b.notificationState()); }catch{ return null; }
+}
+function nativeNotifyCardHtml(){
+  const st=nativeNotifyState()||{};
+  if(st.permission==='denied'){
+    return `<div class="card"><h2>اعلان‌ها</h2>
+      <p class="muted">اجازه اعلان برای برنامه داده نشده است. برای فعال‌کردن، در تنظیمات گوشی ← برنامه‌ها ← Rasin Sazeh ← اعلان‌ها اجازه را روشن کن و بعد همین‌جا دکمه فعال‌کردن را بزن.</p>
+      <button class="primary" style="width:100%" data-ui="click:uiEnableNativeNotify">فعال‌کردن اعلان‌ها</button></div>`;
+  }
+  if(st.enabled&&st.permission==='granted'){
+    return `<div class="card"><h2>اعلان‌ها</h2>
+      <p class="muted">اعلان روی این گوشی فعال است؛ ثبت ستون تازه و حضور و غیاب حتی وقتی برنامه بسته باشد می‌رسد. بررسی خودکار حدود هر ۱۵ دقیقه انجام می‌شود، پس ممکن است اعلان کمی با تأخیر برسد.</p>
+      <button class="primary" style="width:100%" data-ui="click:uiTestNativeNotify">ارسال اعلان آزمایشی</button>
+      <button style="width:100%;margin-top:10px" data-ui="click:uiDisableNativeNotify">خاموش‌کردن اعلان این گوشی</button></div>`;
+  }
+  return `<div class="card"><h2>اعلان‌ها</h2>
+    <p class="muted">با فعال‌کردن اعلان، ثبت ستون تازه و حضور و غیاب حتی وقتی برنامه بسته است روی همین گوشی می‌رسد. بررسی خودکار حدود هر ۱۵ دقیقه انجام می‌شود، پس ممکن است اعلان کمی با تأخیر برسد. اجازه فقط با زدن همین دکمه از تو گرفته می‌شود.</p>
+    <button class="primary" style="width:100%;min-height:52px;font-size:17px" data-ui="click:uiEnableNativeNotify">${st.checking?'در حال بررسی…':'فعال‌کردن اعلان‌ها'}</button></div>`;
+}
+window.onNativeNotificationState=()=>{ if(page==='settings'||page==='home')render(); };
 function pushSupported(){
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
@@ -4447,6 +4478,7 @@ async function refreshPushState(){
   }catch{pushUi.checked=true;}
 }
 function pushCardHtml(){
+  if(nativeNotifyBridge())return nativeNotifyCardHtml();
   if(!pushSupported()){
     const iosHint=isIosDevice()&&!isStandaloneMode()
       ?'در آیفون اول برنامه را با Share ← Add to Home Screen نصب کن، بعد از داخل همان برنامه نصب‌شده اعلان را فعال کن.'
@@ -4475,6 +4507,16 @@ function pushCardHtml(){
     <button class="primary" style="width:100%;min-height:52px;font-size:17px" data-ui="click:uiEnablePush" ${pushUi.busy?'disabled':''}>${pushUi.busy?'در حال فعال‌کردن…':'فعال‌کردن اعلان‌ها'}</button></div>`;
 }
 function pushHomeCard(){
+  if(nativeNotifyBridge()){
+    const st=nativeNotifyState()||{};
+    if(st.enabled||st.permission!=='default')return '';
+    try{if(localStorage.getItem(PUSH_BANNER_KEY)==='1')return '';}catch{}
+    return `<div class="card row" style="align-items:center">
+      <div><b>اعلان‌ها را فعال کن</b><br><span class="muted">ستون تازه و حضور و غیاب، حتی وقتی برنامه بسته است.</span></div>
+      <button class="fixed primary" data-ui="click:uiEnableNativeNotify">فعال‌کردن اعلان‌ها</button>
+      <button class="fixed" data-ui="click:uiDismissPushBanner" aria-label="بستن">×</button>
+    </div>`;
+  }
   if(!pushSupported()||Notification.permission!=='default')return '';
   if(S.push&&S.push.enabled===false)return '';
   try{if(localStorage.getItem(PUSH_BANNER_KEY)==='1')return '';}catch{}
@@ -4588,13 +4630,13 @@ function pwaInstallCard(alwaysShow=false){
   // opens the help modal (browser intent + copy-link fallback). In a real
   // browser / installed PWA the direct attachment download starts at once.
   const dlBtn=webview
-    ?'<button type="button" class="primary" data-ui="click:openApkDownloadHelp">دانلود نسخه‌ی جدید برنامه (APK ۳.۲)</button>'
-    :`<a class="btn primary" ${apkDownloadAttrs()} data-ui="click:apkDownloadFeedback">دانلود نسخه‌ی جدید برنامه (APK ۳.۲)</a>`;
+    ?'<button type="button" class="primary" data-ui="click:openApkDownloadHelp">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</button>'
+    :`<a class="btn primary" ${apkDownloadAttrs()} data-ui="click:apkDownloadFeedback">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</a>`;
   const installBtn=(!webview&&!isStandaloneMode())
     ?`<button type="button" data-ui="click:triggerPwaInstall">${hasNative?'نصب اپلیکیشن':'راهنمای نصب'}</button>`:'';
   return `<div class="card install-card no-print" data-pwa-install="1"${alwaysAttr}>
     <div class="install-card-info">
-      <div class="install-card-title">دانلود نسخه‌ی جدید برنامه (APK ۳.۲)</div>
+      <div class="install-card-title">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</div>
       <div class="muted" style="font-size:13px">${sub}</div>
     </div>
     <div class="install-card-actions">
@@ -4672,7 +4714,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='58';
+const APP_SHELL_VERSION='59';
 let updateState={available:false,serverVersion:null,waitingWorker:null,applying:false,reloaded:false};
 function updateBannerEl(){
   let el=document.getElementById('updateBanner');
@@ -4695,7 +4737,7 @@ function renderUpdateBanner(){
   el.innerHTML='<div class="update-banner-text"><b>نسخه‌ی جدید برنامه آماده است</b>'
     +'<span>این بروزرسانی اجباری است و تا انجامش ادامه‌ی کار با نسخه‌ی قدیمی ممکن نیست. بروزرسانی داخل برنامه فایل دانلود نمی‌کند؛ با زدن دکمه، نسخه‌ی تازه همین‌جا بارگذاری می‌شود.</span></div>'
     +'<div class="update-banner-actions"><button type="button" class="primary" id="updateNowBtn">بروزرسانی همین‌جا</button>'
-    +(webview?'<button type="button" class="btn" id="updateApkBtn">دانلود نسخه‌ی جدید برنامه (APK ۳.۲)</button>':'')
+    +(webview?'<button type="button" class="btn" id="updateApkBtn">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</button>':'')
     +'</div>';
   el.style.display='flex';
   el.querySelector('#updateNowBtn').onclick=()=>applyAppUpdate();
@@ -4798,7 +4840,7 @@ try{
   const appliedTo=sessionStorage.getItem('rasinUpdateAppliedTo');
   if(appliedTo){
     sessionStorage.removeItem('rasinUpdateAppliedTo');
-    if(appliedTo===APP_SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۲ را از تنظیمات دانلود و نصب کنید':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
+    if(appliedTo===APP_SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۳ را از تنظیمات دانلود و نصب کنید':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
   }
 }catch{}
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ checkServerVersion(); renderUpdateBanner(); } });
@@ -4814,6 +4856,9 @@ const UI_FNS={
   uiBackupCreate(){ action('backup.create',{}); },
   uiBackupR2Run(){ action('backup.externalRun',{}).catch(()=>load()); },
   uiEnablePush(){ enablePush(); },
+  uiEnableNativeNotify(){ const b=nativeNotifyBridge(); if(b){ try{b.enableNotifications();}catch{} setTimeout(()=>{if(page==='settings')render();},600); } },
+  uiDisableNativeNotify(){ const b=nativeNotifyBridge(); if(b){ try{b.disableNotifications();}catch{} toast('اعلان این گوشی خاموش شد','success'); render(); } },
+  uiTestNativeNotify(){ const b=nativeNotifyBridge(); if(b){ try{b.testNotification();}catch{} toast('اعلان آزمایشی فرستاده شد؛ بالای صفحه گوشی را ببین','success'); } },
   uiDisablePush(){ disablePush(false); },
   uiDisablePushAll(){ disablePush(true); },
   uiTestPush(){ authPost('/api/push/test',{}).then(r=>toast(r.sent?'اعلان آزمایشی فرستاده شد':'دستگاه فعالی برای اعلان نیست',r.sent?'success':'error')).catch(err=>toast(err.message||'ارسال اعلان آزمایشی ممکن نشد','error')); },
