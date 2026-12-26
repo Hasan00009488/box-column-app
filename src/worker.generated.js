@@ -268,7 +268,7 @@ function httpError(message, status = 400, code) {
   return Object.assign(new Error(message), { status, code });
 }
 __name(httpError, "httpError");
-function publicUser(u) {
+function publicUser(u, env) {
   if (!u) return null;
   return {
     id: u.id,
@@ -278,6 +278,7 @@ function publicUser(u) {
     display_name: u.display_name,
     role: u.role,
     partner_slot: u.partner_slot,
+    is_primary: env && isPrimaryOwner(u, env) ? 1 : 0,
     is_active: u.is_active,
     must_change_password: u.must_change_password ? 1 : 0,
     has_password: u.password_hash ? 1 : 0
@@ -1368,7 +1369,7 @@ async function getState(env, user) {
   const externalBackup = isPrimaryOwner(user, env) ? await getExternalBackupStatus(env) : void 0;
   const push = await getPushStatus(env, user);
   return {
-    me: publicUser(user),
+    me: publicUser(user, env),
     // last_seen_at goes ONLY to the primary owner (not every admin, not
     // regular users); it is stripped from everyone else's payload.
     users: user.role === "admin" ? users.map((u) => { const { last_seen_at, ...rest } = u; return { ...rest, ...(isPrimaryOwner(user, env) ? { last_seen_at: last_seen_at ?? null } : {}), active_sessions: activeSessions[u.id] || 0, is_primary: isPrimaryOwner(u, env) ? 1 : 0 }; }) : users.map((u) => { const { last_seen_at, ...rest } = u; return { ...rest, email: "", phone: null }; }),
@@ -4762,13 +4763,13 @@ var worker_default = {
         // Public, cache-free shell version so the page (including the APK
         // WebView, where service-worker updates may not fire) can show the
         // in-app update banner when a newer deploy is live.
-        return json({ version: "60", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });
+        return json({ version: "61", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });
       }
       if (url.pathname === "/api/auth/status" && request.method === "GET") {
         const needsSetup = await setupRequired(env);
         let me = null;
         try {
-          me = publicUser((await sessionUser(request, env, { allowMustChange: true })).user);
+          me = publicUser((await sessionUser(request, env, { allowMustChange: true })).user, env);
         } catch {
         }
         return json({
@@ -4811,7 +4812,7 @@ var worker_default = {
         await clearLoginFailures(env, key);
         await event(env, user2, "auth.setup", "");
         const token = await createSession(env, user2.id);
-        return json({ ok: true, me: publicUser(user2) }, 200, { "set-cookie": sessionCookie(token) });
+        return json({ ok: true, me: publicUser(user2, env) }, 200, { "set-cookie": sessionCookie(token) });
       }
       if (url.pathname === "/api/auth/login" && request.method === "POST") {
         requireSameOrigin(request, url, env);
@@ -4832,7 +4833,7 @@ var worker_default = {
         await clearUserLoginFailures(env, user2.id);
         await event(env, user2, "auth.login", "");
         const token = await createSession(env, user2.id);
-        return json({ ok: true, me: publicUser(user2) }, 200, { "set-cookie": sessionCookie(token) });
+        return json({ ok: true, me: publicUser(user2, env) }, 200, { "set-cookie": sessionCookie(token) });
       }
       
       if (url.pathname === "/api/auth/login-pin" && request.method === "POST") {
@@ -4855,7 +4856,7 @@ var worker_default = {
         await clearPinFailures(env, user2.id);
         await event(env, user2, "auth.loginPin", "");
         const token = await createSession(env, user2.id);
-        return json({ ok: true, me: publicUser(user2) }, 200, { "set-cookie": sessionCookie(token) });
+        return json({ ok: true, me: publicUser(user2, env) }, 200, { "set-cookie": sessionCookie(token) });
       }
       if (url.pathname === "/api/auth/set-pin" && request.method === "POST") {
         requireSameOrigin(request, url, env);
@@ -4873,7 +4874,7 @@ var worker_default = {
         await clearLoginFailures(env, pwKey);
         await event(env, user2, "auth.pinSet", "");
         const fresh = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user2.id).first();
-        return json({ ok: true, me: publicUser(fresh) });
+        return json({ ok: true, me: publicUser(fresh, env) });
       }
       if (url.pathname === "/api/auth/admin-set-pin" && request.method === "POST") {
         requireSameOrigin(request, url, env);

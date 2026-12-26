@@ -1151,7 +1151,7 @@ window.logout=async()=>{
   if(meEmail){ saveOfflineQueue(offlineQueue().filter(i=>i.owner!==meEmail)); saveOfflineFailed(offlineFailed().filter(i=>i.owner&&i.owner!==meEmail)); savePhotoQueue(photoQueue().filter(i=>i.owner!==meEmail)); }
   offlineMode=false; offlineSavedAt=null;
   supportTicketsList=null; supportTicketsError='';
-  S=null; page='home'; await load();
+  S=null; page='home'; document.body.classList.remove('rd'); await load();
 };
 function loadErrorScreen(msg){
   $('#bottomNav').innerHTML='';
@@ -1301,6 +1301,14 @@ function dailyAverageHomeCard(){
   const cur=dailyAverageStats(S.columns.filter(c=>c.work_month===tm),monthElapsedDays(tm));
   const prev=dailyAverageStats(S.columns.filter(c=>c.work_month===lm),monthElapsedDays(lm));
   const all=dailyAverageStats(S.columns,0);
+  if(redesignOn()){
+    const pct=prev.avgWorkAmount?Math.round((cur.avgWorkAmount/prev.avgWorkAmount-1)*100):null;
+    return `<div class="card rd-hero"><div class="rd-hero-label">میانگین روزانه ، این ماه</div>
+      <div class="rd-hero-value">${millionToman(cur.avgWorkAmount)} میلیون تومان</div>
+      ${pct!==null?`<span class="rd-hero-badge">${fmt(Math.abs(pct))}٪ ${pct>=0?'بیشتر':'کمتر'} از ماه گذشته</span>`:''}
+      <div class="rd-hero-foot"><span class="rd-hero-ton">${tonText(cur.avgWorkGrams)} تن در روز</span><span class="muted">${fmt(cur.workDays)} روز کاری</span></div>
+    </div>`;
+  }
   return `<div class="card daily-avg-card"><div class="row"><h2 style="margin:0">میانگین روزانه</h2><button class="fixed" data-ui="click:go" data-ui-args="[&quot;report&quot;]">گزارش</button></div>
     ${dailyAvgLine('این ماه',cur,'میانگین تقویمی تا امروز')}
     ${dailyAvgLine('ماه گذشته',prev,'میانگین تقویمی ماه')}
@@ -1311,7 +1319,7 @@ function dailyAverageReportCard(cols,ym){
   const st=dailyAverageStats(cols,monthElapsedDays(ym));
   if(!st.workDays) return `<div class="card daily-avg-card"><h2>میانگین روزانه</h2><p class="muted">در این ماه ستونی ثبت نشده است.</p></div>`;
   const max=Math.max(1,...st.days.map(d=>d.amount));
-  const bars=st.days.map(d=>`<div class="daily-bar" title="${esc(datePlain(d.day))} — ${fmt(d.amount)} تومان • ${tonText(d.grams)} تن"><span style="height:${Math.max(4,Math.round(d.amount/max*100))}%"></span><small>${fmt(Number(d.day.slice(8,10)))}</small></div>`).join('');
+  const bars=st.days.map(d=>`<div class="daily-bar" title="${esc(datePlain(d.day))} — ${fmt(d.amount)} تومان • ${tonText(d.grams)} تن"><span class="${st.best&&d.day===st.best.day?'best':''}" style="height:${Math.max(4,Math.round(d.amount/max*100))}%"></span><small>${fmt(Number(d.day.slice(8,10)))}</small></div>`).join('');
   return `<div class="card daily-avg-card"><h2>میانگین روزانه ${dateHtml(ym)}</h2>
     ${dailyAvgLine('روزهای کاری دارای ثبت',st,'')}
     <div class="daily-avg-row"><span>میانگین تقویمی<br><small class="muted">${fmt(st.calendarDays)} روز از ماه</small></span><span class="daily-avg-vals"><b>${millionToman(st.avgCalAmount)} میلیون تومان</b> / روز<br><b>${tonText(st.avgCalGrams)} تن</b> / روز</span></div>
@@ -1354,11 +1362,27 @@ function brandEmblemSvg(){
   return '<img class="inv-logo" src="/icon-192.png" alt="" aria-hidden="true">';
 }
 let _navSig='';
+// Redesign preview: server marks only the primary owner's own session
+// (me.is_primary); everyone else never gets the new look.
+const RD_KEY='rasinRedesignPrimary';
+function redesignAllowed(){return !!(typeof S!=='undefined'&&S&&S.me&&S.me.is_primary);}
+function redesignOn(){try{return redesignAllowed()&&localStorage.getItem(RD_KEY)!=='0';}catch{return redesignAllowed();}}
+window.toggleRedesign=()=>{if(!redesignAllowed())return;const next=redesignOn()?'0':'1';try{localStorage.setItem(RD_KEY,next);}catch{}render();toast(next==='1'?'ظاهر تازه فعال شد':'ظاهر قبلی فعال شد','info');};
+function redesignCard(){
+  if(!redesignAllowed())return '';
+  const on=redesignOn();
+  return `<div class="card"><h2>ظاهر تازه برنامه</h2>
+    <p class="muted" style="margin:0 0 10px;font-size:14px">این ظاهر فعلاً فقط برای خود شما فعال است و بقیه همان ظاهر قبلی را می‌بینند.</p>
+    <button type="button" class="${on?'':'primary'}" style="width:100%;min-height:52px" data-ui="click:toggleRedesign" aria-pressed="${on?'true':'false'}">${on?'خاموش‌کردن ظاهر تازه':'روشن‌کردن ظاهر تازه'}</button>
+  </div>`;
+}
 function nav(){
-  const items=[['home','خانه']];
+  const rd=redesignOn();
+  const items=rd?[['home','خانه'],['columns','ستون‌ها']]:[['home','خانه']];
   if(canEdit()) items.push(['register','ثبت']);
-  items.push(['columns','ستون‌ها'],['report','گزارش'],['payments','دریافتی‌ها']);
-  const sig=items.map(x=>x[0]).join(',');
+  if(rd) items.push(['report','گزارش'],['payments','دریافتی‌ها']);
+  else items.push(['columns','ستون‌ها'],['report','گزارش'],['payments','دریافتی‌ها']);
+  const sig=items.map(x=>x[0]).join(',')+(rd?'|rd':'');
   const el=$('#bottomNav');
   if(sig!==_navSig||!el.children.length){
     _navSig=sig;
@@ -1488,6 +1512,7 @@ function offlineQueueCard(){
   </div>`;
 }
 function render(){
+  document.body.classList.toggle('rd',redesignOn());
   nav();
   const pages={home:homePage,register:registerPage,columns:columnsPage,projects:projectsPage,report:reportPage,calendar:calendarPage,expenses:expensesPage,attendance:attendancePage,invoices:invoicesPage,payments:paymentsPage,notes:notesPage,compare:comparePage,settings:settingsPage,support:supportPage};
   $('#app').innerHTML=offlineBanner()+(pages[page]||homePage)();
@@ -1498,6 +1523,15 @@ function render(){
 }
 window.addEventListener('online',()=>{ if(offlineMode||offlineQueue().length){ toast('اینترنت وصل شد؛ در حال همگام‌سازی…'); load(); } });
 window.addEventListener('offline',()=>{ if(S&&!offlineMode){ offlineMode=true; render(); } });
+function attendanceTodayCard(){
+  const today=todayJalali();
+  const labels={present:'حاضر',absent:'غایب',half:'نیم‌روز'};
+  const rows=[1,2,3].map(slot=>{const a=S.attendance.find(x=>x.att_date===today&&Number(x.partner_slot)===slot);const st=a?.note==='__day_off__'?'تعطیل':(a?labels[a.status]||a.status:'ثبت نشده');return {name:partnerName(slot),st,present:a&&a.status==='present'};});
+  const allPresent=rows.every(r=>r.present);
+  return `<div class="card rd-attendance"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">حضور امروز</h2>${allPresent?'<span class="rd-hero-badge">هر سه حاضر</span>':''}</div>
+    <div class="rd-attendance-row">${rows.map(r=>`<div class="rd-person"><span class="rd-avatar${r.present?' on':''}">${esc(String(r.name).slice(0,1))}</span><b>${esc(r.name)}</b><small class="muted">${esc(r.st)}</small></div>`).join('')}</div>
+  </div>`;
+}
 function homePage(){
   const today=todayJalali(), tm=thisMonth();
   const d=sums(S.columns.filter(c=>c.work_date===today)), m=sums(S.columns.filter(c=>c.work_month===tm));
@@ -1515,6 +1549,7 @@ function homePage(){
       <div class="card kpi-card"><div class="kpi-label">این ماه</div><div class="kpi-value">${fmt(m.count)} <small>ستون</small></div><div class="kpi-sub"><span class="kpi-unit">${kg(m.grams)} کیلو</span><span class="kpi-unit">${fmt(m.amount)} تومان</span></div></div>
     </div>
     ${dailyAverageHomeCard()}
+    ${redesignOn()?attendanceTodayCard():''}
     <div class="card dark-card"><h2>داشبورد</h2>
       <div class="dash-row"><span>جمع کل کار</span><b>${fmt(totalAmount)} تومان</b></div>
       <div class="dash-row"><span class="muted">${fmt(S.columns.length)} ستون • ${kg(S.summary.totalGrams)} کیلو</span><span></span></div>
@@ -1584,8 +1619,8 @@ function registerPage(edit=null,draft=null){
       ${cameraWebViewHintHtml()}
       <div id="colPhotoPreviews" class="photo-preview-grid"></div>
     </div>
-    <div class="card" style="background:var(--accent-soft);border-color:var(--accent-border)"><span class="muted">مبلغ تقریبی: </span><b id="liveAmount">—</b></div>
-    <button class="primary" style="width:100%">${edit?'ذخیره ویرایش':'ثبت ستون'}</button>
+    ${redesignOn()?`<div class="rd-sticky-submit"><div><small class="muted">مبلغ این ستون</small><b id="liveAmount">—</b></div><button class="primary">${edit?'ذخیره ویرایش':'ثبت ستون'}</button></div>`:`<div class="card" style="background:var(--accent-soft);border-color:var(--accent-border)"><span class="muted">مبلغ تقریبی: </span><b id="liveAmount">—</b></div>
+    <button class="primary" style="width:100%">${edit?'ذخیره ویرایش':'ثبت ستون'}</button>`}
     ${edit?'<button type="button" style="width:100%;margin-top:8px" data-ui="click:go" data-ui-args="[&quot;columns&quot;]">انصراف</button>':''}
   </form></main>`;
 }
@@ -2013,7 +2048,7 @@ function reportPage(){
   const cols=S.columns.filter(c=>c.work_month===reportMonth), s=sums(cols), shares=splitShares(s.amount);
   const ex=S.expenses.filter(e=>(e.exp_month||monthOfDate(e.exp_date))===reportMonth);
   const pay=S.payments.filter(p=>(p.pay_month||monthOfDate(p.pay_date))===reportMonth);
-  return header('گزارش ماهانه')+`<main><div class="card">${monthNav(reportMonth,'shiftReport')}
+  return header('گزارش ماهانه')+`<main><div class="card${redesignOn()?' rd-report-hero':''}">${monthNav(reportMonth,'shiftReport')}
   <h2>گزارش ${dateHtml(reportMonth)}</h2><div class="big">${fmt(s.amount)} تومان</div>
   <p>${fmt(s.count)} ستون • ${kg(s.grams)} کیلو</p>
   ${renderStatusStackBar(cols,{compact:true})}
@@ -3968,6 +4003,7 @@ function settingsPage(){
       ${offlineQueueCard()}
       ${pwaInstallCard(true)}
       ${renderThemeCard()}
+      ${redesignCard()}
       ${pushCardHtml()}
       ${pinCard}
       ${pwCard}
@@ -3978,6 +4014,7 @@ function settingsPage(){
   ${offlineQueueCard()}
   ${pwaInstallCard(true)}
   ${renderThemeCard()}
+      ${redesignCard()}
   ${pushCardHtml()}
   <div class="card"><h2>شریک‌ها و دسترسی</h2><p class="muted">برای هر شریک نام کاربری و یک رمز موقت بساز. شریک در اولین ورود مجبور است رمز موقت را عوض کند. قطع دسترسی، نشست او را همان لحظه باطل می‌کند.</p>
   <p class="muted" style="font-size:13px;margin:6px 0 10px">اعتبار نشست: ۷ روز • انقضای بی‌کاری: ۲۴ ساعت</p>
@@ -4714,7 +4751,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='60';
+const APP_SHELL_VERSION='61';
 let updateState={available:false,serverVersion:null,waitingWorker:null,applying:false,reloaded:false};
 function updateBannerEl(){
   let el=document.getElementById('updateBanner');
