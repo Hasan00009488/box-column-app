@@ -19,7 +19,7 @@ test('update is mandatory and cannot be dismissed', async () => {
   assert.doesNotMatch(app, /UPDATE_SNOOZE/, 'no snooze state');
   assert.doesNotMatch(app, /updateSnoozedUntil/);
   // Full-screen blocking overlay above the app and bottom nav.
-  assert.match(css, /#updateBanner\{position:fixed;inset:0;z-index:900;/);
+  assert.match(css, /#updateBanner,#apkMandatoryBanner\{position:fixed;inset:0;z-index:900;/);
   // APK download stays available inside the forced message, and its help
   // modal renders above the overlay.
   assert.match(app, /id="updateApkBtn">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۳\)</);
