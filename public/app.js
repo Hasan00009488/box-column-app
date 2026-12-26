@@ -1351,7 +1351,7 @@ const SVG_ICONS={
 };
 function svgIcon(name,cls=''){return `<svg${cls?` class="${cls}"`:''} viewBox="0 0 24 24" aria-hidden="true">${SVG_ICONS[name]||SVG_ICONS.home}</svg>`;}
 function brandEmblemSvg(){
-  return '<svg class="inv-logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="96" fill="#263238"/><polygon points="150,432 362,432 402,402 402,372 190,372 150,402" fill="#37474f"/><rect x="138" y="402" width="236" height="34" rx="8" fill="#ff7a1a"/><polygon points="374,402 402,372 402,402" fill="#e65100"/><polygon points="316,96 376,64 376,372 316,402" fill="#2e3d45" stroke="#ff7a1a" stroke-width="16" stroke-linejoin="round"/><rect x="176" y="96" width="140" height="306" fill="#455a64" stroke="#ff7a1a" stroke-width="16"/><polygon points="176,96 236,64 376,64 316,96" fill="#ffa040" stroke="#ff7a1a" stroke-width="14" stroke-linejoin="round"/><line x1="196" y1="382" x2="296" y2="116" stroke="#eceff1" stroke-width="20" stroke-linecap="round"/><line x1="196" y1="116" x2="296" y2="382" stroke="#b0bec5" stroke-width="20" stroke-linecap="round"/></svg>';
+  return '<img class="inv-logo" src="/icon-192.png" alt="" aria-hidden="true">';
 }
 let _navSig='';
 function nav(){
@@ -4373,9 +4373,9 @@ function isAndroidWebViewApp(){
 // an Android intent:// VIEW link, and always offer a help modal with the
 // direct address + copy button as a guaranteed fallback. In a real browser
 // / PWA the plain same-origin download link works as before.
-function apkDownloadUrl(){ return location.origin+'/rasin-saze.apk?v=3.0'; }
+function apkDownloadUrl(){ return location.origin+'/rasin-saze.apk?v=3.1'; }
 function apkDownloadHref(){
-  if(!isAndroidWebViewApp()) return '/rasin-saze.apk?v=3.0';
+  if(!isAndroidWebViewApp()) return '/rasin-saze.apk?v=3.1';
   const u=new URL(apkDownloadUrl());
   return 'intent://'+u.host+u.pathname+u.search
     +'#Intent;scheme=https;action=android.intent.action.VIEW'
@@ -4390,7 +4390,7 @@ window.copyApkDownloadLink=async()=>{
 };
 window.openApkDownloadHelp=()=>{
   openModal(`
-    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">دانلود نسخه‌ی جدید برنامه (APK ۳.۰)</h2><button type="button" class="fixed" data-ui="click:closeModal">بستن</button></div>
+    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</h2><button type="button" class="fixed" data-ui="click:closeModal">بستن</button></div>
     <p class="muted" style="margin-top:0">نسخه‌ی فعلی برنامه روی گوشی دانلود فایل را خودش انجام نمی‌دهد؛ دکمه‌ی زیر دانلود را به مرورگر گوشی می‌سپارد.</p>
     <div style="margin:12px 0"><a class="btn primary" style="width:100%" href="${apkDownloadHref()}">دانلود با مرورگر گوشی</a></div>
     <p class="muted" style="font-size:13px">اگر چیزی دانلود نشد: دکمه‌ی «کپی لینک دانلود» را بزنید، Chrome را باز کنید، لینک را در نوار آدرس بچسبانید و دانلود و نصب کنید. اگر نصب روی نسخه‌ی قبلی نشد، اول نسخه‌ی قبلی را حذف کنید؛ داده‌ها روی سرور است و پاک نمی‌شود.</p>
@@ -4650,7 +4650,7 @@ window.addEventListener('appinstalled',()=>{
 // update never discards the durable offline/photo queues (IndexedDB); if a
 // form is half-filled or a sync/upload is in flight, the user is warned and
 // chooses. «بعداً» snoozes the banner; it never blocks column registration.
-const APP_SHELL_VERSION='55';
+const APP_SHELL_VERSION='56';
 const UPDATE_SNOOZE_KEY='rasinUpdateSnoozedUntil';
 let updateState={available:false,serverVersion:null,waitingWorker:null,applying:false,reloaded:false};
 function updateSnoozedUntil(){ try{return Number(localStorage.getItem(UPDATE_SNOOZE_KEY)||0)||0;}catch{return 0;} }
@@ -4675,7 +4675,7 @@ function renderUpdateBanner(){
   el.innerHTML='<div class="update-banner-text"><b>نسخه‌ی جدید برنامه آماده است</b>'
     +'<span>بروزرسانی داخل برنامه فایل دانلود نمی‌کند؛ با زدن دکمه، نسخه‌ی تازه همین‌جا بارگذاری می‌شود.</span></div>'
     +'<div class="update-banner-actions"><button type="button" class="primary" id="updateNowBtn">بروزرسانی همین‌جا</button>'
-    +(webview?'<button type="button" class="btn" id="updateApkBtn">دانلود نسخه‌ی جدید برنامه (APK ۳.۰)</button>':'')
+    +(webview?'<button type="button" class="btn" id="updateApkBtn">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</button>':'')
     +'<button type="button" id="updateLaterBtn">بعداً</button></div>';
   el.style.display='flex';
   el.querySelector('#updateNowBtn').onclick=()=>applyAppUpdate();

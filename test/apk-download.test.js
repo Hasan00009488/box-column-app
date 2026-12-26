@@ -20,13 +20,13 @@ test('apk download escapes the old WebView via browser intent + fallback', async
   assert.match(app, /browser_fallback_url/);
   assert.match(app, /openApkDownloadHelp/, 'help modal with exact steps');
   assert.match(app, /کپی لینک دانلود/, 'copy-link fallback');
-  assert.match(app, /id="updateApkBtn">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۰\)/);
+  assert.match(app, /id="updateApkBtn">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۱\)/);
   assert.match(app, /apkBtn\.onclick=\(\)=>window\.openApkDownloadHelp\(\)/);
   // No bare download links left that the old WebView would swallow.
   assert.doesNotMatch(app, /href="\/rasin-saze\.apk" download=/);
-  // Worker serves the fresh 3.0 APK as a real attachment.
+  // Worker serves the fresh 3.1 APK as a real attachment.
   assert.match(worker, /url\.pathname === "\/rasin-saze\.apk"/);
   assert.match(worker, /application\/vnd\.android\.package-archive/);
   assert.ok(worker.includes('attachment; filename="rasin-saze.apk"'));
-  assert.match(worker, /apkVersion: "3\.0"/);
+  assert.match(worker, /apkVersion: "3\.1"/);
 });
