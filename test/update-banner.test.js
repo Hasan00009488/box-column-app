@@ -36,7 +36,7 @@ test('server version endpoint powers the banner in the APK WebView', async () =>
   const app = await readFile('public/app.js', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
   assert.match(worker, /url\.pathname === "\/api\/app-version"/);
-  assert.match(worker, /version: "50"/);
+  assert.match(worker, /version: "51"/);
   assert.match(app, /fetch\('\/api\/app-version',\{cache:'no-store'/);
   assert.match(app, /String\(d\.version\)!==APP_SHELL_VERSION/);
   assert.match(app, /isAndroidWebViewApp\(\)/, 'banner wording covers the WebView shell');
