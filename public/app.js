@@ -4388,11 +4388,23 @@ window.copyApkDownloadLink=async()=>{
   try{ await navigator.clipboard.writeText(apkDownloadUrl()); toast('لینک دانلود کپی شد؛ در Chrome بچسبانید','success'); }
   catch{ toast('کپی نشد؛ آدرس را دستی در Chrome بنویسید','error'); }
 };
+// Visible feedback the moment a download button is tapped: inside the old
+// APK nothing appears at the top of the phone until the browser takes over,
+// so say exactly that and keep the copy-link fallback in front of the user.
+window.apkDownloadFeedback=()=>{
+  const msg=isAndroidWebViewApp()
+    ?'دانلود به مرورگر گوشی سپرده شد؛ بالای صفحه‌ی گوشی نشانه‌ی دانلود را ببینید. اگر مرورگر باز نشد، «کپی لینک دانلود» را بزنید و در Chrome بچسبانید.'
+    :'دانلود شروع شد؛ بالای صفحه‌ی گوشی یا در اعلان‌ها نشانه‌ی دانلود را ببینید.';
+  toast(msg,'success');
+  const st=document.getElementById('apkDlStatus');
+  if(st){ st.textContent=msg; st.style.display='block'; }
+};
 window.openApkDownloadHelp=()=>{
   openModal(`
     <div class="row" style="margin-bottom:10px"><h2 style="margin:0">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</h2><button type="button" class="fixed" data-ui="click:closeModal">بستن</button></div>
     <p class="muted" style="margin-top:0">نسخه‌ی فعلی برنامه روی گوشی دانلود فایل را خودش انجام نمی‌دهد؛ دکمه‌ی زیر دانلود را به مرورگر گوشی می‌سپارد.</p>
-    <div style="margin:12px 0"><a class="btn primary" style="width:100%" href="${apkDownloadHref()}">دانلود با مرورگر گوشی</a></div>
+    <div style="margin:12px 0"><a class="btn primary" style="width:100%" href="${apkDownloadHref()}" data-ui="click:apkDownloadFeedback">دانلود با مرورگر گوشی</a></div>
+    <p id="apkDlStatus" class="muted" style="display:none;font-size:13px"></p>
     <p class="muted" style="font-size:13px">اگر چیزی دانلود نشد: دکمه‌ی «کپی لینک دانلود» را بزنید، Chrome را باز کنید، لینک را در نوار آدرس بچسبانید و دانلود و نصب کنید. اگر نصب روی نسخه‌ی قبلی نشد، اول نسخه‌ی قبلی را حذف کنید؛ داده‌ها روی سرور است و پاک نمی‌شود.</p>
     <div class="muted" style="font-size:13px;direction:ltr;text-align:left;word-break:break-all">${apkDownloadUrl()}</div>
     <div style="margin:12px 0"><button type="button" style="width:100%" data-ui="click:copyApkDownloadLink">کپی لینک دانلود</button></div>
@@ -4557,30 +4569,41 @@ async function syncPushSubscription(){
 
 function pwaInstallCard(alwaysShow=false){
   const alwaysAttr=alwaysShow?' data-always="1"':'';
-  if(isStandaloneMode()||pwaInstalled||(!alwaysShow&&installBannerDismissed)) return '';
+  // The permanent card (settings / login, alwaysShow) must stay reachable in
+  // EVERY environment — inside the APK WebView isStandaloneMode() is true, so
+  // hiding it there left the update banner as the only download entry, and
+  // that banner disappears once the in-place update is applied (Hasan then
+  // had no way to download APK 3.1, so the phone icon/name never changed).
+  if(!alwaysShow&&(isStandaloneMode()||pwaInstalled||installBannerDismissed)) return '';
   // v34: Home shows a slim, one-time banner so the dashboard stays in the first view.
   if(!alwaysShow){
     return `<div class="apk-banner no-print" data-pwa-install="1" role="region" aria-label="دانلود اپ اندروید">
       <span class="apk-banner-ic" aria-hidden="true"><svg class="btn-ic" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v6.5m-3-3 3 3 3-3M10 18.5h4"/></svg></span>
       <span class="apk-banner-text">نصب اپ اندروید رصین سازه</span>
-      <a class="apk-banner-dl" ${apkDownloadAttrs()}>دانلود APK</a>
+      <a class="apk-banner-dl" ${apkDownloadAttrs()} data-ui="click:apkDownloadFeedback">دانلود APK</a>
       <button type="button" class="apk-banner-x" data-ui="click:dismissInstallBanner" aria-label="بستن و دیگر نشان نده" title="بستن">×</button>
     </div>`;
   }
   const hasNative=!!deferredInstallPrompt;
-  const sub=hasNative
-    ?'با یک لمس روی صفحه اصلی گوشی نصب کنید یا فایل APK اندروید را مستقیم دانلود کنید.'
-    :(isIosDevice()
-      ?'در Safari با دکمه Share و گزینه Add to Home Screen نصب کنید، یا نسخه اندروید را دانلود کنید.'
-      :'فایل APK اندروید را مستقیم دانلود کنید یا وب‌اپ را روی صفحه اصلی گوشی نصب کنید.');
+  const webview=isAndroidWebViewApp();
+  const sub='بروزرسانی داخل برنامه فقط نسخه‌ی وب را تازه می‌کند؛ آیکون و نام برنامه روی گوشی (Rasin Sazeh) بعد از دانلود و نصب همین فایل عوض می‌شود. اگر نصب روی نسخه‌ی قبلی نشد، اول نسخه‌ی قبلی را حذف کنید؛ داده‌ها روی سرور است و پاک نمی‌شود.';
+  // Inside the old APK a plain download link dies silently, so the button
+  // opens the help modal (browser intent + copy-link fallback). In a real
+  // browser / installed PWA the direct attachment download starts at once.
+  const dlBtn=webview
+    ?'<button type="button" class="primary" data-ui="click:openApkDownloadHelp">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</button>'
+    :`<a class="btn primary" ${apkDownloadAttrs()} data-ui="click:apkDownloadFeedback">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</a>`;
+  const installBtn=(!webview&&!isStandaloneMode())
+    ?`<button type="button" data-ui="click:triggerPwaInstall">${hasNative?'نصب اپلیکیشن':'راهنمای نصب'}</button>`:'';
   return `<div class="card install-card no-print" data-pwa-install="1"${alwaysAttr}>
     <div class="install-card-info">
-      <div class="install-card-title">نصب و دانلود اپلیکیشن رصین سازه</div>
+      <div class="install-card-title">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</div>
       <div class="muted" style="font-size:13px">${sub}</div>
     </div>
     <div class="install-card-actions">
-      <a class="btn primary" ${apkDownloadAttrs()}>دانلود اپ اندروید (APK)</a>
-      <button type="button" data-ui="click:triggerPwaInstall">${hasNative?'نصب اپلیکیشن':'راهنمای نصب'}</button>
+      ${dlBtn}
+      <button type="button" data-ui="click:copyApkDownloadLink">کپی لینک دانلود</button>
+      ${installBtn}
     </div>
   </div>`;
 }
@@ -4625,7 +4648,7 @@ window.triggerPwaInstall=async()=>{
       <div class="install-guide-step"><span class="install-step-num">۱</span><div>دکمه منوی سه‌نقطه (<b>⋮</b>) بالای مرورگر را بزنید.</div></div>
       <div class="install-guide-step"><span class="install-step-num">۲</span><div>گزینه <b>Install app (نصب برنامه)</b> یا <b>Add to Home screen (افزودن به صفحه اصلی)</b> را انتخاب کنید.</div></div>
       <div class="install-guide-step"><span class="install-step-num">۳</span><div>روی <b>Install (نصب)</b> بزنید تا اپلیکیشن تمام‌صفحه روی گوشی نصب شود.</div></div>
-      <div style="margin:12px 0"><a class="btn primary" style="width:100%" ${apkDownloadAttrs()}>دانلود مستقیم فایل APK اندروید</a></div>
+      <div style="margin:12px 0"><a class="btn primary" style="width:100%" ${apkDownloadAttrs()} data-ui="click:apkDownloadFeedback">دانلود مستقیم فایل APK اندروید</a></div>
       <p class="muted" style="margin-bottom:0;font-size:13px">در آیفون (Safari): دکمه <b>Share (⬆️)</b> و سپس <b>Add to Home Screen</b> را بزنید.</p>
     `}
   `);
@@ -4650,7 +4673,7 @@ window.addEventListener('appinstalled',()=>{
 // update never discards the durable offline/photo queues (IndexedDB); if a
 // form is half-filled or a sync/upload is in flight, the user is warned and
 // chooses. «بعداً» snoozes the banner; it never blocks column registration.
-const APP_SHELL_VERSION='56';
+const APP_SHELL_VERSION='57';
 const UPDATE_SNOOZE_KEY='rasinUpdateSnoozedUntil';
 let updateState={available:false,serverVersion:null,waitingWorker:null,applying:false,reloaded:false};
 function updateSnoozedUntil(){ try{return Number(localStorage.getItem(UPDATE_SNOOZE_KEY)||0)||0;}catch{return 0;} }
@@ -4783,7 +4806,7 @@ try{
   const appliedTo=sessionStorage.getItem('rasinUpdateAppliedTo');
   if(appliedTo){
     sessionStorage.removeItem('rasinUpdateAppliedTo');
-    if(appliedTo===APP_SHELL_VERSION) setTimeout(()=>toast('برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
+    if(appliedTo===APP_SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۱ را از تنظیمات دانلود و نصب کنید':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
   }
 }catch{}
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ checkServerVersion(); renderUpdateBanner(); } });
