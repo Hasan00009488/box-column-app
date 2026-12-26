@@ -69,8 +69,8 @@ test('update is in-place with feedback, not a silent download', async () => {
   assert.match(app, /برنامه به نسخه‌ی جدید بروزرسانی شد/);
   // Separate, clearly labelled APK download inside the WebView banner,
   // and the worker serves the new 3.2 camera APK at that address.
-  assert.match(app, /دانلود نسخه‌ی جدید برنامه \(APK ۳\.۲\)/);
-  assert.match(worker, /APK_3_2_B64/);
+  assert.match(app, /دانلود نسخه‌ی جدید برنامه \(APK ۳\.۳\)/);
+  assert.match(worker, /APK_3_3_B64/);
   assert.match(worker, /url\.pathname === "\/rasin-saze\.apk"/);
-  assert.match(worker, /apkVersion: "3\.2"/);
+  assert.match(worker, /apkVersion: "3\.3"/);
 });

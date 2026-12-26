@@ -4,9 +4,9 @@
   "baseUrl": "https://boxcolumnapp.dpdns.org",
   "assets": {
     "/app.js": {
-      "size": 349976,
-      "hash": "b6a304d08a5806815a5dba58b3c342a4",
-      "sha256File": "b6a304d08a5806815a5dba58b3c342a472ca330d9da68681c9a03726e6e9031a"
+      "size": 354086,
+      "hash": "343c89088944f97dfedbc1986148d543",
+      "sha256File": "343c89088944f97dfedbc1986148d5430daf812dd5c06fc5caea45bc5175b21a"
     },
     "/styles.css": {
       "size": 93106,
@@ -15,13 +15,13 @@
     },
     "/index.html": {
       "size": 11669,
-      "hash": "7658ddf2fae07488ce2aeb704e5b5e7c",
-      "sha256File": "7658ddf2fae07488ce2aeb704e5b5e7c02a2c28d2f7aa79cee9572ffd7478f54"
+      "hash": "9fdcc56f1af4a365f837957a8e1b5176",
+      "sha256File": "9fdcc56f1af4a365f837957a8e1b5176c002dc0bed4986874268dbbcc1757660"
     },
     "/sw.js": {
       "size": 7717,
-      "hash": "c1695dbf0aaa4d81fc89c49ce12fed47",
-      "sha256File": "c1695dbf0aaa4d81fc89c49ce12fed4772601d02abe173fe61fee08f423d9bfd"
+      "hash": "929e00bdf7e30fb4bf35ffbec3daf61e",
+      "sha256File": "929e00bdf7e30fb4bf35ffbec3daf61ece5de77b8264023c20adeb83fa317c0a"
     },
     "/theme-init.js": {
       "size": 1193,
@@ -74,10 +74,10 @@
       "sha256File": "4e3fa217d38fdafc1fea4414ceb58ca5e662cf0ab5fa735a8c8c20e8b42cad92"
     },
     "/rasin-saze.apk": {
-      "size": 194414,
-      "hash": "5ec261e584b4176c6bbeaaf8f9fa63e6",
-      "sha256File": "5ec261e584b4176c6bbeaaf8f9fa63e6c07747d6498770851bdcd59ea2b6ce30"
+      "size": 198510,
+      "hash": "2b7b91146f09749f71ab7ec712d2e0e7",
+      "sha256File": "2b7b91146f09749f71ab7ec712d2e0e78d78aed230fe3ce212725bf579ce3cdd"
     }
   },
-  "workerSha256": "1c05126191d7d587d737327d95c6a205c7f7c6beb6050d9b0997b7a3842a63f6"
+  "workerSha256": "5dcb195861303d1883191bbae3187902bc9b61a34a3c81c3d2a36b62c6f9d6f1"
 }
