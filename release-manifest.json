@@ -4,9 +4,9 @@
   "baseUrl": "https://boxcolumnapp.dpdns.org",
   "assets": {
     "/app.js": {
-      "size": 349464,
-      "hash": "99688b7be83b6589494ff439a98eca07",
-      "sha256File": "99688b7be83b6589494ff439a98eca076707159a88d1fc0889720b43270c3d3e"
+      "size": 348656,
+      "hash": "6467397090ce169e2629efe21f2f0246",
+      "sha256File": "6467397090ce169e2629efe21f2f02463f5f2cda6b241e9eb80bb8c89ca49739"
     },
     "/styles.css": {
       "size": 93009,
@@ -14,14 +14,14 @@
       "sha256File": "482deb6dcb53fe7a27083b3635ab8c536faa44d844cbbef00d1ad661f1678dc9"
     },
     "/index.html": {
-      "size": 11734,
-      "hash": "224c5712f37bad240f1ba60fae2f1756",
-      "sha256File": "224c5712f37bad240f1ba60fae2f1756c81fb8ad760773735057f71f45675dbb"
+      "size": 11669,
+      "hash": "8ef5b7aca51f47ae8da23380478ca4b5",
+      "sha256File": "8ef5b7aca51f47ae8da23380478ca4b5f40c24a252ce657c562dcc9ad311a10c"
     },
     "/sw.js": {
       "size": 7717,
-      "hash": "1d902d236336c49d4d6ee065178f0597",
-      "sha256File": "1d902d236336c49d4d6ee065178f05972c02b05629d9bea3a6d592c108cce95e"
+      "hash": "f07f0163ec57616749f41e1db55c214c",
+      "sha256File": "f07f0163ec57616749f41e1db55c214c87cd955ac2391cd3a854f1e534173df0"
     },
     "/theme-init.js": {
       "size": 1193,
@@ -29,44 +29,44 @@
       "sha256File": "deae357ba76af98da749cc7d928f466cb5f961298dabe1ecfd1cb9a701c0e0ce"
     },
     "/manifest.webmanifest": {
-      "size": 1227,
-      "hash": "cde5484fbe3585def529afd79918fe22",
-      "sha256File": "a1974e5f4c935b4c6feb2b3fb0f7863c17b2c450fb8796f6ae5bdd4da55703e9"
+      "size": 1182,
+      "hash": "fe82314e5842ebeb8dd9c11c6f4200a9",
+      "sha256File": "fe82314e5842ebeb8dd9c11c6f4200a93a2ddc14c8c5db3b59f8c6b2d91969a3"
     },
     "/icon.svg": {
-      "size": 1082,
-      "hash": "daaac6afd7a4929afefb1117b4c3b599",
-      "sha256File": "a6be1f4105c54713ecda0553677f216ad1fb85f57fef33fca877d3d0b9cff0ef"
+      "size": 20224,
+      "hash": "0196eda6e92bd9c3d894bc2e7ec2cea3",
+      "sha256File": "0196eda6e92bd9c3d894bc2e7ec2cea3081cb67da31601defc75573dc1ce4d68"
     },
     "/icon-maskable.svg": {
-      "size": 1145,
-      "hash": "997889dafa8bb9392240ff047b944467",
-      "sha256File": "7fad63e315e3f95e7096bbebbed08de83718943d692dd4d866506b7101111389"
+      "size": 14444,
+      "hash": "5ff2a2f60a2b375e5d2c59bd60c4c886",
+      "sha256File": "5ff2a2f60a2b375e5d2c59bd60c4c88635a70072c2b808c86af4b3720e4e8e62"
     },
     "/icon-192.png": {
-      "size": 11114,
-      "hash": "87609166ea79bb83653905ffc9928224",
-      "sha256File": "fe8f888162b67cce99d9bf15caa4d5d712253adae8a3524f4626ab9fd775df8a"
+      "size": 15067,
+      "hash": "a5518d52ffeb37689f2d5fb5389e71a4",
+      "sha256File": "a5518d52ffeb37689f2d5fb5389e71a4f979cac0381cc6ca21f0cdc676c74e55"
     },
     "/icon-192-maskable.png": {
-      "size": 3435,
-      "hash": "28ff5fe37fc9217efb1acefca87b4a94",
-      "sha256File": "3159a7d51a93cbf9c5f8ef7a03fcf8c6c6c947f14c8b9b62753b5183596bd977"
+      "size": 10734,
+      "hash": "6612600ee04ec8d7bd6c1c1d34d34354",
+      "sha256File": "6612600ee04ec8d7bd6c1c1d34d34354e3eaeb911fcc03a9f2ad93852917476d"
     },
     "/icon-512.png": {
-      "size": 23546,
-      "hash": "a26f5f2fdef1725ab5da931447481644",
-      "sha256File": "c3734cab540ae9d4d94019eca73c1dd13a9e329a4b81f95042cc05e518fde77b"
+      "size": 71868,
+      "hash": "2363cf267832f87f4c855d7d1008887f",
+      "sha256File": "2363cf267832f87f4c855d7d1008887f14b8db0f152d25105da7db7e8fcbc017"
     },
     "/icon-512-maskable.png": {
-      "size": 10009,
-      "hash": "afcbc51b5c88c980c041e32f762485b8",
-      "sha256File": "e8e57d5255b6e038eb1278f84e6b9c5e5a9694e45f0cf824722d2d24ba9b5b61"
+      "size": 50649,
+      "hash": "703d908c444aa2c7e188672d17f949df",
+      "sha256File": "703d908c444aa2c7e188672d17f949df430fa829366f56c909617e92c224ff26"
     },
     "/apple-touch-icon.png": {
-      "size": 7402,
-      "hash": "b6126e9f9572214734e5f486245c1b58",
-      "sha256File": "d5ef9d9e31d50a7880574ecbc2813e7a9d66eec9178ca1131cefab9b817129f6"
+      "size": 13648,
+      "hash": "eba459accaadb229a925500c6ea56913",
+      "sha256File": "eba459accaadb229a925500c6ea569132af8af528752b69ed48678a18e55e6a2"
     },
     "/fonts/Vazirmatn.woff2": {
       "size": 111152,
@@ -74,10 +74,10 @@
       "sha256File": "4e3fa217d38fdafc1fea4414ceb58ca5e662cf0ab5fa735a8c8c20e8b42cad92"
     },
     "/rasin-saze.apk": {
-      "size": 20981,
-      "hash": "ded6d03bed4cfd1ced2351e28a299d6e",
-      "sha256File": "ded6d03bed4cfd1ced2351e28a299d6e3e1749549518c75fdba420e295ff1e1c"
+      "size": 104302,
+      "hash": "41efcdc78424386c20a32acbc79866b9",
+      "sha256File": "41efcdc78424386c20a32acbc79866b96d3bff2f15c3b459828797d782f61df5"
     }
   },
-  "workerSha256": "0915f23258a9b0ce28e108ea0e8a1eade93df250d0ff5409eaf596087519da15"
+  "workerSha256": "b0be0ae57542f0a45fdc994a8d86c992d3e664ecd8d5cef3871e080009663c14"
 }
