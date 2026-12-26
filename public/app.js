@@ -1505,7 +1505,7 @@ function homePage(){
   const navIds=new Set(['home','columns','report','payments']); if(canEdit()) navIds.add('register');
   const toolCards=[['calendar','تقویم'],['attendance','حضور و غیاب'],['notes','یادداشت روزانه'],['invoices','صورت‌وضعیت ماهانه'],['expenses','هزینه‌ها'],['projects','پروژه، فاز و اولویت'],['compare','مقایسه پروژه‌ها'],['support','پشتیبانی'],['settings',isAdmin()?'تنظیمات و پشتیبان':'حساب کاربری']].filter(([id])=>!navIds.has(id));
   const renderMenuCard=([id,label])=>`<button class="menu-card" data-ui="click:go" data-ui-args="${esc(JSON.stringify([id]))}"><span class="menu-ic">${svgIcon(id)}</span><span>${label}</span></button>`;
-  const totalAmount=Number(S.summary.totalAmount||0), received=S.payments.reduce((sum,p)=>sum+Number(p.amount||0),0), debt=totalAmount-received, recent=S.columns.slice(0,5);
+  const totalAmount=Number(S.summary.totalAmount||0), received=S.payments.reduce((sum,p)=>sum+Number(p.amount||0),0), debt=totalAmount-received;
   return header('رصین سازه','مونتاژ باکس ستون')+`<main>
     <div class="card row"><div>وارد شده با <b>${esc(S.me.display_name||S.me.username||S.me.email)}</b><br><span class="muted" dir="ltr">${esc(S.me.username&&S.me.username!==S.me.email?S.me.username+' • '+S.me.email:S.me.email)}</span></div><button class="fixed" data-ui="click:logout">خروج</button></div>
     ${pwaInstallCard(false)}
@@ -1525,9 +1525,6 @@ function homePage(){
       ${S.summary.shares.map((v,i)=>`<div class="dash-row"><span>${esc(partnerName(i+1))}</span><b>${fmt(v)} تومان</b></div>`).join('')}
     </div>
     <div class="card"><h2 style="margin:0 0 4px">وضعیت ستون‌ها</h2>${renderStatusStackBar(S.columns)}</div>
-    <div class="card"><div class="row"><h2 style="margin:0">۵ ستون آخر</h2><button class="fixed" data-ui="click:go" data-ui-args="[&quot;columns&quot;]">مشاهده همه</button></div>
-      ${recent.length?recent.map(c=>`<div class="recent-row"><div><span class="code">${esc(c.code)}</span> ${statusBadge(c.status)}${pendingBadge(c)}<br><span class="muted">${esc(projectName(c.project_id))} • ${dateHtml(c.work_date)} • ${kg(c.weight_grams)} کیلو</span></div><b>${fmt(c.amount)} تومان</b></div>`).join(''):emptyState('',{title:'هنوز ستونی ثبت نشده است',desc:canEdit()?'با دکمه «ثبت ستون جدید» اولین ستون را ثبت کن.':''})}
-    </div>
     ${canEdit()?`<button class="primary" style="width:100%;min-height:64px;font-size:20px;margin-bottom:14px" data-ui="click:go" data-ui-args="[&quot;register&quot;]">ثبت ستون جدید</button>`:''}
     <div class="section-title">ابزارها</div>
     <div class="home-tools-grid">${toolCards.map(renderMenuCard).join('')}</div>
@@ -4373,9 +4370,9 @@ function isAndroidWebViewApp(){
 // an Android intent:// VIEW link, and always offer a help modal with the
 // direct address + copy button as a guaranteed fallback. In a real browser
 // / PWA the plain same-origin download link works as before.
-function apkDownloadUrl(){ return location.origin+'/rasin-saze.apk?v=3.1'; }
+function apkDownloadUrl(){ return location.origin+'/rasin-saze.apk?v=3.2'; }
 function apkDownloadHref(){
-  if(!isAndroidWebViewApp()) return '/rasin-saze.apk?v=3.1';
+  if(!isAndroidWebViewApp()) return '/rasin-saze.apk?v=3.2';
   const u=new URL(apkDownloadUrl());
   return 'intent://'+u.host+u.pathname+u.search
     +'#Intent;scheme=https;action=android.intent.action.VIEW'
@@ -4401,7 +4398,7 @@ window.apkDownloadFeedback=()=>{
 };
 window.openApkDownloadHelp=()=>{
   openModal(`
-    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</h2><button type="button" class="fixed" data-ui="click:closeModal">بستن</button></div>
+    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">دانلود نسخه‌ی جدید برنامه (APK ۳.۲)</h2><button type="button" class="fixed" data-ui="click:closeModal">بستن</button></div>
     <p class="muted" style="margin-top:0">نسخه‌ی فعلی برنامه روی گوشی دانلود فایل را خودش انجام نمی‌دهد؛ دکمه‌ی زیر دانلود را به مرورگر گوشی می‌سپارد.</p>
     <div style="margin:12px 0"><a class="btn primary" style="width:100%" href="${apkDownloadHref()}" data-ui="click:apkDownloadFeedback">دانلود با مرورگر گوشی</a></div>
     <p id="apkDlStatus" class="muted" style="display:none;font-size:13px"></p>
@@ -4591,13 +4588,13 @@ function pwaInstallCard(alwaysShow=false){
   // opens the help modal (browser intent + copy-link fallback). In a real
   // browser / installed PWA the direct attachment download starts at once.
   const dlBtn=webview
-    ?'<button type="button" class="primary" data-ui="click:openApkDownloadHelp">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</button>'
-    :`<a class="btn primary" ${apkDownloadAttrs()} data-ui="click:apkDownloadFeedback">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</a>`;
+    ?'<button type="button" class="primary" data-ui="click:openApkDownloadHelp">دانلود نسخه‌ی جدید برنامه (APK ۳.۲)</button>'
+    :`<a class="btn primary" ${apkDownloadAttrs()} data-ui="click:apkDownloadFeedback">دانلود نسخه‌ی جدید برنامه (APK ۳.۲)</a>`;
   const installBtn=(!webview&&!isStandaloneMode())
     ?`<button type="button" data-ui="click:triggerPwaInstall">${hasNative?'نصب اپلیکیشن':'راهنمای نصب'}</button>`:'';
   return `<div class="card install-card no-print" data-pwa-install="1"${alwaysAttr}>
     <div class="install-card-info">
-      <div class="install-card-title">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</div>
+      <div class="install-card-title">دانلود نسخه‌ی جدید برنامه (APK ۳.۲)</div>
       <div class="muted" style="font-size:13px">${sub}</div>
     </div>
     <div class="install-card-actions">
@@ -4667,16 +4664,16 @@ window.addEventListener('appinstalled',()=>{
 
 // --- In-app update banner -------------------------------------------------
 // When a newer shell is deployed, show «نسخه‌ی جدید برنامه آماده است» with
-// «بروزرسانی» / «بعداً» instead of reloading silently. Detection is dual:
+// «بروزرسانی همین‌جا» instead of reloading silently. Detection is dual:
 // (1) a waiting/installing service worker, and (2) polling /api/app-version
 // (the APK WebView may never fire service-worker updates). Applying the
 // update never discards the durable offline/photo queues (IndexedDB); if a
 // form is half-filled or a sync/upload is in flight, the user is warned and
-// chooses. «بعداً» snoozes the banner; it never blocks column registration.
-const APP_SHELL_VERSION='57';
-const UPDATE_SNOOZE_KEY='rasinUpdateSnoozedUntil';
+// chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
+// banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
+// old shell cannot keep being used once a newer version is on the server.
+const APP_SHELL_VERSION='58';
 let updateState={available:false,serverVersion:null,waitingWorker:null,applying:false,reloaded:false};
-function updateSnoozedUntil(){ try{return Number(localStorage.getItem(UPDATE_SNOOZE_KEY)||0)||0;}catch{return 0;} }
 function updateBannerEl(){
   let el=document.getElementById('updateBanner');
   if(!el){ el=document.createElement('div'); el.id='updateBanner'; el.setAttribute('role','status'); el.setAttribute('aria-live','polite'); document.body.appendChild(el); }
@@ -4693,20 +4690,16 @@ function renderUpdateBanner(){
     el.style.display='flex';
     return;
   }
-  if(!updateState.available||Date.now()<updateSnoozedUntil()){ el.style.display='none'; el.innerHTML=''; return; }
+  if(!updateState.available){ el.style.display='none'; el.innerHTML=''; return; }
   const webview=isAndroidWebViewApp();
   el.innerHTML='<div class="update-banner-text"><b>نسخه‌ی جدید برنامه آماده است</b>'
-    +'<span>بروزرسانی داخل برنامه فایل دانلود نمی‌کند؛ با زدن دکمه، نسخه‌ی تازه همین‌جا بارگذاری می‌شود.</span></div>'
+    +'<span>این بروزرسانی اجباری است و تا انجامش ادامه‌ی کار با نسخه‌ی قدیمی ممکن نیست. بروزرسانی داخل برنامه فایل دانلود نمی‌کند؛ با زدن دکمه، نسخه‌ی تازه همین‌جا بارگذاری می‌شود.</span></div>'
     +'<div class="update-banner-actions"><button type="button" class="primary" id="updateNowBtn">بروزرسانی همین‌جا</button>'
-    +(webview?'<button type="button" class="btn" id="updateApkBtn">دانلود نسخه‌ی جدید برنامه (APK ۳.۱)</button>':'')
-    +'<button type="button" id="updateLaterBtn">بعداً</button></div>';
+    +(webview?'<button type="button" class="btn" id="updateApkBtn">دانلود نسخه‌ی جدید برنامه (APK ۳.۲)</button>':'')
+    +'</div>';
   el.style.display='flex';
   el.querySelector('#updateNowBtn').onclick=()=>applyAppUpdate();
   const apkBtn=el.querySelector('#updateApkBtn'); if(apkBtn) apkBtn.onclick=()=>window.openApkDownloadHelp();
-  el.querySelector('#updateLaterBtn').onclick=()=>{
-    try{localStorage.setItem(UPDATE_SNOOZE_KEY,String(Date.now()+6*60*60*1000));}catch{}
-    renderUpdateBanner();
-  };
 }
 function markUpdateAvailable(serverVersion,waitingWorker){
   if(serverVersion) updateState.serverVersion=String(serverVersion);
@@ -4742,11 +4735,10 @@ async function applyAppUpdate(){
   if(pending.length){
     const ok=await showConfirmModal({title:'بروزرسانی برنامه',
       message:'الان '+pending.join(' و ')+' دارید. صف آفلاین و عکس‌ها روی گوشی نگه داشته می‌شوند و بعد از بروزرسانی ارسال می‌شوند، ولی فرم نیمه‌پرشده ممکن است پاک شود. همین حالا بروزرسانی شود؟',
-      confirmText:'بروزرسانی',cancelText:'بعداً'});
+      confirmText:'بروزرسانی',cancelText:'فعلاً نه'});
     if(!ok) return;
   }
   updateState.applying=true; renderUpdateBanner();
-  try{localStorage.removeItem(UPDATE_SNOOZE_KEY);}catch{}
   try{sessionStorage.setItem('rasinUpdateAppliedTo',String(updateState.serverVersion||''));}catch{}
   const waiting=updateState.waitingWorker;
   if(waiting){
@@ -4806,7 +4798,7 @@ try{
   const appliedTo=sessionStorage.getItem('rasinUpdateAppliedTo');
   if(appliedTo){
     sessionStorage.removeItem('rasinUpdateAppliedTo');
-    if(appliedTo===APP_SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۱ را از تنظیمات دانلود و نصب کنید':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
+    if(appliedTo===APP_SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۲ را از تنظیمات دانلود و نصب کنید':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
   }
 }catch{}
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ checkServerVersion(); renderUpdateBanner(); } });
