@@ -74,9 +74,9 @@
       "sha256File": "4e3fa217d38fdafc1fea4414ceb58ca5e662cf0ab5fa735a8c8c20e8b42cad92"
     },
     "/rasin-saze.apk": {
-      "size": 149353,
-      "hash": "1598eec8248888d32276f93583e3b39b",
-      "sha256File": "44b65123781648e0a7f23f35e42d3c230c066d870ccd4df7609507975167f766"
+      "size": 20981,
+      "hash": "ded6d03bed4cfd1ced2351e28a299d6e",
+      "sha256File": "ded6d03bed4cfd1ced2351e28a299d6e3e1749549518c75fdba420e295ff1e1c"
     }
   },
   "workerSha256": "75160b89130425589ac38c38a1c695081c0d6e0849a97f0b451bfba934561d39"
