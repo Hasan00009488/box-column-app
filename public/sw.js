@@ -1,26 +1,49 @@
-// App-shell service worker: cache-first with background refresh.
-// API/financial data is never cached. Bump VERSION with every shell change
-// and keep the ?v= query in index.html in sync.
-const VERSION = '7';
+// App-shell service worker (v23): the cached shell is served FIRST for every
+// navigation (instant open, online or offline) and refreshed in the background
+// (stale-while-revalidate). v19 waited up to 6s for the network on every open,
+// which on a slow/flaky mobile connection left the app on a blank/loading screen.
+// Cached navigations are always re-created as plain 200 responses, because
+// /index.html is a 307 redirect on the server and a cached redirected response
+// must never be handed to a navigation request.
+// API/financial data is never cached here (offline data is kept explicitly by
+// app.js in IndexedDB and cleared on logout).
+// Bump VERSION with every shell change and keep the ?v= query in index.html in sync.
+const VERSION = '55';
 const CACHE = 'box-shell-v' + VERSION;
 const SHELL = [
   '/',
-  '/index.html',
+  '/theme-init.js?v=' + VERSION,
   '/styles.css?v=' + VERSION,
+  '/fonts/Vazirmatn.woff2',
   '/app.js?v=' + VERSION,
   '/manifest.webmanifest',
   '/icon.svg',
   '/icon-maskable.svg',
   '/icon-192.png',
   '/icon-512.png',
+  '/icon-192-maskable.png',
+  '/icon-512-maskable.png',
   '/apple-touch-icon.png'
 ];
+const STATIC_RE = /\.(js|css|svg|png|ico|webmanifest|woff2)$/;
+const NAV_TIMEOUT_MS = 4000;
 
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE)
-      .then(cache => cache.addAll(SHELL))
-      .then(() => self.skipWaiting())
+      .then(cache => Promise.all(SHELL.map(u =>
+        fetch(new Request(u, { cache: 'reload' }))
+          .then(async r => {
+            if (!r || !r.ok) return null;
+            if (u === '/') return cache.put('/', await plainHtml(r));
+            return cache.put(u, r);
+          })
+          .catch(() => null)
+      )))
+      // Do NOT skipWaiting automatically: the page shows an update banner
+      // («نسخه‌ی جدید برنامه آماده است») and only activates the new worker
+      // when the user taps «بروزرسانی», so a half-filled form is never
+      // reloaded away without warning.
   );
 });
 
@@ -32,18 +55,72 @@ self.addEventListener('activate', event => {
   );
 });
 
-function refreshInBackground(event, request) {
-  // Stale-while-revalidate: update the cached copy for next time without
-  // making this load wait on a slow/flaky network.
-  event.waitUntil(
-    fetch(request)
-      .then(response => {
-        if (response && response.ok) {
-          return caches.open(CACHE).then(cache => cache.put(request, response.clone()));
-        }
-      })
-      .catch(() => {})
-  );
+function timeout(ms) {
+  return new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms));
+}
+
+// Copy into a fresh, non-redirected 200 response.
+async function plainHtml(res) {
+  const body = await res.clone().arrayBuffer();
+  return new Response(body, { status: 200, statusText: 'OK', headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+}
+
+async function cachedShell() {
+  const cache = await caches.open(CACHE);
+  const cached = (await cache.match('/')) || (await cache.match('/index.html')) ||
+                 (await caches.match('/', { ignoreSearch: true }));
+  if (cached && cached.ok) {
+    try { return await plainHtml(cached); } catch (e) {}
+  }
+  return new Response('<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:sans-serif;text-align:center;padding:40px"><h2>اپ هنوز برای حالت آفلاین ذخیره نشده</h2><p>یک بار با اینترنت اپ را باز کن.</p><a href="/">دوباره تلاش کن</a></body></html>',
+    { headers: { 'content-type': 'text/html; charset=utf-8' } });
+}
+
+async function refreshShell(request) {
+  const res = await fetch(request);
+  if (res && res.ok && (res.headers.get('content-type') || '').includes('text/html')) {
+    const cache = await caches.open(CACHE);
+    await cache.put('/', await plainHtml(res)).catch(() => {});
+  }
+  return res;
+}
+
+async function handleNavigation(request) {
+  const cache = await caches.open(CACHE);
+  const haveShell = !!((await cache.match('/')) || (await cache.match('/index.html')));
+  const network = refreshShell(request);
+  if (haveShell) {
+    // Serve the cached shell immediately; update it in the background.
+    network.catch(() => {});
+    return cachedShell();
+  }
+  try {
+    const res = await Promise.race([network, timeout(NAV_TIMEOUT_MS)]);
+    if (res) return res;
+  } catch (e) {}
+  return cachedShell();
+}
+
+async function handleStatic(request, url) {
+  const cache = await caches.open(CACHE);
+  let cached = await cache.match(request);
+  if (!cached) cached = await cache.match(request, { ignoreSearch: true });
+  const fromNetwork = fetch(request).then(response => {
+    if (response && response.ok && response.type === 'basic') {
+      const v = url.searchParams.get('v');
+      if (!v || v === VERSION) cache.put(request, response.clone()).catch(() => {});
+    }
+    return response;
+  });
+  if (cached) {
+    fromNetwork.catch(() => {});
+    return cached;
+  }
+  try {
+    return await fromNetwork;
+  } catch (e) {
+    return new Response('', { status: 504, statusText: 'Offline' });
+  }
 }
 
 self.addEventListener('fetch', event => {
@@ -51,36 +128,75 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return; // financial data: network only, never cached
+  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.endsWith('.apk')) return;
 
-  if (request.mode === 'navigate') {
-    // Serve the cached shell instantly; refresh it in the background.
-    event.respondWith(
-      caches.match('/index.html').then(cached => {
-        if (cached) {
-          refreshInBackground(event, '/index.html');
-          return cached;
-        }
-        return fetch(request).catch(() => caches.match('/index.html'));
-      })
-    );
+  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(handleNavigation(request));
     return;
   }
+  if (STATIC_RE.test(url.pathname)) {
+    event.respondWith(handleStatic(request, url));
+  }
+});
 
-  // Static shell assets: cache-first, background refresh.
-  event.respondWith(
-    caches.match(request).then(cached => {
-      if (cached) {
-        refreshInBackground(event, request);
-        return cached;
+
+// --- Web Push: show notifications even when the app is closed, and open the
+// related page on click. Payload: {title, body, url, tag} from the Worker.
+self.addEventListener('push', event => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (e) {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  const title = data.title || 'رصین سازه';
+  const options = {
+    body: data.body || '',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    dir: 'rtl',
+    lang: 'fa',
+    tag: data.tag || 'rasin',
+    renotify: false,
+    data: { url: data.url || '/' }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clients) {
+      if (new URL(client.url).origin === self.location.origin) {
+        await client.focus();
+        client.postMessage({ type: 'push-open', url: target });
+        return;
       }
-      return fetch(request).then(response => {
-        if (response && response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then(cache => cache.put(request, copy));
-        }
-        return response;
+    }
+    await self.clients.openWindow(target);
+  })());
+});
+
+// The browser may rotate a subscription; re-subscribe with the same key and
+// hand the new endpoint to the server (session cookie rides along).
+self.addEventListener('pushsubscriptionchange', event => {
+  event.waitUntil((async () => {
+    try {
+      const options = (event.oldSubscription && event.oldSubscription.options) || { userVisibleOnly: true };
+      const sub = event.newSubscription || await self.registration.pushManager.subscribe(options);
+      await fetch('/api/push/subscribe', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json', 'x-box-app': '1' },
+        body: JSON.stringify({ subscription: sub.toJSON() })
       });
-    })
-  );
+    } catch (e) { /* next app open re-syncs the subscription */ }
+  })());
+});
+
+// The page asks the waiting worker to take over only after the user taps
+// «بروزرسانی» in the in-app update banner.
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
