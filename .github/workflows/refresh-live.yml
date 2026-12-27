@@ -1,0 +1,40 @@
+# After a source change is pushed, repack snapshots/live-v75 (the build unpacks
+# it over public/ before every deploy, so the snapshot must carry the edit),
+# refresh the release-manifest.json hashes, then run the full build: hash
+# verification, typecheck and the test suite. The refreshed snapshot is pushed
+# so Cloudflare Workers Builds deploys the actual change, not the old snapshot.
+name: refresh-live
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'public/**'
+      - 'src/**'
+      - 'test/**'
+      - 'scripts/**'
+      - '.github/workflows/refresh-live.yml'
+permissions:
+  contents: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Repack live snapshot and refresh manifest hashes
+        run: node scripts/refresh-live.mjs
+      - name: Build (hash verification, typecheck, tests)
+        run: npm run build
+      - name: Commit refreshed snapshot
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "rasin-sazeh-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add snapshots release-manifest.json
+            git commit -m "chore: refresh live snapshot and manifest hashes"
+            git push
+          else
+            echo "Snapshot already in sync; nothing to commit."
+          fi

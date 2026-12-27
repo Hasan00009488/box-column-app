@@ -4750,7 +4750,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='77';
+const APP_SHELL_VERSION='78';
 let updateState={available:false,serverVersion:null,waitingWorker:null,applying:false,reloaded:false};
 function updateBannerEl(){
   let el=document.getElementById('updateBanner');
@@ -4770,8 +4770,12 @@ function renderUpdateBanner(){
   }
   if(!updateState.available){ el.style.display='none'; el.innerHTML=''; return; }
   const webview=isAndroidWebViewApp();
+  // The next APK ships with a NEW signing key (the old one was lost), so an
+  // install over the previous version fails by design — say so right in the
+  // banner instead of leaving the user stuck on a silent install error.
+  const apkHint=webview?' پس از بروزرسانی، APK جدید را از تنظیمات دانلود و نصب کنید؛ اگر نصب روی نسخه‌ی قبلی نشد، اول نسخه‌ی قبلی را حذف کنید — داده‌ها روی سرور است و پاک نمی‌شود.':'';
   el.innerHTML='<div class="update-banner-text"><b>نسخه‌ی جدید برنامه آماده است</b>'
-    +'<span>این بروزرسانی اجباری است و تا انجامش ادامه‌ی کار با نسخه‌ی قدیمی ممکن نیست. بروزرسانی داخل برنامه فایل دانلود نمی‌کند؛ با زدن دکمه، نسخه‌ی تازه همین‌جا بارگذاری می‌شود.</span></div>'
+    +'<span>این بروزرسانی اجباری است و تا انجامش ادامه‌ی کار با نسخه‌ی قدیمی ممکن نیست. بروزرسانی داخل برنامه فایل دانلود نمی‌کند؛ با زدن دکمه، نسخه‌ی تازه همین‌جا بارگذاری می‌شود.'+apkHint+'</span></div>'
     +'<div class="update-banner-actions"><button type="button" class="primary" id="updateNowBtn">بروزرسانی همین‌جا</button>'
     +(webview?'<button type="button" class="btn" id="updateApkBtn">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</button>':'')
     +'</div>';
@@ -4923,7 +4927,7 @@ try{
   const appliedTo=sessionStorage.getItem('rasinUpdateAppliedTo');
   if(appliedTo){
     sessionStorage.removeItem('rasinUpdateAppliedTo');
-    if(appliedTo===APP_SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۳ را از تنظیمات دانلود و نصب کنید':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
+    if(appliedTo===APP_SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۳ را از تنظیمات دانلود و نصب کنید؛ اگر نصب نشد، اول نسخه‌ی قبلی را حذف کنید (داده‌ها روی سرور است)':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
   }
 }catch{}
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ checkServerVersion(); renderUpdateBanner(); } });
