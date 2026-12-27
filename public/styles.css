@@ -1204,3 +1204,14 @@ body.rd #bottomNav button[data-nav-id="register"]{position:relative;overflow:vis
 body.rd #bottomNav button[data-nav-id="register"] .nav-ic{width:56px;height:56px;padding:14px;border-radius:50%;background:var(--accent);color:#1a1206;stroke:#1a1206;margin-top:-30px;box-shadow:0 8px 20px rgba(255,122,26,.35);position:relative;z-index:2}
 body.rd #bottomNav button[data-nav-id="register"].active{color:var(--accent-text)}
 @media print{body.rd{background:#fff;color:#000}body.rd .card{background:#fff;border-color:#ccc}}
+
+
+/* Admin preview channel: small «نسخه آزمایشی» badge in the page header and the
+   settings switch. Shown only when the Worker served the preview shell. */
+.preview-channel-badge{display:inline-block;vertical-align:middle;margin-inline-start:8px;padding:2px 10px;border-radius:999px;font-size:11.5px;font-weight:800;line-height:1.7;white-space:nowrap;background:var(--accent-soft,rgba(122,54,234,.14));color:var(--accent-text,#6428c6);border:1px solid var(--accent-border,#dccfff)}
+.preview-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.preview-toggle-row small{font-size:13px}
+.preview-switch{min-width:96px;min-height:46px;border-radius:999px;font-weight:800;border:1px solid var(--border-input);background:var(--surface-2);color:var(--text)}
+.preview-switch.on{background:var(--accent);border-color:var(--accent);color:#fff}
+body.rd .preview-switch.on{background:var(--accent);border-color:var(--accent);color:#1a1206}
+@media print{.preview-channel-badge{display:none!important}}

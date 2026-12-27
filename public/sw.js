@@ -8,7 +8,7 @@
 // API/financial data is never cached here (offline data is kept explicitly by
 // app.js in IndexedDB and cleared on logout).
 // Bump VERSION with every shell change and keep the ?v= query in index.html in sync.
-const VERSION = '78';
+const VERSION = '79';
 const CACHE = 'box-shell-v' + VERSION;
 const SHELL = [
   '/',
@@ -89,6 +89,18 @@ async function handleNavigation(request) {
   const cache = await caches.open(CACHE);
   const haveShell = !!((await cache.match('/')) || (await cache.match('/index.html')));
   const network = refreshShell(request);
+  // Forced reloads (applying an update, switching preview/stable channel) carry
+  // ?t=: prefer the network so a cached shell of the other channel is never
+  // served back. Only when the network fails do we fall back to the cache.
+  const bust = new URL(request.url).searchParams.has('t');
+  if (bust) {
+    try {
+      const res = await Promise.race([network, timeout(NAV_TIMEOUT_MS)]);
+      if (res) return res;
+    } catch (e) {}
+    network.catch(() => {});
+    return cachedShell();
+  }
   if (haveShell) {
     // Serve the cached shell immediately; update it in the background.
     network.catch(() => {});

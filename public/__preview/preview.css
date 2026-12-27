@@ -1,0 +1,5 @@
+/* Preview channel experimental layer (admin-only beta).
+   Loaded only for an admin session with the preview channel turned on, from
+   /__preview/ (the Worker rejects every other session with 403).
+   Preview-only look/behaviour changes belong here (or in extra files under
+   /__preview/) so the stable shell that normal users receive stays untouched. */

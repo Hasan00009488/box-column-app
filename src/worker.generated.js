@@ -71,6 +71,10 @@ var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
 var SESSION_IDLE_MS = 24 * 60 * 60 * 1e3;
 var SESSION_TOUCH_MS = 5 * 60 * 1e3;
 var SESSION_COOKIE = "__Host-box-session";
+// Preview channel: a server-side, per-session beta shell for the admin only.
+// The stable shell stays at version "79"; the preview overlay has its own version.
+var PREVIEW_VERSION = "79-preview.1";
+var PREVIEW_ASSET_PREFIX = "/__preview/";
 var enc = new TextEncoder();
 function bytesToBase64Url(bytes) {
   let bin = "";
@@ -491,6 +495,59 @@ async function touchUserLastSeen(env, userId, t) {
     .bind(t, userId, t - SESSION_TOUCH_MS).run();
 }
 __name(touchUserLastSeen, "touchUserLastSeen");
+// Preview channel storage: one row per session that turned the preview channel on.
+// A row only counts while that session is an active admin session, so a
+// non-admin account can never reach the preview shell or its files.
+let previewTableReady = false;
+async function ensurePreviewSessionsTable(env) {
+  if (previewTableReady) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS preview_sessions (session_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, enabled_at INTEGER NOT NULL)").run();
+  previewTableReady = true;
+}
+__name(ensurePreviewSessionsTable, "ensurePreviewSessionsTable");
+// Single indexed lookup: which preview session does this request carry?
+// Returns null for anonymous requests, other users, other sessions of the same
+// admin account and non-admin accounts. Never throws.
+async function previewContext(request, env) {
+  try {
+    const token = parseCookies(request.headers.get("cookie"))[SESSION_COOKIE];
+    if (!token) return null;
+    await ensurePreviewSessionsTable(env);
+    const sessionId = await sha256Base64Url(token);
+    const row = await env.DB.prepare(`SELECT p.session_id AS preview_session, u.id AS user_id, u.role, u.is_active, u.must_change_password, s.expires_at, s.last_seen_at
+      FROM preview_sessions p JOIN sessions s ON s.id=p.session_id JOIN users u ON u.id=s.user_id
+      WHERE p.session_id=?`).bind(sessionId).first();
+    const t = now();
+    if (!row || !row.is_active || row.role !== "admin" || row.must_change_password || row.expires_at <= t || (t - row.last_seen_at) > SESSION_IDLE_MS) return null;
+    return { userId: row.user_id, sessionId };
+  } catch {
+    return null;
+  }
+}
+__name(previewContext, "previewContext");
+// What the app is told about the channel: admins may toggle it, everyone else
+// only ever hears "stable" (no preview version is leaked to normal users).
+async function previewStateFor(env, user, sessionId) {
+  if (!user || user.role !== "admin") return { available: false, enabled: false, channel: "stable" };
+  let enabled = false;
+  if (sessionId) {
+    try {
+      await ensurePreviewSessionsTable(env);
+      enabled = !!(await env.DB.prepare("SELECT session_id FROM preview_sessions WHERE session_id=?").bind(sessionId).first());
+    } catch {
+      enabled = false;
+    }
+  }
+  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "79", stableVersion: "79", previewVersion: PREVIEW_VERSION };
+}
+__name(previewStateFor, "previewStateFor");
+// Injected only into HTML served to an admin preview session: the preview
+// overlay files plus the preview version the page compares against.
+function injectPreviewShell(html) {
+  const tags = '<meta name="rasin-channel" content="preview"><meta name="rasin-preview-version" content="' + PREVIEW_VERSION + '"><link rel="stylesheet" href="/__preview/preview.css?v=' + PREVIEW_VERSION + '"><script src="/__preview/preview.js?v=' + PREVIEW_VERSION + '" defer></script>';
+  return html.includes("</head>") ? html.replace("</head>", tags + "</head>") : tags + html;
+}
+__name(injectPreviewShell, "injectPreviewShell");
 // Stricter per-account PIN lockout: 5 wrong PINs within an hour lock PIN
 // login for the rest of that hour (legacy password login is unaffected).
 var PIN_LOCK_MAX_FAILURES = 5;
@@ -1334,7 +1391,7 @@ function text(v, name) {
   return s;
 }
 __name(text, "text");
-async function getState(env, user) {
+async function getState(env, user, sessionId = null) {
   await Promise.all([ensureUsernameColumn(env), ensurePinColumns(env), ensureLastSeenColumn(env), ensureColumnPhotosTable(env), ensureProjectPartsTable(env)]);
   const t = now();
   const [projectParts, users, projects, phases, priorities, columns, payments, payouts, expenses, attendance, notes, invoices, invoiceColumns, backups, events, sessionCounts, columnPhotosRows] = await Promise.all([
@@ -1368,6 +1425,7 @@ async function getState(env, user) {
   // External (R2) backup status goes ONLY to the primary owner, like last_seen_at.
   const externalBackup = isPrimaryOwner(user, env) ? await getExternalBackupStatus(env) : void 0;
   const push = await getPushStatus(env, user);
+  const previewChannel = await previewStateFor(env, user, sessionId);
   return {
     me: publicUser(user, env),
     // last_seen_at goes ONLY to the primary owner (not every admin, not
@@ -1390,6 +1448,7 @@ async function getState(env, user) {
     backups,
     ...(externalBackup ? { externalBackup } : {}),
     push,
+    previewChannel,
     events,
     summary: { totalAmount: total, totalGrams: columns.reduce((s, c) => s + c.weight_grams, 0), shares: splitShares(total) }
   };
@@ -4722,6 +4781,30 @@ var worker_default = {
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         return new Response(bytes, { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" } });
       }
+      // Preview channel files live under /__preview/ and are served ONLY to an
+      // admin session that turned the preview channel on; every other request
+      // for them is rejected right here by the Worker.
+      if (url.pathname.startsWith(PREVIEW_ASSET_PREFIX)) {
+        const pv = await previewContext(request, env);
+        if (!pv) return json({ error: "فایل آزمایشی فقط برای نشست مدیر با کانال آزمایشی روشن در دسترس است" }, 403);
+        const pvRes = await env.ASSETS.fetch(request);
+        if (!pvRes.ok) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+        const ph = new Headers(pvRes.headers);
+        ph.set("cache-control", "private, no-store");
+        ph.set("vary", "Cookie");
+        ph.set("x-rasin-channel", "preview");
+        if (url.pathname.endsWith(".js") || url.pathname.endsWith(".mjs")) ph.set("content-type", "application/javascript; charset=utf-8");
+        else if (url.pathname.endsWith(".css")) ph.set("content-type", "text/css; charset=utf-8");
+        ph.delete("content-length");
+        ph.set("x-content-type-options", "nosniff");
+        ph.set("referrer-policy", "no-referrer");
+        ph.set("content-security-policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none';");
+        return new Response(pvRes.body, { status: pvRes.status, headers: ph });
+      }
+      // Only HTML navigations need the per-session channel check; static assets
+      // stay shared so normal users never touch the preview code path.
+      const wantsHtml = url.pathname === "/" || url.pathname.endsWith("/") || url.pathname.endsWith(".html") || !/\.[a-z0-9]+$/i.test(url.pathname);
+      const previewSession = wantsHtml ? await previewContext(request, env) : null;
       const res = await env.ASSETS.fetch(request);
       const h = new Headers(res.headers);
       if (url.searchParams.has("v") && /\.(js|css|svg|webmanifest)$/.test(url.pathname))
@@ -4753,17 +4836,34 @@ var worker_default = {
         if (forcedType) h.set("content-type", forcedType);
         else if (!servedType) h.set("content-type", "application/octet-stream");
       }
+      let body = res.body;
+      if (previewSession && res.status === 200 && request.method === "GET") {
+        // This HTML is personal: it carries the preview overlay tags and the
+        // preview version, so it must never be shared or cached by others.
+        const html = await res.text();
+        body = injectPreviewShell(html);
+        h.set("content-type", "text/html; charset=utf-8");
+        h.set("cache-control", "private, no-store");
+        h.set("vary", "Cookie");
+        h.set("x-rasin-channel", "preview");
+        h.delete("content-length");
+        h.delete("etag");
+      }
       h.set("x-content-type-options", "nosniff");
       h.set("referrer-policy", "no-referrer");
       h.set("content-security-policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none';");
-      return new Response(res.body, { status: res.status, headers: h });
+      return new Response(body, { status: res.status, headers: h });
     }
     try {
       if (url.pathname === "/api/app-version" && request.method === "GET") {
         // Public, cache-free shell version so the page (including the APK
         // WebView, where service-worker updates may not fire) can show the
-        // in-app update banner when a newer deploy is live.
-        return json({ version: "78", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });
+        // in-app update banner when a newer deploy is live. The preview version
+        // is returned ONLY to the admin session that turned the preview channel
+        // on; everyone else always gets the stable version.
+        const pv = await previewContext(request, env);
+        if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });
+        return json({ version: "79", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });
       }
       if (url.pathname === "/api/auth/status" && request.method === "GET") {
         const needsSetup = await setupRequired(env);
@@ -4895,7 +4995,11 @@ var worker_default = {
         requireSameOrigin(request, url, env);
         try {
           const { user: user2, sessionId } = await sessionUser(request, env, { allowMustChange: true });
-          if (sessionId) await env.DB.prepare("DELETE FROM sessions WHERE id=?").bind(sessionId).run();
+          if (sessionId) {
+            await env.DB.prepare("DELETE FROM sessions WHERE id=?").bind(sessionId).run();
+            await ensurePreviewSessionsTable(env).then(() => env.DB.prepare("DELETE FROM preview_sessions WHERE session_id=?").bind(sessionId).run()).catch(() => {
+            });
+          }
           await event(env, user2, "auth.logout", "").catch(() => {
           });
         } catch {
@@ -4926,9 +5030,29 @@ var worker_default = {
         await event(env, user2, "auth.changePassword", "");
         return json({ ok: true });
       }
+      if (url.pathname === "/api/preview-channel" && request.method === "POST") {
+        // Admin-only switch for the preview channel. It is stored per SESSION
+        // (not per account), so only the device that flipped it gets the preview
+        // shell; every other user and session keeps the stable version.
+        requireSameOrigin(request, url, env);
+        const { user: actor, sessionId: previewSid } = await sessionUser(request, env);
+        if (actor.role !== "admin") throw httpError("کانال نسخه آزمایشی فقط برای مدیر در دسترس است", 403, "ADMIN_ONLY");
+        if (!previewSid) throw httpError("برای کانال آزمایشی باید با نشست وارد شده باشید", 403, "SESSION_REQUIRED");
+        await ensurePreviewSessionsTable(env);
+        const body = await readJson(request);
+        const enabled = body.enabled === true || body.enabled === 1 || body.enabled === "1";
+        if (enabled) {
+          await env.DB.prepare("INSERT INTO preview_sessions(session_id,user_id,enabled_at) VALUES(?,?,?) ON CONFLICT(session_id) DO UPDATE SET user_id=excluded.user_id,enabled_at=excluded.enabled_at").bind(previewSid, actor.id, now()).run();
+        } else {
+          await env.DB.prepare("DELETE FROM preview_sessions WHERE session_id=?").bind(previewSid).run();
+        }
+        await event(env, actor, enabled ? "preview.channel.on" : "preview.channel.off", "").catch(() => {
+        });
+        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "79", stableVersion: "79", previewVersion: PREVIEW_VERSION } });
+      }
       const { user, sessionId } = await sessionUser(request, env);
       const email = user.email;
-      if (url.pathname === "/api/state" && request.method === "GET") return json(await getState(env, user));
+      if (url.pathname === "/api/state" && request.method === "GET") return json(await getState(env, user, sessionId));
       if (url.pathname === "/api/notifications" && request.method === "GET") {
         requireRole(user, ["admin", "editor", "viewer"]);
         return json({ ok: true, ...(await listNotificationEvents(env, user, url.searchParams.get("after"))) });
@@ -5178,7 +5302,9 @@ var worker_secure = {
     }
     const headers = new Headers(secured.headers);
     const pathname = new URL(request.url).pathname;
-    if (pathname === "/sw.js" || pathname === "/" || pathname === "/index.html") {
+    // Never downgrade a personal preview response (private, no-store) to the
+    // shared no-cache header for the stable shell.
+    if ((pathname === "/sw.js" || pathname === "/" || pathname === "/index.html") && !/private|no-store/i.test(headers.get("cache-control") || "")) {
       headers.set("cache-control", "no-cache");
     }
     return new Response(secured.body, { status: secured.status, statusText: secured.statusText, headers });

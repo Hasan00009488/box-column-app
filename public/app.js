@@ -21,6 +21,11 @@ const normalizeCode=s=>faDigits(s).replace(/ي/g,'ی').replace(/ك/g,'ک').trim(
 const num=s=>Number(faDigits(s).replace(/\u2212/g,'-').replace(/[,٬\s]/g,'').replace('٫','.'));
 let S=null, page='home', reportMonth='', calMonth='', search='', filters={}, offlineMode=false;
 try{const _hp=String(location.hash||'').slice(1);if(['home','register','columns','projects','report','calendar','expenses','attendance','invoices','payments','notes','compare','settings','support'].includes(_hp))page=_hp;}catch{}
+// Preview channel: the Worker injects these meta tags ONLY into the HTML it
+// serves to an admin session that turned the preview channel on. Every other
+// request has no tags and stays on the stable shell and stable version.
+const PREVIEW_META=(()=>{try{const c=document.querySelector('meta[name="rasin-channel"]');const v=document.querySelector('meta[name="rasin-preview-version"]');return (c&&c.content==='preview'&&v&&v.content)?{channel:'preview',version:String(v.content)}:{channel:'stable',version:''};}catch{return {channel:'stable',version:''};}})();
+const IS_PREVIEW_SHELL=PREVIEW_META.channel==='preview';
 let expFilters={q:'',month:'',payer:'',project:''}, editingExpenseId=null;
 let payFilters={month:'',invoice:'',partner:'',kind:'',payoutMonth:''}, editingPaymentId=null;
 let attFilters={month:'',partner:'',status:''}, attDayDate='', attSaveChain=Promise.resolve(), quickRegisterDate='';
@@ -1151,6 +1156,7 @@ window.logout=async()=>{
   if(meEmail){ saveOfflineQueue(offlineQueue().filter(i=>i.owner!==meEmail)); saveOfflineFailed(offlineFailed().filter(i=>i.owner&&i.owner!==meEmail)); savePhotoQueue(photoQueue().filter(i=>i.owner!==meEmail)); }
   offlineMode=false; offlineSavedAt=null;
   supportTicketsList=null; supportTicketsError='';
+  if(IS_PREVIEW_SHELL){ S=null; await dropShellCaches(); location.replace('/?t='+Date.now()); return; }
   S=null; page='home'; document.body.classList.remove('rd'); await load();
 };
 function loadErrorScreen(msg){
@@ -1375,6 +1381,51 @@ function redesignCard(){
     <button type="button" class="${on?'':'primary'}" style="width:100%;min-height:52px" data-ui="click:toggleRedesign" aria-pressed="${on?'true':'false'}">${on?'خاموش‌کردن ظاهر تازه':'روشن‌کردن ظاهر تازه'}</button>
   </div>`;
 }
+// Admin preview channel: server-side and per session. While the switch is on,
+// the Worker serves the preview shell files and preview version only to THIS
+// admin session; every other user and session stays on the stable version.
+function previewChannelCard(){
+  if(!isAdmin())return '';
+  const pv=S&&S.previewChannel;
+  if(!pv||!pv.available)return '';
+  const on=!!pv.enabled;
+  return `<div class="card" id="previewChannelCard"><h2>کانال نسخه آزمایشی</h2>
+    <p class="muted" style="margin:0 0 10px;font-size:14px">${on?'الان نسخه آزمایشی فقط برای نشست همین دستگاه شما فعال است؛ بقیه کاربران همان نسخه پایدار را می‌بینند. با خاموش کردن کلید، بی‌درنگ به نسخه پایدار برمی‌گردید.':'تا وقتی این کلید خاموش است همه کاربران همان نسخه پایدار را می‌بینند. با روشن کردن آن، فایل‌ها و نسخه آزمایشی فقط برای نشست همین حساب مدیر نمایش داده می‌شود.'}</p>
+    <div class="preview-toggle-row">
+      <span id="previewChannelLabel"><b>نمایش نسخه آزمایشی</b><br><small class="muted">${on?'روشن — نسخه آزمایشی':'خاموش — نسخه پایدار'}</small></span>
+      <button type="button" role="switch" aria-checked="${on?'true':'false'}" aria-labelledby="previewChannelLabel" class="preview-switch${on?' on':''}" data-ui="click:togglePreviewChannel">${on?'روشن':'خاموش'}</button>
+    </div>
+  </div>`;
+}
+async function dropShellCaches(){
+  try{ if(window.caches&&caches.keys){ const keys=await caches.keys(); await Promise.all(keys.filter(k=>k.indexOf('box-shell-')===0).map(k=>caches.delete(k))); } }catch{}
+}
+async function switchShellChannel(channel){
+  await dropShellCaches();
+  try{ sessionStorage.removeItem('rasinUpdateAppliedTo'); }catch{}
+  const u=new URL(location.href);
+  u.search='';
+  u.searchParams.set('channel',channel);
+  u.searchParams.set('t',String(Date.now()));
+  location.replace(u.toString());
+}
+window.togglePreviewChannel=async()=>{
+  if(!isAdmin())return;
+  const pv=S&&S.previewChannel;
+  if(!pv||!pv.available)return;
+  const next=!pv.enabled;
+  const btn=document.querySelector('#previewChannelCard [role="switch"]');
+  if(btn)btn.disabled=true;
+  try{
+    const r=await authPost('/api/preview-channel',{enabled:next});
+    if(S&&r.preview)S.previewChannel=r.preview;
+    toast(next?'نسخه آزمایشی روشن شد؛ صفحه بازنشانی می‌شود…':'در حال برگشت به نسخه پایدار…','info');
+    await switchShellChannel(next?'preview':'stable');
+  }catch(err){
+    toast(err.message||'تغییر کانال آزمایشی ممکن نشد','error');
+    if(btn)btn.disabled=false;
+  }
+};
 function nav(){
   const rd=redesignOn();
   const items=rd?[['home','خانه'],['columns','ستون‌ها']]:[['home','خانه']];
@@ -1468,7 +1519,8 @@ function renderThemeCard(){
 function header(title,sub=''){
   const isDark=document.documentElement.dataset.theme==='dark';
   const lbl=isDark?'تغییر به حالت روز':'تغییر به حالت شب';
-  return `<header><div class="header-row"><div><h1>${esc(title)}</h1>${sub?`<p>${esc(sub)}</p>`:''}</div><button type="button" class="theme-toggle-btn no-print" data-ui="click:toggleQuickTheme" aria-label="${lbl}" title="${lbl}">${svgIcon(isDark?'sun':'moon')}</button></div></header>`;
+  const pvBadge=IS_PREVIEW_SHELL?'<span class="preview-channel-badge no-print" title="فقط برای مدیر — نسخه آزمایشی">نسخه آزمایشی</span>':'';
+  return `<header><div class="header-row"><div><h1>${esc(title)}${pvBadge}</h1>${sub?`<p>${esc(sub)}</p>`:''}</div><button type="button" class="theme-toggle-btn no-print" data-ui="click:toggleQuickTheme" aria-label="${lbl}" title="${lbl}">${svgIcon(isDark?'sun':'moon')}</button></div></header>`;
 }
 function failedItemsHtml(failed){
   if(!failed.length)return '';
@@ -4014,6 +4066,7 @@ function settingsPage(){
   ${pwaInstallCard(true)}
   ${renderThemeCard()}
       ${redesignCard()}
+  ${previewChannelCard()}
   ${pushCardHtml()}
   <div class="card"><h2>شریک‌ها و دسترسی</h2><p class="muted">برای هر شریک نام کاربری و یک رمز موقت بساز. شریک در اولین ورود مجبور است رمز موقت را عوض کند. قطع دسترسی، نشست او را همان لحظه باطل می‌کند.</p>
   <p class="muted" style="font-size:13px;margin:6px 0 10px">اعتبار نشست: ۷ روز • انقضای بی‌کاری: ۲۴ ساعت</p>
@@ -4750,7 +4803,10 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='78';
+const APP_SHELL_VERSION='79';
+// On the preview channel the shell's own version is the preview version the
+// Worker stamped into the HTML; the stable shell keeps APP_SHELL_VERSION.
+const SHELL_VERSION=IS_PREVIEW_SHELL&&PREVIEW_META.version?PREVIEW_META.version:APP_SHELL_VERSION;
 let updateState={available:false,serverVersion:null,waitingWorker:null,applying:false,reloaded:false};
 function updateBannerEl(){
   let el=document.getElementById('updateBanner');
@@ -4880,7 +4936,7 @@ async function applyAppUpdate(){
     // the WebView HTTP cache cannot hand back the old shell (which made the
     // banner reappear and looked like «nothing downloaded»).
     const u=new URL(location.href);
-    u.searchParams.set('v',String(updateState.serverVersion||APP_SHELL_VERSION));
+    u.searchParams.set('v',String(updateState.serverVersion||SHELL_VERSION));
     u.searchParams.set('t',String(Date.now()));
     location.replace(u.toString());
   }
@@ -4891,7 +4947,7 @@ async function checkServerVersion(){
     const r=await fetch('/api/app-version',{cache:'no-store',headers:{'x-box-app':'1'}});
     if(!r.ok) return;
     const d=await r.json();
-    if(d&&d.version&&String(d.version)!==APP_SHELL_VERSION) markUpdateAvailable(d.version,null);
+    if(d&&d.version&&String(d.version)!==SHELL_VERSION) markUpdateAvailable(d.version,null);
   }catch{}
 }
 if('serviceWorker' in navigator){
@@ -4927,7 +4983,7 @@ try{
   const appliedTo=sessionStorage.getItem('rasinUpdateAppliedTo');
   if(appliedTo){
     sessionStorage.removeItem('rasinUpdateAppliedTo');
-    if(appliedTo===APP_SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۳ را از تنظیمات دانلود و نصب کنید؛ اگر نصب نشد، اول نسخه‌ی قبلی را حذف کنید (داده‌ها روی سرور است)':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
+    if(appliedTo===SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۳ را از تنظیمات دانلود و نصب کنید؛ اگر نصب نشد، اول نسخه‌ی قبلی را حذف کنید (داده‌ها روی سرور است)':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
   }
 }catch{}
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ checkServerVersion(); renderUpdateBanner(); } });
