@@ -3,11 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 
-// Redesign preview (Hasan: «رو برنامه باشه زنده فقط خودم ببینم واسه کسی فعلا
-// نره»): the professional redesign is live only for the primary owner. The
-// server marks only his own session (me.is_primary); other users, including
-// other admins, keep the current look and never see the toggle.
-test('redesign is gated by the server primary-owner flag', async () => {
+// Redesign released to all users.
+test('redesign is on for every signed-in user', async () => {
   execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const css = await readFile('public/styles.css', 'utf8');
@@ -15,13 +12,13 @@ test('redesign is gated by the server primary-owner flag', async () => {
   // Server: is_primary is computed from ADMIN_EMAIL and sent in own session.
   assert.match(worker, /is_primary: env && isPrimaryOwner\(u, env\) \? 1 : 0/);
   assert.match(worker, /me: publicUser\(user, env\)/);
-  // Client: redesign only when the server flag is present.
-  assert.match(app, /function redesignAllowed\(\)\{return !!\(typeof S!=='undefined'&&S&&S\.me&&S\.me\.is_primary\);\}/);
+  // Client: redesign for any signed-in user.
+  assert.match(app, /function redesignAllowed\(\)\{return !!\(typeof S!=='undefined'&&S&&S\.me\);\}/);
   assert.match(app, /document\.body\.classList\.toggle\('rd',redesignOn\(\)\)/);
-  // Toggle card renders nothing for anyone else.
+  // Toggle card renders nothing when signed out.
   assert.match(app, /function redesignCard\(\)\{\s+if\(!redesignAllowed\(\)\)return '';/);
   assert.match(app, /ظاهر تازه برنامه/);
-  assert.match(app, /فقط برای خود شما فعال است و بقیه همان ظاهر قبلی را می‌بینند/);
+  assert.match(app, /ظاهر تازه برای همه فعال است/);
   assert.match(app, /خاموش‌کردن ظاهر تازه/);
   // Logout drops the redesign class so the login page is untouched.
   assert.match(app, /document\.body\.classList\.remove\('rd'\)/);

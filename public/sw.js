@@ -1,9 +1,14 @@
-// App-shell service worker (v24): forced update version.
-// The cached shell is served FIRST for every navigation (instant open, online or offline)
-// and refreshed in the background (stale-while-revalidate).
-// API/financial data is never cached here.
-// VERSION is bumped on every shell change. New installs force activate and claim clients.
-const VERSION = '76';
+// App-shell service worker (v23): the cached shell is served FIRST for every
+// navigation (instant open, online or offline) and refreshed in the background
+// (stale-while-revalidate). v19 waited up to 6s for the network on every open,
+// which on a slow/flaky mobile connection left the app on a blank/loading screen.
+// Cached navigations are always re-created as plain 200 responses, because
+// /index.html is a 307 redirect on the server and a cached redirected response
+// must never be handed to a navigation request.
+// API/financial data is never cached here (offline data is kept explicitly by
+// app.js in IndexedDB and cleared on logout).
+// Bump VERSION with every shell change and keep the ?v= query in index.html in sync.
+const VERSION = '77';
 const CACHE = 'box-shell-v' + VERSION;
 const SHELL = [
   '/',
@@ -24,7 +29,6 @@ const STATIC_RE = /\.(js|css|svg|png|ico|webmanifest|woff2)$/;
 const NAV_TIMEOUT_MS = 4000;
 
 self.addEventListener('install', event => {
-  self.skipWaiting(); // Force activate immediately for mandatory updates
   event.waitUntil(
     caches.open(CACHE)
       .then(cache => Promise.all(SHELL.map(u =>
@@ -36,6 +40,10 @@ self.addEventListener('install', event => {
           })
           .catch(() => null)
       )))
+      // Do NOT skipWaiting automatically: the page shows an update banner
+      // («نسخه‌ی جدید برنامه آماده است») and only activates the new worker
+      // when the user taps «بروزرسانی», so a half-filled form is never
+      // reloaded away without warning.
   );
 });
 
@@ -44,14 +52,6 @@ self.addEventListener('activate', event => {
     caches.keys()
       .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
-      .then(() => {
-        // Force reload all open clients so they pick up the new version immediately
-        return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clients => {
-          clients.forEach(client => {
-            client.postMessage({ type: 'FORCE_RELOAD' });
-          });
-        });
-      })
   );
 });
 
@@ -59,6 +59,7 @@ function timeout(ms) {
   return new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms));
 }
 
+// Copy into a fresh, non-redirected 200 response.
 async function plainHtml(res) {
   const body = await res.clone().arrayBuffer();
   return new Response(body, { status: 200, statusText: 'OK', headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
@@ -89,6 +90,7 @@ async function handleNavigation(request) {
   const haveShell = !!((await cache.match('/')) || (await cache.match('/index.html')));
   const network = refreshShell(request);
   if (haveShell) {
+    // Serve the cached shell immediately; update it in the background.
     network.catch(() => {});
     return cachedShell();
   }
@@ -138,7 +140,9 @@ self.addEventListener('fetch', event => {
   }
 });
 
-// Web Push handlers (unchanged)
+
+// --- Web Push: show notifications even when the app is closed, and open the
+// related page on click. Payload: {title, body, url, tag} from the Worker.
 self.addEventListener('push', event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) {
@@ -174,6 +178,8 @@ self.addEventListener('notificationclick', event => {
   })());
 });
 
+// The browser may rotate a subscription; re-subscribe with the same key and
+// hand the new endpoint to the server (session cookie rides along).
 self.addEventListener('pushsubscriptionchange', event => {
   event.waitUntil((async () => {
     try {
@@ -185,11 +191,12 @@ self.addEventListener('pushsubscriptionchange', event => {
         headers: { 'content-type': 'application/json', 'x-box-app': '1' },
         body: JSON.stringify({ subscription: sub.toJSON() })
       });
-    } catch (e) { /* next app open re-syncs */ }
+    } catch (e) { /* next app open re-syncs the subscription */ }
   })());
 });
 
-// Still support manual SKIP_WAITING if needed
+// The page asks the waiting worker to take over only after the user taps
+// «بروزرسانی» in the in-app update banner.
 self.addEventListener('message', event => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });

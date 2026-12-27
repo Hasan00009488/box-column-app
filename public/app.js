@@ -1362,17 +1362,16 @@ function brandEmblemSvg(){
   return '<img class="inv-logo" src="/icon-192.png" alt="" aria-hidden="true">';
 }
 let _navSig='';
-// Redesign preview: server marks only the primary owner's own session
-// (me.is_primary); everyone else never gets the new look.
+// Redesign: released to every signed-in user (v77).
 const RD_KEY='rasinRedesignPrimary';
-function redesignAllowed(){return !!(typeof S!=='undefined'&&S&&S.me&&S.me.is_primary);}
+function redesignAllowed(){return !!(typeof S!=='undefined'&&S&&S.me);}
 function redesignOn(){try{return redesignAllowed()&&localStorage.getItem(RD_KEY)!=='0';}catch{return redesignAllowed();}}
 window.toggleRedesign=()=>{if(!redesignAllowed())return;const next=redesignOn()?'0':'1';try{localStorage.setItem(RD_KEY,next);}catch{}render();toast(next==='1'?'ظاهر تازه فعال شد':'ظاهر قبلی فعال شد','info');};
 function redesignCard(){
   if(!redesignAllowed())return '';
   const on=redesignOn();
   return `<div class="card"><h2>ظاهر تازه برنامه</h2>
-    <p class="muted" style="margin:0 0 10px;font-size:14px">این ظاهر فعلاً فقط برای خود شما فعال است و بقیه همان ظاهر قبلی را می‌بینند.</p>
+    <p class="muted" style="margin:0 0 10px;font-size:14px">ظاهر تازه برای همه فعال است. اگر بخواهید می‌توانید روی همین گوشی به ظاهر قبلی برگردید.</p>
     <button type="button" class="${on?'':'primary'}" style="width:100%;min-height:52px" data-ui="click:toggleRedesign" aria-pressed="${on?'true':'false'}">${on?'خاموش‌کردن ظاهر تازه':'روشن‌کردن ظاهر تازه'}</button>
   </div>`;
 }
@@ -4751,7 +4750,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='62';
+const APP_SHELL_VERSION='77';
 let updateState={available:false,serverVersion:null,waitingWorker:null,applying:false,reloaded:false};
 function updateBannerEl(){
   let el=document.getElementById('updateBanner');

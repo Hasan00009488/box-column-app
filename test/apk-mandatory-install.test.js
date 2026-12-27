@@ -45,5 +45,5 @@ test('mandatory install still warns about unsaved work and queues', async () => 
   // Forced in-app update and permanent download card stay.
   assert.match(app, /این بروزرسانی اجباری است/);
   assert.match(app, /دانلود نسخه‌ی جدید برنامه \(APK ۳\.۳\)/);
-  assert.match(app, /const APP_SHELL_VERSION='62';/);
+  assert.match(app, /const APP_SHELL_VERSION='77';/);
 });
