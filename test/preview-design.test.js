@@ -22,17 +22,19 @@ test('preview design system is scoped to the preview channel', async () => {
   assert.match(css, /--pv-radius-lg:/);
   assert.match(css, /--pv-shadow-sm:/);
 
-  // Shell components are all styled through the preview scope.
-  assert.ok(css.includes('html[data-channel="preview"] body.rd header{'));
-  assert.ok(css.includes('html[data-channel="preview"] body.rd .card,'));
-  assert.ok(css.includes('html[data-channel="preview"] body.rd .kpi-card{'));
-  assert.ok(css.includes('html[data-channel="preview"] body.rd .menu-card{'));
-  assert.ok(css.includes('html[data-channel="preview"] body.rd #bottomNav{'));
-  assert.ok(css.includes('html[data-channel="preview"] body.rd .modal-sheet{'));
-  assert.ok(css.includes('html[data-channel="preview"] body.rd #toast{'));
-  assert.ok(css.includes('html[data-channel="preview"] body.rd .skel-line{'));
-  assert.ok(css.includes('html[data-channel="preview"] body.rd .empty-state-box{'));
-  assert.ok(css.includes('html[data-channel="preview"] body.rd input:focus'));
+  // Shell components are styled throughout the preview channel, independently
+  // of the stable-shell redesign preference.
+  assert.ok(css.includes('html[data-channel="preview"] body header{'));
+  assert.ok(css.includes('html[data-channel="preview"] body .card,'));
+  assert.ok(css.includes('html[data-channel="preview"] body .kpi-card{'));
+  assert.ok(css.includes('html[data-channel="preview"] body .menu-card{'));
+  assert.ok(css.includes('html[data-channel="preview"] body #bottomNav{'));
+  assert.ok(css.includes('html[data-channel="preview"] body .modal-sheet{'));
+  assert.ok(css.includes('html[data-channel="preview"] body #toast{'));
+  assert.ok(css.includes('html[data-channel="preview"] body .skel-line{'));
+  assert.ok(css.includes('html[data-channel="preview"] body .empty-state-box{'));
+  assert.ok(css.includes('html[data-channel="preview"] body input:focus'));
+  assert.doesNotMatch(css, /html\[data-channel="preview"\] body\.rd/);
 
   // Accessibility: visible keyboard focus + a real print sheet.
   assert.match(css, /:focus-visible\{/);

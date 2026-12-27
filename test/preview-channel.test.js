@@ -74,7 +74,7 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
 
   // Overlay files exist and are inert until loaded by the Worker injection.
   assert.ok(previewJs.includes('RASIN_PREVIEW_CHANNEL'));
-  assert.ok(previewCss.includes('Preview channel experimental layer'));
+  assert.ok(previewCss.includes('Preview channel design system'));
 });
 
 test('stable shell version stays in sync and preview overlay uses its own version', async () => {
