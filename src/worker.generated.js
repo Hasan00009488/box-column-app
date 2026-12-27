@@ -73,7 +73,7 @@ var SESSION_TOUCH_MS = 5 * 60 * 1e3;
 var SESSION_COOKIE = "__Host-box-session";
 // Preview channel: a server-side, per-session beta shell for the admin only.
 // The stable shell stays at version "79"; the preview overlay has its own version.
-var PREVIEW_VERSION = "79-preview.1";
+var PREVIEW_VERSION = "79-preview.2";
 var PREVIEW_ASSET_PREFIX = "/__preview/";
 var enc = new TextEncoder();
 function bytesToBase64Url(bytes) {
@@ -542,10 +542,14 @@ async function previewStateFor(env, user, sessionId) {
 }
 __name(previewStateFor, "previewStateFor");
 // Injected only into HTML served to an admin preview session: the preview
-// overlay files plus the preview version the page compares against.
+// bootstrap (early channel/palette attributes), overlay stylesheet + script and
+// the preview version the page compares against. Base shell assets (?v=79) are
+// requested with the preview version too so every preview deploy reaches the
+// admin session fresh without changing the stable shell for anyone else.
 function injectPreviewShell(html) {
-  const tags = '<meta name="rasin-channel" content="preview"><meta name="rasin-preview-version" content="' + PREVIEW_VERSION + '"><link rel="stylesheet" href="/__preview/preview.css?v=' + PREVIEW_VERSION + '"><script src="/__preview/preview.js?v=' + PREVIEW_VERSION + '" defer></script>';
-  return html.includes("</head>") ? html.replace("</head>", tags + "</head>") : tags + html;
+  let out = String(html).replace(/\?v=79\b/g, "?v=" + PREVIEW_VERSION);
+  const tags = '<meta name="rasin-channel" content="preview"><meta name="rasin-preview-version" content="' + PREVIEW_VERSION + '"><script src="/__preview/preview-init.js?v=' + PREVIEW_VERSION + '"></script><link rel="stylesheet" href="/__preview/preview.css?v=' + PREVIEW_VERSION + '"><script src="/__preview/preview.js?v=' + PREVIEW_VERSION + '" defer></script>';
+  return out.includes("</head>") ? out.replace("</head>", tags + "</head>") : tags + out;
 }
 __name(injectPreviewShell, "injectPreviewShell");
 // Stricter per-account PIN lockout: 5 wrong PINs within an hour lock PIN

@@ -16,7 +16,7 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
   const previewCss = await readFile('public/__preview/preview.css', 'utf8');
 
   // Server-side state: one row per preview session, only valid for an active admin session.
-  assert.match(worker, /var PREVIEW_VERSION = "79-preview\.1";/);
+  assert.match(worker, /var PREVIEW_VERSION = "79-preview\.\d+";/);
   assert.match(worker, /var PREVIEW_ASSET_PREFIX = "\/__preview\/";/);
   assert.match(worker, /CREATE TABLE IF NOT EXISTS preview_sessions \(session_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, enabled_at INTEGER NOT NULL\)/);
   assert.match(worker, /async function previewContext\(request, env\)/);
