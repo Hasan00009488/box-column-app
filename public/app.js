@@ -895,8 +895,8 @@ window.quickAddColumnPhoto=colId=>{
       <button type="button" class="jp-close" data-ui="click:closeModal" aria-label="بستن">✕</button>
     </div>
     <div class="photo-chooser-actions">
-      <label class="photo-pick-btn camera-primary" id="quickBtnTakePhoto">${isAndroidWebViewApp()?'📷 دوربین (در این نسخه گالری باز می‌شود)':'📷 عکس گرفتن با دوربین'}<input type="file" id="quickTakePhotoInput" class="sr-file-input" accept="image/*" capture="environment"></label>
-      <label class="photo-pick-btn" id="quickBtnGalleryPhoto">🖼️ انتخاب از گالری<input type="file" id="quickGalleryPhotoInput" class="sr-file-input" accept="image/*" multiple></label>
+      <label class="photo-pick-btn camera-primary" id="quickBtnTakePhoto">${svgIcon('camera','ui-ic')}${isAndroidWebViewApp()?'دوربین (در این نسخه گالری باز می‌شود)':'عکس گرفتن با دوربین'}<input type="file" id="quickTakePhotoInput" class="sr-file-input" accept="image/*" capture="environment"></label>
+      <label class="photo-pick-btn" id="quickBtnGalleryPhoto">${svgIcon('image','ui-ic')}انتخاب از گالری<input type="file" id="quickGalleryPhotoInput" class="sr-file-input" accept="image/*" multiple></label>
       <button type="button" style="width:100%" data-ui="click:closeModal">انصراف</button>
     </div>
     ${cameraWebViewHintHtml()}
@@ -1362,6 +1362,15 @@ const SVG_ICONS={
   undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   xClose:'<path d="M6 6l12 12M18 6 6 18"/>',
   checkCircle:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
+  camera:'<path d="M4 8h3l2-3h6l2 3h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="14" r="3.5"/>',
+  image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/>',
+  trash:'<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/><path d="M10 11v6M14 11v6"/>',
+  wifiOff:'<path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 13a10 10 0 0 1 5.2-2.6"/><path d="M14.8 10.6A10 10 0 0 1 19 13"/><circle cx="12" cy="19.5" r=".8" fill="currentColor"/>',
+  refresh:'<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
+  clipboard:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5A1.5 1.5 0 0 1 10.5 1h3A1.5 1.5 0 0 1 15 2.5V4"/><path d="M9 11h6M9 15h4"/>',
+  pkg:'<path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z"/><path d="M3 7l9 5 9-5"/><path d="M12 12v10"/>',
+  alert:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><circle cx="12" cy="17" r=".8" fill="currentColor"/>',
+  sparkle:'<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/>',
   settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.4 1Z"/>'
 };
 function svgIcon(name,cls=''){return `<svg${cls?` class="${cls}"`:''} viewBox="0 0 24 24" aria-hidden="true">${SVG_ICONS[name]||SVG_ICONS.home}</svg>`;}
@@ -1550,7 +1559,7 @@ function offlineBanner(){
   if(failed.length)lines.push(fmt(failed.length)+' تغییر آفلاین با خطا متوقف شده است');
   const showSync=pending.length>0||(!offlineMode&&failed.length>0)||(offlineMode&&navigator.onLine!==false);
   return `<div class="offline-bar no-print" role="status" dir="rtl">
-    <div class="offline-bar-text">${offlineMode?'📴 ':'🔄 '}<b>${lines.join(' • ')}</b>${offlineMode?'<br><span>ثبت‌ها و ویرایش‌های کارگاه روی گوشی ذخیره می‌شود و بعد از وصل شدن اینترنت خودش ارسال می‌شود.</span>':''}</div>
+    <div class="offline-bar-text">${offlineMode?svgIcon('wifiOff','ui-ic'):svgIcon('refresh','ui-ic')}<b>${lines.join(' • ')}</b>${offlineMode?'<br><span>ثبت‌ها و ویرایش‌های کارگاه روی گوشی ذخیره می‌شود و بعد از وصل شدن اینترنت خودش ارسال می‌شود.</span>':''}</div>
     ${showSync?`<button class="primary offline-bar-btn" data-ui="click:retryOfflineSync">همگام‌سازی الان</button>`:''}
     ${failed.length?`<div class="offline-bar-failed">${failedItemsHtml(failed)}</div>`:''}
   </div>`;
@@ -1668,8 +1677,8 @@ function registerPage(edit=null,draft=null){
     <div class="photo-section">
       <div class="photo-section-head"><label>عکس‌های ستون (اختیاری)</label><small class="muted">${edit?'بلافاصله ذخیره می‌شود':'همراه ستون ثبت می‌شود'}</small></div>
       <div class="photo-pick-row">
-        <label class="photo-pick-btn camera-primary" id="btnTakePhoto">${isAndroidWebViewApp()?'📷 دوربین (در این نسخه گالری باز می‌شود)':'📷 عکس گرفتن با دوربین'}<input type="file" id="inputTakePhoto" class="sr-file-input" accept="image/*" capture="environment"></label>
-        <label class="photo-pick-btn" id="btnGalleryPhoto">🖼️ انتخاب از گالری<input type="file" id="inputGalleryPhoto" class="sr-file-input" accept="image/*" multiple></label>
+        <label class="photo-pick-btn camera-primary" id="btnTakePhoto">${svgIcon('camera','ui-ic')}${isAndroidWebViewApp()?'دوربین (در این نسخه گالری باز می‌شود)':'عکس گرفتن با دوربین'}<input type="file" id="inputTakePhoto" class="sr-file-input" accept="image/*" capture="environment"></label>
+        <label class="photo-pick-btn" id="btnGalleryPhoto">${svgIcon('image','ui-ic')}انتخاب از گالری<input type="file" id="inputGalleryPhoto" class="sr-file-input" accept="image/*" multiple></label>
       </div>
       ${cameraWebViewHintHtml()}
       <div id="colPhotoPreviews" class="photo-preview-grid"></div>
@@ -1703,7 +1712,7 @@ function renderColumnsList(){
   const tableRows=cols.map(c=>{
     const photos=Array.isArray(c.photos)?c.photos:[];
     const photoCell=photos.length?`<div class="col-photo-strip" style="margin:0">${photos.slice(0,2).map((ph,idx)=>`<img class="col-photo-thumb" src="${esc(ph.url)}" alt="عکس ستون" loading="lazy" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, idx]))}">`).join('')}${photos.length>2?`<button type="button" class="col-photo-more" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, 2]))}">+${fmt(photos.length-2)}</button>`:''}</div>`:'<span class="muted">—</span>';
-    const actCell=editable?`<td><div class="col-table-actions no-print"><button data-ui="click:editColumn" data-ui-args="${esc(JSON.stringify([c.id]))}">ویرایش</button><button type="button" class="col-photo-add-btn" title="افزودن عکس" data-ui="click:quickAddColumnPhoto" data-ui-args="${esc(JSON.stringify([c.id]))}">📷</button><select aria-label="تغییر وضعیت ستون ${esc(c.code)}" data-ui="change:uiColumnStatus" data-ui-bind="value" data-ui-args="${esc(JSON.stringify([c.id]))}">${Object.entries(status).map(([v,l])=>`<option value="${v}" ${c.status===v?'selected':''}>${l}</option>`).join('')}</select>${admin?`<button class="danger" data-ui="click:confirmAction" data-ui-args="${esc(JSON.stringify(['column.delete', c.id, 'این ستون حذف شود؟']))}">حذف</button>`:''}</div></td>`:'';
+    const actCell=editable?`<td><div class="col-table-actions no-print"><button data-ui="click:editColumn" data-ui-args="${esc(JSON.stringify([c.id]))}">ویرایش</button><button type="button" class="col-photo-add-btn" title="افزودن عکس" aria-label="افزودن عکس" data-ui="click:quickAddColumnPhoto" data-ui-args="${esc(JSON.stringify([c.id]))}">${svgIcon('camera','ui-ic solo')}</button><select aria-label="تغییر وضعیت ستون ${esc(c.code)}" data-ui="change:uiColumnStatus" data-ui-bind="value" data-ui-args="${esc(JSON.stringify([c.id]))}">${Object.entries(status).map(([v,l])=>`<option value="${v}" ${c.status===v?'selected':''}>${l}</option>`).join('')}</select>${admin?`<button class="danger" data-ui="click:confirmAction" data-ui-args="${esc(JSON.stringify(['column.delete', c.id, 'این ستون حذف شود؟']))}">حذف</button>`:''}</div></td>`:'';
     const selOn=isAdmin()&&colSelectMode&&colSelected.has(String(c.id));
     return `<tr class="${selOn?'col-selected':''}">
       ${isAdmin()&&colSelectMode?`<td class="col-sel-cell no-print">${colCheckHtml(c)}</td>`:''}
@@ -1749,7 +1758,7 @@ function renderColumnsList(){
       ${extraStrip}
       ${editable?`<div class="col-card-actions no-print">
         <button data-ui="click:editColumn" data-ui-args="${esc(JSON.stringify([c.id]))}">ویرایش</button>
-        <button type="button" class="col-photo-add-btn" title="افزودن عکس" data-ui="click:quickAddColumnPhoto" data-ui-args="${esc(JSON.stringify([c.id]))}">📷</button>
+        <button type="button" class="col-photo-add-btn" title="افزودن عکس" aria-label="افزودن عکس" data-ui="click:quickAddColumnPhoto" data-ui-args="${esc(JSON.stringify([c.id]))}">${svgIcon('camera','ui-ic solo')}</button>
         <select aria-label="تغییر وضعیت ستون ${esc(c.code)}" data-ui="change:uiColumnStatus" data-ui-bind="value" data-ui-args="${esc(JSON.stringify([c.id]))}">${Object.entries(status).map(([v,l])=>`<option value="${v}" ${c.status===v?'selected':''}>${l}</option>`).join('')}</select>
         ${admin?`<button class="danger fixed" data-ui="click:confirmAction" data-ui-args="${esc(JSON.stringify(['column.delete', c.id, 'این ستون حذف شود؟']))}">حذف</button>`:''}
       </div>`:''}
@@ -1784,7 +1793,7 @@ function renderColSelectBar(){
     +'</div>'
     +'<div class="col-select-foot">'
       +'<span class="badge badge-approved" id="colSelCount">'+fmt(sel.length)+' انتخاب‌شده</span>'
-      +'<button type="button" class="danger col-bulk-del-btn" id="btnColBulkDelete"'+(sel.length?'':' disabled')+'>🗑️ حذف '+fmt(sel.length)+' ستون</button>'
+      +'<button type="button" class="danger col-bulk-del-btn" id="btnColBulkDelete"'+(sel.length?'':' disabled')+'>'+svgIcon('trash','ui-ic')+'حذف '+fmt(sel.length)+' ستون</button>'
     +'</div>'
     +'<div class="muted" style="font-size:12px">ستون‌هایی که در صورت‌وضعیت فعال هستند حذف نمی‌شوند.</div>'
   +'</div>';
@@ -1814,7 +1823,7 @@ function colCheckHtml(c){
 }
 function renderColBulkModal(){
   const st=colBulkState; if(!st) return;
-  const html='<div class="row" style="margin-bottom:6px;align-items:flex-start"><div style="min-width:0;flex:1"><h2 style="margin:0">🗑️ حذف گروهی ستون‌ها</h2></div></div>'
+  const html='<div class="row" style="margin-bottom:6px;align-items:flex-start"><div style="min-width:0;flex:1"><h2 style="margin:0">'+svgIcon('trash','ui-ic')+'حذف گروهی ستون‌ها</h2></div></div>'
     +'<div class="revert-ask"><b>'+fmt(st.ids.length)+' ستون</b> حذف می‌شود. این کار قابل بازگشت از داخل برنامه نیست.'+(st.photos?'<br>'+fmt(st.photos)+' عکس ضمیمه این ستون‌ها هم حذف می‌شود.':'')+'<br><span style="font-size:12.5px">ستون‌هایی که در صورت‌وضعیت فعال هستند حذف نمی‌شوند و باقی می‌مانند.</span></div>'
     +'<div class="revert-error" id="colBulkError" role="alert" hidden></div>'
     +'<div class="row" style="margin-top:12px">'
@@ -2129,7 +2138,7 @@ function bestMoneyLineChart(){
   }
   const all=[...map.entries()].map(([key,amount])=>({key,amount})).sort((a,b)=>a.key.localeCompare(b.key));
   const data=all.slice(-30);
-  const W=720,H=270,padL=62,padR=24,padT=28,padB=54;
+  const W=440,H=230,padL=76,padR=20,padT=30,padB=44;
   const iw=W-padL-padR,ih=H-padT-padB;
   const max=Math.max(1,...data.map(x=>x.amount));
   const label=x=>bestMoneyPeriod==='day'?datePlain(x.key):x.key;
@@ -2137,10 +2146,10 @@ function bestMoneyLineChart(){
   const pts=data.map((x,i)=>({x:padL+(data.length===1?iw/2:i*iw/(data.length-1)),y:padT+ih-(x.amount/max)*ih,...x}));
   const poly=pts.map(p=>p.x.toFixed(1)+','+p.y.toFixed(1)).join(' ');
   const best=pts.reduce((a,b)=>!a||b.amount>a.amount?b:a,null);
-  const grid=[0,.25,.5,.75,1].map(t=>{const y=padT+ih-t*ih;return `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="4 5"/><text x="${padL-8}" y="${y+4}" text-anchor="end" font-size="10" fill="var(--muted)">${shortMoney(max*t)}</text>`;}).join('');
-  const labelEvery=Math.max(1,Math.ceil(data.length/5));
-  const labels=pts.filter((p,i)=>i%labelEvery===0||i===pts.length-1).map(p=>`<text x="${p.x}" y="${H-20}" text-anchor="middle" font-size="10" fill="var(--muted)">${esc(label(p))}</text>`).join('');
-  const chart=data.length?`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;overflow:visible" role="img" aria-label="نمودار خطی مبلغ کار">${grid}<polyline points="${poly}" fill="none" stroke="var(--accent,#7a36ea)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>${pts.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="${best===p?7:4}" fill="${best===p?'#ff7a1a':'var(--accent,#7a36ea)'}"><title>${label(p)} — ${fmt(p.amount)} تومان</title></circle>`).join('')}${best?`<text x="${best.x}" y="${Math.max(14,best.y-13)}" text-anchor="middle" font-size="12" font-weight="bold" fill="var(--text)">${shortMoney(best.amount)}</text>`:''}${labels}</svg>`:'<p class="muted">هنوز داده مالی برای نمایش نمودار ثبت نشده است.</p>';
+  const grid=[0,.25,.5,.75,1].map(t=>{const y=padT+ih-t*ih;return `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="4 5"/><text x="${padL-8}" y="${y+4}" text-anchor="end" font-size="13" fill="var(--muted)">${shortMoney(max*t)}</text>`;}).join('');
+  const labelEvery=Math.max(1,Math.ceil(data.length/4));
+  const labels=pts.filter((p,i)=>i%labelEvery===0||i===pts.length-1).map(p=>`<text x="${p.x}" y="${H-20}" text-anchor="middle" font-size="13" fill="var(--muted)">${esc(label(p))}</text>`).join('');
+  const chart=data.length?`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;overflow:visible" role="img" aria-label="نمودار خطی مبلغ کار">${grid}<polyline points="${poly}" fill="none" stroke="var(--accent,#7a36ea)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>${pts.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="${best===p?7:4}" fill="${best===p?'#ff7a1a':'var(--accent,#7a36ea)'}"><title>${label(p)} — ${fmt(p.amount)} تومان</title></circle>`).join('')}${best?`<text x="${best.x}" y="${Math.max(14,best.y-13)}" text-anchor="middle" font-size="14" font-weight="bold" fill="var(--text)">${shortMoney(best.amount)}</text>`:''}${labels}</svg>`:'<p class="muted">هنوز داده مالی برای نمایش نمودار ثبت نشده است.</p>';
   const btn=(id,title)=>`<button type="button" class="${bestMoneyPeriod===id?'active':''}" data-ui="click:setBestMoneyPeriod" data-ui-args="${esc(JSON.stringify([id]))}">${title}</button>`;
   return `<div class="card"><h2>نمودار خطی مبلغ روزانه</h2><p class="muted">مبلغ کل کار در ۳۰ روز فعال آخر</p>${chart}${best?`<p>بیشترین مبلغ روزانه: <b>${esc(label(best))}</b> — ${fmt(best.amount)} تومان</p>`:''}</div>`;
 }
@@ -2632,11 +2641,11 @@ function partsQuickCardHtml(){
     ? (proj?('پروژه «'+esc(proj.name)+'»: '+fmt(n)+' قطعه آماده'):'')+(S.projects.length>1?' • مجموع همه پروژه‌ها: '+fmt(total)+' قطعه':'')
     : 'هنوز فهرستی ذخیره نشده؛ فایل فهرست قطعات را وارد کنید تا فقط در فهرست آماده ذخیره شود (بدون ثبت در مونتاژ).';
   return '<div class="card parts-quick-card">'
-    +'<div class="parts-quick-head"><b>📋 ثبت سریع از لیست قطعات آماده</b><span class="badge badge-approved">'+fmt(total)+' قطعه</span></div>'
+    +'<div class="parts-quick-head"><b>'+svgIcon('clipboard','ui-ic')+'ثبت سریع از لیست قطعات آماده</b><span class="badge badge-approved">'+fmt(total)+' قطعه</span></div>'
     +'<div class="muted" style="font-size:12.5px;margin:4px 0 10px">'+sub+'</div>'
     +'<div class="row parts-quick-actions">'
-      +'<button type="button" class="primary" data-ui="click:openPartsCatalogModal">✅ انتخاب و ثبت از لیست قطعات ('+fmt(total)+')</button>'
-      +'<button type="button" data-ui="click:triggerImportFile">📥 ورود لیست قطعات از فایل</button>'
+      +'<button type="button" class="primary" data-ui="click:openPartsCatalogModal">'+svgIcon('checkCircle','ui-ic')+'انتخاب و ثبت از لیست قطعات ('+fmt(total)+')</button>'
+      +'<button type="button" data-ui="click:triggerImportFile">'+svgIcon('download','ui-ic')+'ورود لیست قطعات از فایل</button>'
     +'</div></div>';
 }
 function partsPickerRows(){
@@ -2664,7 +2673,7 @@ function renderPartsPickerListHTML(){
     if(p.part_type) subs.push(esc(p.part_type));
     if(p.description) subs.push(esc(p.description));
     const badge=p.done?'<span class="badge badge-approved">تکمیل</span>':'<span class="badge '+(p.reg>0?'badge-delivered':'badge-assembled')+'">ثبت‌شده: '+fmt(p.reg)+' از '+fmt(p.qty)+'</span>';
-    const del=(canEdit()&&st.manage)?'<button type="button" class="parts-del-btn" title="حذف از فهرست" data-ui="click:uiPartsDelete" data-ui-bind="event" data-ui-args="'+esc(JSON.stringify([Number(p.id)]))+'">🗑</button>':'';
+    const del=(canEdit()&&st.manage)?'<button type="button" class="parts-del-btn" title="حذف از فهرست" aria-label="حذف از فهرست" data-ui="click:uiPartsDelete" data-ui-bind="event" data-ui-args="'+esc(JSON.stringify([Number(p.id)]))+'">'+svgIcon('trash','ui-ic solo')+'</button>':'';
     return '<label class="import-item'+(checked?' checked':'')+'" data-pid="'+p.id+'">'
       +'<input type="checkbox" class="import-check" '+(checked?'checked':'')+' data-ui="change:partsToggle" data-ui-bind="checked" data-ui-args="'+esc(JSON.stringify([Number(p.id)]))+'">'
       +'<div class="import-item-main"><div class="import-item-top">'
@@ -3084,9 +3093,9 @@ function showPartsSavedNotice(projectIds,saved){
   const pid=projectIds[0]||'';
   const root=getModalRoot();
   root.innerHTML='<div class="modal-backdrop" data-ui="click:closeModal" data-ui-bind="self"><div class="modal-sheet" role="dialog" aria-modal="true"><div class="sheet-handle no-print" aria-hidden="true"></div>'
-    +'<h2 style="margin-top:0">✅ '+fmt(saved)+' قطعه در فهرست قطعات آماده ذخیره شد</h2>'
+    +'<h2 style="margin-top:0">'+svgIcon('checkCircle','ui-ic')+fmt(saved)+' قطعه در فهرست قطعات آماده ذخیره شد</h2>'
     +'<p class="muted" style="font-size:13.5px">هیچ ستونی در مونتاژ ثبت نشد. هر وقت تولید انجام شد، از همین فهرست قطعات را تیک بزنید و مرحله را انتخاب کنید.</p>'
-    +'<div class="row"><button type="button" class="primary" data-ui="click:uiOpenPartsFor" data-ui-args="'+esc(JSON.stringify([pid]))+'">✅ ثبت تولید از لیست قطعات آماده</button><button type="button" class="fixed" data-ui="click:closeModal">بعداً</button></div>'
+    +'<div class="row"><button type="button" class="primary" data-ui="click:uiOpenPartsFor" data-ui-args="'+esc(JSON.stringify([pid]))+'">'+svgIcon('checkCircle','ui-ic')+'ثبت تولید از لیست قطعات آماده</button><button type="button" class="fixed" data-ui="click:closeModal">بعداً</button></div>'
     +'</div></div>';
   document.body.classList.add('modal-open');
 }
@@ -3162,7 +3171,7 @@ function openImportPreviewModal(st){
   const newProjNames=st.missingProjects||[];
   const newProjBanner=newProjNames.length
     ?'<div class="import-new-proj-box">'
-      +'<div style="font-weight:700;margin-bottom:6px">✨ پروژه جدید '+newProjNames.map(n=>'«'+esc(n)+'»').join('، ')+' خودکار ساخته می‌شود</div>'
+      +'<div style="font-weight:700;margin-bottom:6px">'+svgIcon('sparkle','ui-ic')+'پروژه جدید '+newProjNames.map(n=>'«'+esc(n)+'»').join('، ')+' خودکار ساخته می‌شود</div>'
       +(isAdmin()
         ?'<div class="row" style="align-items:center;gap:8px"><label for="importNewProjPrice" style="margin:0;font-size:12.5px;white-space:nowrap">نرخ هر کیلوگرم (تومان):</label><input id="importNewProjPrice" inputmode="numeric" value="'+esc(st.newProjectPrice)+'" data-ui="input:uiImportPrice" data-ui-bind="value" style="margin:0;min-height:40px;font-size:14px"></div>'
         :'<div style="color:var(--danger-text);font-size:12.5px">توجه: ساخت پروژه جدید فقط با دسترسی مدیر امکان‌پذیر است.</div>')
@@ -3173,8 +3182,8 @@ function openImportPreviewModal(st){
     ?'<div class="import-mode-pills"><button type="button" class="'+(partsMode?'active':'')+'" data-ui="click:importSetMode" data-ui-args="[&quot;parts&quot;]">ذخیره در فهرست قطعات آماده (پیشنهادی)</button><button type="button" class="'+(!partsMode?'active':'')+'" data-ui="click:importSetMode" data-ui-args="[&quot;columns&quot;]">ثبت مستقیم در لیست ستون‌ها</button></div>'
     :'';
   const modeBadge=partsMode
-    ?'<div class="import-mode-badge">📦 ذخیره در فهرست قطعات آماده پروژه (بدون ثبت در مونتاژ)</div>'
-    :'<div class="import-mode-badge warn">⚠️ ثبت مستقیم در لیست ستون‌ها — ردیف‌های تیک‌خورده به‌عنوان ستون ثبت می‌شوند</div>';
+    ?'<div class="import-mode-badge">'+svgIcon('pkg','ui-ic')+'ذخیره در فهرست قطعات آماده پروژه (بدون ثبت در مونتاژ)</div>'
+    :'<div class="import-mode-badge warn">'+svgIcon('alert','ui-ic')+'ثبت مستقیم در لیست ستون‌ها — ردیف‌های تیک‌خورده به‌عنوان ستون ثبت می‌شوند</div>';
   const statusOpts=[['assembled','مونتاژ شد'],['delivered','تحویل شد'],['approved','تأیید شرکت']].map(([v,l])=>'<option value="'+v+'" '+(st.defaultStatus===v?'selected':'')+'>'+l+'</option>').join('');
   const defaultsBar=partsMode?'':'<div class="import-defaults-bar">'
     +'<div class="import-def-field"><label for="importDefDate">تاریخ ثبت</label><div class="date-field date-field-compact" style="margin:0"><input id="importDefDate" dir="ltr" value="'+esc(dateInputVal(st.defaultDate))+'" data-ui="both:uiImportDate" data-ui-bind="value">'+datePickBtn('date',false)+'</div></div>'
@@ -3187,7 +3196,7 @@ function openImportPreviewModal(st){
     +(st.errRows.length?'<span class="badge badge-invoice-cancelled">'+fmt(st.errRows.length)+' خطادار</span>':'')
     +'</div>';
   const toolbar='<div class="import-toolbar">'
-    +'<input type="search" id="importSearchInp" value="'+esc(st.search||'')+'" placeholder="🔍 جستجوی کد، نوع یا شرح قطعه..." data-ui="input:importSetSearch" data-ui-bind="value" style="margin:0;min-height:44px">'
+    +'<input type="search" id="importSearchInp" value="'+esc(st.search||'')+'" placeholder="جستجوی کد، نوع یا شرح قطعه..." data-ui="input:importSetSearch" data-ui-bind="value" style="margin:0;min-height:44px">'
     +'<button type="button" class="fixed" id="btnImportToggleAll" data-ui="click:importToggleAllVisible" style="min-height:44px;white-space:nowrap">انتخاب همه</button>'
     +'</div>';
   const html='<div class="row" style="margin-bottom:6px;align-items:flex-start">'
@@ -4903,7 +4912,7 @@ function renderApkMandatoryBanner(){
   if(!apkInstallRequired()){ el.style.display='none'; el.innerHTML=''; return; }
   const pending=pendingWorkSummary();
   const pendingHtml=pending.length
-    ?'<span>⚠️ الان '+pending.join(' و ')+' دارید. صف آفلاین و عکس‌ها روی گوشی نگه داشته می‌شوند؛ پیش از حذف نسخه‌ی قبلی به اینترنت وصل شوید تا ارسال شوند، چون با حذف برنامه صف‌های ارسال‌نشده و فرم نیمه‌پرشده پاک می‌شوند.</span>'
+    ?'<span>'+svgIcon('alert','ui-ic')+'الان '+pending.join(' و ')+' دارید. صف آفلاین و عکس‌ها روی گوشی نگه داشته می‌شوند؛ پیش از حذف نسخه‌ی قبلی به اینترنت وصل شوید تا ارسال شوند، چون با حذف برنامه صف‌های ارسال‌نشده و فرم نیمه‌پرشده پاک می‌شوند.</span>'
     :'';
   el.innerHTML='<div class="update-banner-text"><b>نصب نسخه‌ی جدید برنامه اجباری است</b>'
     +'<span>این نسخه‌ی قدیمی برنامه دیگر قابل استفاده نیست. برای ادامه‌ی کار باید نسخه‌ی جدید (APK ۳.۳) را دانلود و نصب کنید؛ تا نصب آن ادامه‌ی کار ممکن نیست.</span>'

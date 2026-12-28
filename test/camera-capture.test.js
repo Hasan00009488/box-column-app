@@ -38,7 +38,7 @@ test('APK WebView gets a clear camera hint and honest button label', async () =>
     'hint shows in both the column form and the quick photo chooser');
   assert.equal((app.match(/دوربین \(در این نسخه گالری باز می‌شود\)/g) || []).length, 2,
     'camera button label is honest inside the WebView');
-  assert.equal((app.match(/📷 عکس گرفتن با دوربین/g) || []).length, 2,
+  assert.equal((app.match(/عکس گرفتن با دوربین/g) || []).length, 2,
     'browser/PWA keeps the direct-camera label');
   // Durable photo queue from PR #5 must stay intact.
   assert.match(app, /PHOTO_QUEUE_KEY='rasin_photo_queue_v1'/);

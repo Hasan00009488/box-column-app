@@ -432,7 +432,7 @@ html[data-channel="preview"] body #bottomNav button{
   box-shadow:none!important;
   min-height:54px;
   border:1px solid transparent!important;
-  font-size:11.5px;
+  font-size:12px;
   font-weight:700;
 }
 html[data-channel="preview"] body #bottomNav button.active{
@@ -1201,7 +1201,7 @@ html[data-channel="preview"] body .preview-channel-badge{
   background:var(--pv-accent-soft)!important;
   color:var(--pv-accent)!important;
   border:1px solid var(--pv-accent-border)!important;
-  font-size:11.5px!important;
+  font-size:12px!important;
   font-weight:800!important;
 }
 html[data-channel="preview"] body .preview-channel-badge::before{
@@ -1432,4 +1432,25 @@ html[data-channel="preview"] body .menu-card .menu-ic{
   color:var(--pv-accent)!important;
   border:1px solid var(--pv-accent-border)!important;
   border-radius:12px!important;
+}
+
+/* 79-preview.6: WCAG contrast, APK button theme sync & desktop bottomNav clearance */
+html[data-channel="preview"] body header h1{color:var(--pv-text)!important}
+html[data-channel="preview"] body header p{color:var(--pv-muted)!important}
+html[data-channel="preview"] body .apk-banner-dl{
+  background:var(--pv-accent)!important;
+  color:var(--pv-accent-ink)!important;
+  border-color:var(--pv-accent)!important;
+  font-weight:800!important;
+}
+html[data-channel="preview"] body{
+  padding-bottom:calc(136px + env(safe-area-inset-bottom))!important;
+}
+@media (min-width:1024px){
+  html[data-channel="preview"] body{padding-bottom:164px!important}
+  html[data-channel="preview"] body main{padding-bottom:36px!important}
+}
+@media print{
+  html[data-channel="preview"] body{padding-bottom:0!important}
+  html[data-channel="preview"] body main{padding-bottom:0!important}
 }
