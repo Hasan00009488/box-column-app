@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
+import { createMemoryDb } from './memory-d1.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -10,37 +10,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // source-text assertions.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-function d1(db) {
-  const wrap = (sql) => {
-    const stmt = {
-      sql,
-      args: [],
-      bind(...args) { stmt.args = args; return stmt; },
-      async first() {
-        const row = db.prepare(sql).get(...stmt.args);
-        return row === undefined ? null : row;
-      },
-      async all() {
-        return { results: db.prepare(sql).all(...stmt.args), success: true };
-      },
-      async run() {
-        const info = db.prepare(sql).run(...stmt.args);
-        return { success: true, meta: { changes: Number(info.changes || 0) } };
-      },
-    };
-    return stmt;
-  };
-  return {
-    prepare: wrap,
-    async batch(statements) {
-      const out = [];
-      for (const s of statements) out.push(await s.run());
-      return out;
-    },
-    async exec(sql) { db.exec(sql); return {}; },
-  };
-}
 
 async function assetsBinding() {
   return {
@@ -84,14 +53,14 @@ async function call(worker, env, pathname, { method = 'GET', cookie = '', body, 
 }
 
 test('preview channel runtime: sessions, 403s, headers and toggle', async () => {
-  const db = new DatabaseSync(':memory:');
+  const db = createMemoryDb();
   for (const name of (await readdir(path.join(root, 'migrations'))).filter((n) => n.endsWith('.sql')).sort()) {
     db.exec(await readFile(path.join(root, 'migrations', name), 'utf8'));
   }
   const mod = await import(pathToFileURL(path.join(root, 'src', 'worker.js')).href + '?t=' + Date.now());
   const worker = mod.default;
   const env = {
-    DB: d1(db),
+    DB: db,
     ASSETS: await assetsBinding(),
     ADMIN_EMAIL: 'hasantahmasebi2004@gmail.com',
     ADMIN_NAME: 'حسن',
