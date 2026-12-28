@@ -18,7 +18,20 @@ const fmt=n=>fmtNum(n,3);
 const kg=g=>fmtNum((Number(g)||0)/1000,3);
 const faDigits=s=>String(s??'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const normalizeCode=s=>faDigits(s).replace(/ي/g,'ی').replace(/ك/g,'ک').trim().replace(/\s+/g,' ').toUpperCase();
-const num=s=>Number(faDigits(s).replace(/\u2212/g,'-').replace(/[,٬\s]/g,'').replace('٫','.'));
+function num(s){
+  if(typeof s==='number') return s;
+  let t=faDigits(s).replace(/\u2212/g,'-').replace(/[\u00A0\u200C\u200F\u202A-\u202E\s]/g,'').replace(/\u066B/g,'.').replace(/\u066C/g,',');
+  if(!t) return 0;
+  const commas=(t.match(/,/g)||[]).length;
+  if(commas>1||(commas===1&&t.includes('.'))){
+    t=t.replace(/,/g,'');
+  }else if(commas===1){
+    if(/^[+-]?0,\d+$/.test(t)) t=t.replace(',','.');
+    else if(/^[+-]?\d{1,3},\d{3}$/.test(t)) t=t.replace(',','');
+    else t=t.replace(',','.');
+  }
+  return Number(t);
+}
 let S=null, page='home', reportMonth='', calMonth='', search='', filters={}, offlineMode=false;
 try{const _hp=String(location.hash||'').slice(1);if(['home','register','columns','projects','report','calendar','expenses','attendance','invoices','payments','notes','compare','settings','support'].includes(_hp))page=_hp;}catch{}
 // Preview channel: the Worker injects these meta tags ONLY into the HTML it
@@ -110,14 +123,16 @@ async function bootStorage(){
   try{ idbHandle=await idbOpen(); idbReady=true; }
   catch(e){ idbReady=false; console.warn('IndexedDB unavailable', e); }
   for(const k of OFFLINE_KV_KEYS){
-    let val=null;
-    if(idbReady){ try{ val=await idbGet(idbHandle,k); }catch{ val=null; } }
+    let val=null, canRemoveLS=false;
+    if(idbReady){ try{ val=await idbGet(idbHandle,k); if(val!=null) canRemoveLS=true; }catch{ val=null; } }
     if(val==null){
       try{ val=localStorage.getItem(k); }catch{ val=null; }
-      if(val!=null && idbReady){ try{ await idbPut(idbHandle,k,val); }catch{} }
+      if(val!=null && idbReady){
+        try{ await idbPut(idbHandle,k,val); canRemoveLS=true; }catch{ canRemoveLS=false; }
+      }
     }
     if(val!=null) memKV[k]=String(val);
-    if(idbReady){ try{ localStorage.removeItem(k); }catch{} }
+    if(idbReady && canRemoveLS){ try{ localStorage.removeItem(k); }catch{} }
   }
 }
 function writeKV(key,val){
@@ -212,6 +227,8 @@ async function flushPhotoQueue(){
 }
 const myPendingQueue=()=>S?offlineQueue().filter(i=>i.owner===S.me.email):[];
 const myFailedQueue=()=>S?offlineFailed().filter(i=>!i.owner||i.owner===S.me.email):[];
+const myPhotoQueue=()=>S?photoQueue().filter(i=>i.owner===S.me.email):[];
+const OFFLINE_CACHE_TTL_MS=48*60*60*1000;
 // Actions that can be recorded offline and replayed later (idempotent thanks to idempotency-key).
 const OFFLINE_QUEUEABLE=new Set(['column.create','column.update','column.status','expense.create','expense.update','attendance.upsert','note.create','note.update','phase.create','priority.create','project.create','project.update','payment.create','payout.create']);
 const ONLINE_ONLY_MSG='این عملیات نیاز به اینترنت دارد';
@@ -238,14 +255,27 @@ function offlinePayloadSummary(item){
   if(d)parts.push(datePlain(d));
   return parts.join(' • ');
 }
-let cacheStateTimer=null;
+let cacheStateTimer=null, cacheStateIsIdle=false;
+function cancelCacheStateTimer(){
+  if(cacheStateTimer==null) return;
+  if(cacheStateIsIdle && window.cancelIdleCallback){ try{ cancelIdleCallback(cacheStateTimer); }catch{} }
+  else clearTimeout(cacheStateTimer);
+  cacheStateTimer=null; cacheStateIsIdle=false;
+}
+function sanitizeStateForOffline(d){
+  if(!d||typeof d!=='object') return d;
+  const out={...d,backups:[],events:[]};
+  delete out.activeSessions;
+  return out;
+}
 function cacheState(d){
   // Stringifying the whole state synchronously froze the first paint after
   // every load; defer it to idle time. The in-memory state is already live.
-  clearTimeout(cacheStateTimer);
-  const write=()=>{ if(!writeKV(OFFLINE_STATE_KEY,JSON.stringify({savedAt:Date.now(),state:d}))) warnStorage(); };
-  if(window.requestIdleCallback) cacheStateTimer=requestIdleCallback(write,{timeout:2000});
-  else cacheStateTimer=setTimeout(write,0);
+  cancelCacheStateTimer();
+  const snap=sanitizeStateForOffline(d);
+  const write=()=>{ cacheStateTimer=null; cacheStateIsIdle=false; if(!writeKV(OFFLINE_STATE_KEY,JSON.stringify({savedAt:Date.now(),state:snap}))) warnStorage(); };
+  if(window.requestIdleCallback){ cacheStateIsIdle=true; cacheStateTimer=requestIdleCallback(write,{timeout:2000}); }
+  else{ cacheStateIsIdle=false; cacheStateTimer=setTimeout(write,0); }
 }
 const STATE_ARRAYS=['users','archivedProjects','projects','project_parts','phases','priorities','columns','payments','payouts','expenses','attendance','notes','invoices','invoiceColumns','backups','events'];
 // A cached snapshot must have every list the pages iterate, otherwise rendering
@@ -257,13 +287,28 @@ function normalizeState(st){
   if(!Array.isArray(st.summary.shares)) st.summary.shares=[0,0,0];
   return st;
 }
-function cachedState(){const c=readJSON(OFFLINE_STATE_KEY,null);if(!c||typeof c!=='object')return null;const st=normalizeState(c.state);return st?{...c,state:st}:null;}
-function clearCachedState(){ deleteKV(OFFLINE_STATE_KEY); }
+function cachedState(){
+  const c=readJSON(OFFLINE_STATE_KEY,null);
+  if(!c||typeof c!=='object') return null;
+  const savedAt=Number(c.savedAt||0);
+  if(!savedAt || (Date.now()-savedAt)>OFFLINE_CACHE_TTL_MS){ clearCachedState(); return null; }
+  const st=normalizeState(c.state);
+  return st?{...c,state:st}:null;
+}
+function clearCachedState(){ cancelCacheStateTimer(); deleteKV(OFFLINE_STATE_KEY); }
+function notifySwClearUserCaches(){
+  try{
+    if(navigator.serviceWorker&&navigator.serviceWorker.controller){
+      navigator.serviceWorker.controller.postMessage({type:'CLEAR_USER_CACHES'});
+    }
+  }catch{}
+}
 function clearOfflineAuthData(){
   // Explicit logout / expired session: remove cached data of this account from the device.
   clearCachedState();
   deleteKV(OFFLINE_IDMAP_KEY);
   try{localStorage.removeItem('lastColumn');}catch{}
+  notifySwClearUserCaches();
 }
 async function queueOfflineItem(type,payload,key,localId){
   const q=offlineQueue();
@@ -378,6 +423,7 @@ async function syncQueue(){
   syncing=true;
   let sent=0, failedCount=0, needsAuthReload=false;
   const idMap=offlineIdMap();
+  try{
   for(const item of [...q]){
     const isTicket=item.type==='ticket.create';
     const payload=resolvePayloadIds(item.payload||{},idMap);
@@ -419,7 +465,7 @@ async function syncQueue(){
       toast(`${offlineActionLabel(item.type)} ارسال نشد: ${errMsg}`,'error');
     }
   }
-  syncing=false;
+  }finally{ syncing=false; }
   if(needsAuthReload){ await load(); return; }
   if(sent){ toast(`${fmt(sent)} تغییر آفلاین همگام‌سازی شد`,'success'); await load(); await flushPhotoQueue(); return; }
   if(failedCount){ rebuildOfflineView(); render(); }
@@ -428,6 +474,7 @@ window.retryOfflineSync=async()=>{
   if(syncing)return;
   toast('در حال همگام‌سازی…','info');
   await load();
+  if(!offlineMode && myPhotoQueue().length) await flushPhotoQueue();
 };
 window.retryFailedItem=async key=>{
   const allFailed=offlineFailed();
@@ -435,7 +482,9 @@ window.retryFailedItem=async key=>{
   if(!item||!S)return;
   saveOfflineFailed(allFailed.filter(i=>i.key!==key));
   const q=offlineQueue();
-  q.push({key:crypto.randomUUID(),type:item.type,payload:item.payload,owner:item.owner||S.me.email,queuedAt:Date.now()});
+  const nextItem={key:item.key||crypto.randomUUID(),type:item.type,payload:item.payload,owner:item.owner||S.me.email,queuedAt:Date.now()};
+  if(item.localId) nextItem.localId=item.localId;
+  q.push(nextItem);
   saveOfflineQueue(q);
   toast('به صف ارسال برگشت؛ در حال تلاش مجدد…','info');
   render();
@@ -955,7 +1004,8 @@ window.deletePhotoFromLightbox=async(columnId,photoId)=>{
   }catch(e){toast(e.message||'حذف عکس ناموفق بود','error');}
 };
 const partnerName=slot=>{const u=S.users.find(x=>x.partner_slot===slot);return u?.display_name||('شریک '+faNum(slot));};
-const projectName=id=>S.projects.find(p=>p.id===id)?.name||'—';
+const findProject=id=>(S.projects||[]).find(p=>p.id===id)||(S.archivedProjects||[]).find(p=>p.id===id)||null;
+const projectName=id=>findProject(id)?.name||'—';
 const phaseName=id=>S.phases.find(p=>p.id===id)?.name||'بدون فاز';
 const priorityName=id=>S.priorities.find(p=>p.id===id)?.name||'بدون اولویت';
 function payerLabel(p){if(p==='shared')return 'مشترک';if(p==='company')return 'شرکت';const m=/^partner([123])$/.exec(String(p||''));return m?partnerName(Number(m[1])):String(p||'—');}
@@ -1132,7 +1182,7 @@ function authScreen(setup,adminEmail='',mode='pin'){
       <label for="authEmail">نام کاربری یا ایمیل</label>
       <input id="authEmail" name="email" dir="ltr" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="نام کاربری یا ایمیل (مثل hasan)" required value="${esc(adminEmail)}">
       <label for="authPassword">${setup?'رمز تازه اپ':'رمز'}</label>
-      <input id="authPassword" name="password" type="password" dir="ltr" autocomplete="${setup?'new-password':'current-password'}" minlength="10" required>
+      <input id="authPassword" name="password" type="password" dir="ltr" autocomplete="${setup?'new-password':'current-password'}" ${setup?'minlength="10" ':''}required>
       ${setup?`<label for="authPassword2">تکرار رمز تازه</label><input id="authPassword2" name="password2" type="password" dir="ltr" autocomplete="new-password" minlength="10" required>
       <p class="muted">دست‌کم ۱۰ نویسه باشد.</p>`:''}
       <p id="authError" style="color:var(--danger-text);font-weight:700"></p>
@@ -1184,10 +1234,12 @@ window.logout=async()=>{
   if(navigator.onLine===false){ toast(ONLINE_ONLY_MSG+' (برای خروج باید اینترنت وصل باشد)','error'); return; }
   const pend=myPendingQueue().length;
   const failedN=myFailedQueue().length;
-  if(pend||failedN){
+  const photoN=myPhotoQueue().length;
+  if(pend||failedN||photoN){
     const parts=[];
     if(pend)parts.push(fmt(pend)+' تغییر هنوز همگام‌سازی نشده');
     if(failedN)parts.push(fmt(failedN)+' تغییر ناموفق (همگام‌نشده)');
+    if(photoN)parts.push(fmt(photoN)+' عکس در صف آپلود');
     if(!await showConfirmModal({title:'خروج از حساب',message:parts.join(' و ')+' است. با خروج، این موارد از گوشی پاک می‌شود. خارج می‌شوی؟',confirmText:'خروج',danger:true}))return;
   }
   try{ await authPost('/api/auth/logout',{}); }catch(e){ toast(ONLINE_ONLY_MSG,'error'); return; }
@@ -1594,12 +1646,14 @@ function offlineSavedLabel(){
 function offlineBanner(){
   const pending=myPendingQueue();
   const failed=myFailedQueue();
-  if(!offlineMode&&!pending.length&&!failed.length)return '';
+  const photos=myPhotoQueue();
+  if(!offlineMode&&!pending.length&&!failed.length&&!photos.length)return '';
   const lines=[];
   if(offlineMode){ const when=offlineSavedLabel(); lines.push('حالت آفلاین — نمایش آخرین داده‌های ذخیره‌شده'+(when?' ('+esc('\u2066'+when+'\u2069')+')':'')); }
   if(pending.length)lines.push(fmt(pending.length)+' تغییر در صف همگام‌سازی');
+  if(photos.length)lines.push(fmt(photos.length)+' عکس در صف آپلود');
   if(failed.length)lines.push(fmt(failed.length)+' تغییر آفلاین با خطا متوقف شده است');
-  const showSync=pending.length>0||(!offlineMode&&failed.length>0)||(offlineMode&&navigator.onLine!==false);
+  const showSync=pending.length>0||photos.length>0||(!offlineMode&&failed.length>0)||(offlineMode&&navigator.onLine!==false);
   return `<div class="offline-bar no-print" role="status" dir="rtl">
     <div class="offline-bar-text">${offlineMode?svgIcon('wifiOff','ui-ic'):svgIcon('refresh','ui-ic')}<b>${lines.join(' • ')}</b>${offlineMode?'<br><span>ثبت‌ها و ویرایش‌های کارگاه روی گوشی ذخیره می‌شود و بعد از وصل شدن اینترنت خودش ارسال می‌شود.</span>':''}</div>
     ${showSync?`<button class="primary offline-bar-btn" data-ui="click:retryOfflineSync">همگام‌سازی الان</button>`:''}
@@ -1609,9 +1663,10 @@ function offlineBanner(){
 function offlineQueueCard(){
   const pending=myPendingQueue();
   const failed=myFailedQueue();
-  if(!pending.length&&!failed.length)return '';
+  const photos=myPhotoQueue();
+  if(!pending.length&&!failed.length&&!photos.length)return '';
   return `<div class="card"><h2>صف همگام‌سازی آفلاین</h2>
-    <div class="row"><span>در انتظار ارسال: <b>${fmt(pending.length)} مورد</b></span><button class="fixed primary" data-ui="click:retryOfflineSync">همگام‌سازی مجدد</button></div>
+    <div class="row"><span>در انتظار ارسال: <b>${fmt(pending.length)} تغییر${photos.length?' و '+fmt(photos.length)+' عکس':''}</b></span><button class="fixed primary" data-ui="click:retryOfflineSync">همگام‌سازی مجدد</button></div>
     ${failedItemsHtml(failed)}
   </div>`;
 }
@@ -1627,7 +1682,7 @@ function render(){
   if(page==='settings')refreshPushState();
   if(IS_PREVIEW_SHELL&&window.__pvHooks&&window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,false);}catch{}
 }
-window.addEventListener('online',()=>{ if(offlineMode||offlineQueue().length){ toast('اینترنت وصل شد؛ در حال همگام‌سازی…'); load(); } });
+window.addEventListener('online',()=>{ if(offlineMode||offlineQueue().length||photoQueue().length){ toast('اینترنت وصل شد؛ در حال همگام‌سازی…'); load().then(()=>flushPhotoQueue()); } });
 window.addEventListener('offline',()=>{ if(S&&!offlineMode){ offlineMode=true; render(); } });
 function attendanceTodayCard(){
   const today=todayJalali();
@@ -1675,6 +1730,14 @@ function options(list,value='',label=x=>x.name){return list.map(x=>`<option valu
 function registerPage(edit=null,draft=null){
   const last=JSON.parse(localStorage.getItem('lastColumn')||'{}');
   const pid=draft?draft.project_id:(edit?edit.project_id:(last.project_id||S.projects[0]?.id||''));
+  const colProjects=(()=>{
+    const list=[...(S.projects||[])];
+    if(pid && !list.some(p=>p.id===pid)){
+      const arch=(S.archivedProjects||[]).find(p=>p.id===pid);
+      list.unshift({id:pid,name:(arch?.name||'پروژه بایگانی‌شده')+' (بایگانی‌شده)',price_per_kg:arch?.price_per_kg??edit?.price_per_kg??0,archived:1});
+    }
+    return list;
+  })();
   const phases=S.phases.filter(p=>p.project_id===pid);
   const phid=draft?draft.phase_id:(edit?(edit.phase_id||''):(last.phase_id||''));
   const prios=S.priorities.filter(p=>p.phase_id===phid);
@@ -1685,7 +1748,7 @@ function registerPage(edit=null,draft=null){
   const statusVal=draft?draft.status:(edit?.status||'assembled');
   return header(edit?'ویرایش ستون':'ثبت ستون')+`<main>${!edit?partsQuickCardHtml():''}<form class="card" data-action="${edit?'column.update':'column.create'}" id="columnForm">
     ${edit?`<input type="hidden" name="id" value="${edit.id}">`:''}
-    <label for="colProject">پروژه</label><select name="project_id" id="colProject">${options(S.projects,pid)}</select>
+    <label for="colProject">پروژه</label><select name="project_id" id="colProject">${options(colProjects,pid)}</select>
     <div class="field-head"><label for="colPhase">فاز</label>${isAdmin()?'<button type="button" class="inline-add-btn" id="toggleAddPhase">+ فاز جدید</button>':''}</div>
     <select name="phase_id" id="colPhase"><option value="">بدون فاز</option>${options(phases,phid)}</select>
     ${isAdmin()?`<div id="addPhaseBox" class="inline-add-box" hidden>
@@ -1725,8 +1788,8 @@ function registerPage(edit=null,draft=null){
       ${cameraWebViewHintHtml()}
       <div id="colPhotoPreviews" class="photo-preview-grid"></div>
     </div>
-    ${redesignOn()?`<div class="rd-sticky-submit"><div><small class="muted">مبلغ این ستون</small><b id="liveAmount">—</b></div><button class="primary">${edit?'ذخیره ویرایش':'ثبت ستون'}</button></div>`:`<div class="card" style="background:var(--accent-soft);border-color:var(--accent-border)"><span class="muted">مبلغ تقریبی: </span><b id="liveAmount">—</b></div>
-    <button class="primary" style="width:100%">${edit?'ذخیره ویرایش':'ثبت ستون'}</button>`}
+    ${redesignOn()?`<div class="rd-sticky-submit"><div><small class="muted">مبلغ این ستون</small><b id="liveAmount">—</b></div><button type="submit" class="primary">${edit?'ذخیره ویرایش':'ثبت ستون'}</button></div>`:`<div class="card" style="background:var(--accent-soft);border-color:var(--accent-border)"><span class="muted">مبلغ تقریبی: </span><b id="liveAmount">—</b></div>
+    <button type="submit" class="primary" style="width:100%">${edit?'ذخیره ویرایش':'ثبت ستون'}</button>`}
     ${edit?'<button type="button" style="width:100%;margin-top:8px" data-ui="click:go" data-ui-args="[&quot;columns&quot;]">انصراف</button>':''}
   </form></main>`;
 }
@@ -3717,14 +3780,22 @@ function notesPage(){
   </main>`;
 }
 const INVOICE_STATUS_LABELS={draft:'پیش‌نویس',sent:'ارسال‌شده',approved:'تأییدشده',paid:'پرداخت‌شده',cancelled:'لغوشده'};
+function invoiceBalance(inv){
+  const linkedPays=(S.payments||[]).filter(p=>p.invoice_id===inv.id);
+  const paidTotal=linkedPays.reduce((s,p)=>s+Number(p.amount||0),0);
+  const isCancelled=inv.status==='cancelled';
+  const totalAmount=Number(inv.total_amount||0);
+  const remain=isCancelled?0:(totalAmount-paidTotal);
+  return {linkedPays,paidTotal,totalAmount,remain,isCancelled};
+}
 function renderOfficialStatementHtml(opts){
-  const { titleSub, docNo, periodYm, projectLabel, statusBadgeHtml, sentDate, cols, totalCount, totalGrams, totalAmount, paidTotal, remain, linkedPays, expensesTotal, extraNote } = opts;
+  const { titleSub, docNo, periodYm, projectLabel, statusBadgeHtml, sentDate, cols, totalCount, totalGrams, totalAmount, paidTotal, remain, linkedPays, expensesTotal, extraNote, isCancelled } = opts;
   const kpiBoxes = [
     `<div class="inv-kpi-box"><div class="inv-kpi-label">تعداد ستون‌ها</div><div class="inv-kpi-val">${fmt(totalCount)} ستون</div></div>`,
     `<div class="inv-kpi-box"><div class="inv-kpi-label">جمع وزن</div><div class="inv-kpi-val">${kg(totalGrams)} کیلوگرم</div></div>`,
-    `<div class="inv-kpi-box accent"><div class="inv-kpi-label">مبلغ ناخالص</div><div class="inv-kpi-val">${fmt(totalAmount)} تومان</div></div>`,
+    `<div class="inv-kpi-box accent"><div class="inv-kpi-label">${isCancelled?'مبلغ ثبت‌شده (لغوشده)':'مبلغ ناخالص'}</div><div class="inv-kpi-val">${fmt(totalAmount)} تومان</div></div>`,
     (typeof remain === 'number'
-      ? `<div class="inv-kpi-box"><div class="inv-kpi-label">مانده قابل پرداخت</div><div class="inv-kpi-val">${moneyHtml(remain)}</div></div>`
+      ? `<div class="inv-kpi-box"><div class="inv-kpi-label">مانده قابل پرداخت</div><div class="inv-kpi-val">${isCancelled?'۰ تومان (لغوشده)':moneyHtml(remain)}</div></div>`
       : `<div class="inv-kpi-box"><div class="inv-kpi-label">هزینه‌های ماه</div><div class="inv-kpi-val">${fmt(expensesTotal||0)} تومان</div></div>`)
   ].join('');
   return `
@@ -3746,6 +3817,7 @@ function renderOfficialStatementHtml(opts){
           ${statusBadgeHtml?`<div>وضعیت: ${statusBadgeHtml}</div>`:''}
         </div>
       </div>
+      ${isCancelled?'<div class="inv-cancelled-banner" role="alert">این صورت‌وضعیت لغو شده و فاقد اعتبار پرداخت است (مانده قابل پرداخت: ۰ تومان).</div>':''}
       <div class="inv-kpi-grid">${kpiBoxes}</div>
       <div class="inv-table-wrap">
         <table class="inv-table">
@@ -3776,7 +3848,7 @@ function renderOfficialStatementHtml(opts){
         <div class="inv-sum-row"><span>جمع مبلغ صورت‌وضعیت</span><b>${fmt(totalAmount)} تومان</b></div>
         ${typeof paidTotal === 'number'?`<div class="inv-sum-row"><span>دریافتی‌های ثبت‌شده مرتبط (${fmt((linkedPays||[]).length)})</span><b>${fmt(paidTotal)} تومان</b></div>`:''}
         ${typeof expensesTotal === 'number'?`<div class="inv-sum-row"><span>هزینه‌های کارگاه در ماه (بدون اثر بر سهم)</span><b>${fmt(expensesTotal)} تومان</b></div>`:''}
-        ${typeof remain === 'number'?`<div class="inv-sum-row inv-sum-total"><span>مانده قابل پرداخت</span><b>${moneyHtml(remain)}</b></div>`:''}
+        ${typeof remain === 'number'?`<div class="inv-sum-row inv-sum-total"><span>مانده قابل پرداخت</span><b>${isCancelled?'۰ تومان (لغوشده)':moneyHtml(remain)}</b></div>`:''}
       </div>
       ${(linkedPays&&linkedPays.length)?`<div class="inv-payments"><h3>پرداخت‌های متصل به این صورت‌وضعیت</h3>${linkedPays.map(p=>`<div class="recent-row">${dateHtml(p.pay_date)}<span>${esc(p.note||'')}</span><b>${fmt(p.amount)} تومان</b></div>`).join('')}</div>`:''}
       ${extraNote?`<p class="muted" style="margin-top:10px">توضیحات: ${esc(extraNote)}</p>`:''}
@@ -3794,13 +3866,11 @@ function renderOfficialStatementHtml(opts){
 window.openInvoiceDetail=id=>{
   const inv=S.invoices.find(x=>x.id===id);
   if(!inv) return;
-  const colIds=new Set((S.invoiceColumns||[]).filter(ic=>ic.invoice_id===inv.id).map(ic=>ic.column_id));
+  const bal=invoiceBalance(inv);
+  const colIds=new Set((S.invoiceColumns||[]).filter(ic=>ic.invoice_id===inv.id&&(bal.isCancelled||!ic.released_at)).map(ic=>ic.column_id));
   const cols=S.columns.filter(c=>colIds.has(c.id)).sort((a,b)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.code).localeCompare(String(b.code)));
-  const linkedPays=S.payments.filter(p=>p.invoice_id===inv.id);
-  const paidTotal=linkedPays.reduce((s,p)=>s+p.amount,0);
-  const remain=inv.total_amount-paidTotal;
   const html=renderOfficialStatementHtml({
-    titleSub:'صورت‌وضعیت رسمی اجرای ستون‌ها',
+    titleSub:bal.isCancelled?'صورت‌وضعیت لغوشده (صرفاً جهت بایگانی)':'صورت‌وضعیت رسمی اجرای ستون‌ها',
     docNo:inv.invoice_no,
     periodYm:inv.period_ym,
     projectLabel:inv.project_id?projectName(inv.project_id):'همه پروژه‌ها',
@@ -3809,11 +3879,12 @@ window.openInvoiceDetail=id=>{
     cols,
     totalCount:inv.total_count,
     totalGrams:inv.total_grams,
-    totalAmount:inv.total_amount,
-    paidTotal,
-    remain,
-    linkedPays,
-    extraNote:inv.note||''
+    totalAmount:bal.totalAmount,
+    paidTotal:bal.paidTotal,
+    remain:bal.remain,
+    linkedPays:bal.linkedPays,
+    extraNote:inv.note||'',
+    isCancelled:bal.isCancelled
   });
   openModal(html,'invoice-modal');
 };
@@ -3821,9 +3892,9 @@ window.openMonthlyStatementPrint=ym=>{
   const m=ym||reportMonth;
   const cols=S.columns.filter(c=>c.work_month===m).sort((a,b)=>String(a.work_date).localeCompare(String(b.work_date))||String(a.code).localeCompare(String(b.code)));
   const s=sums(cols);
-  const exTotal=S.expenses.filter(e=>e.exp_month===m).reduce((a,e)=>a+e.amount,0);
-  const monthPays=S.payments.filter(p=>p.pay_month===m);
-  const paidTotal=monthPays.reduce((a,p)=>a+p.amount,0);
+  const exTotal=S.expenses.filter(e=>(e.exp_month||monthOfDate(e.exp_date))===m).reduce((a,e)=>a+Number(e.amount||0),0);
+  const monthPays=S.payments.filter(p=>(p.pay_month||monthOfDate(p.pay_date))===m);
+  const paidTotal=monthPays.reduce((a,p)=>a+Number(p.amount||0),0);
   const remain=s.amount-paidTotal;
   const html=renderOfficialStatementHtml({
     titleSub:'صورت‌وضعیت رسمی ماهانه اجرای ستون‌ها',
@@ -3854,11 +3925,11 @@ function invoicesPage(){
   <label for="invSentDate">تاریخ ارسال</label><div class="date-field"><input id="invSentDate" name="sent_date" dir="ltr" value="${dateInputVal(todayJalali())}">${datePickBtn('date',false)}</div>
   <p class="muted">ستون‌های همان ماه که در صورت‌وضعیت دیگری نیستند خودکار انتخاب می‌شوند.</p>
   <button class="primary">ساخت صورت‌وضعیت</button></form>`:''}
-  ${S.invoices.map(i=>`<div class="card"><h2>شماره ${esc(datePlain(i.invoice_no))} — ${dateHtml(i.period_ym)}</h2>
-  <p><span class="badge badge-invoice-${esc(i.status)}">${status[i.status]}</span> ${i.project_id?esc(projectName(i.project_id)):'همه پروژه‌ها'}<br>${fmt(i.total_count)} ستون • ${kg(i.total_grams)} کیلو • <b>${fmt(i.total_amount)} تومان</b></p>
+  ${S.invoices.map(i=>{const bal=invoiceBalance(i);return `<div class="card"><h2>شماره ${esc(datePlain(i.invoice_no))} — ${dateHtml(i.period_ym)}</h2>
+  <p><span class="badge badge-invoice-${esc(i.status)}">${status[i.status]}</span> ${i.project_id?esc(projectName(i.project_id)):'همه پروژه‌ها'}<br>${fmt(i.total_count)} ستون • ${kg(i.total_grams)} کیلو • <b>${fmt(bal.totalAmount)} تومان</b><br><span class="muted">${bal.isCancelled?'مانده قابل پرداخت: ۰ تومان (لغوشده)':'دریافتی: '+fmt(bal.paidTotal)+' تومان • مانده قابل پرداخت: '+moneyHtml(bal.remain)}</span></p>
   <div class="row no-print" style="margin-bottom:${isAdmin()?8:0}px"><button class="primary btn-with-ic" data-ui="click:openInvoiceDetail" data-ui-args="${esc(JSON.stringify([i.id]))}">${svgIcon('print','btn-ic')}<span>چاپ / ذخیره PDF رسمی</span></button></div>
   ${isAdmin()?(()=>{const next={draft:['sent','cancelled'],sent:['approved','cancelled'],approved:['paid','cancelled'],paid:[],cancelled:[]}[i.status]||[];const opts=[i.status,...next];return `<div class="row no-print"><select ${next.length?'':'disabled'} data-ui="change:uiInvoiceStatus" data-ui-bind="value" data-ui-args="${esc(JSON.stringify([i.id, todayJalali()]))}">${opts.map(v=>`<option value="${v}" ${i.status===v?'selected':''}>${status[v]||v}</option>`).join('')}</select>
-  <button class="danger fixed" data-ui="click:confirmAction" data-ui-args="${esc(JSON.stringify(['invoice.delete', i.id, 'صورت‌وضعیت حذف شود؟']))}">حذف</button></div>`;})():''}</div>`).join('')||emptyState('هنوز صورت‌وضعیتی ساخته نشده است.')}
+  <button class="danger fixed" data-ui="click:confirmAction" data-ui-args="${esc(JSON.stringify(['invoice.delete', i.id, 'صورت‌وضعیت حذف شود؟']))}">حذف</button></div>`;})():''}</div>`;}).join('')||emptyState('هنوز صورت‌وضعیتی ساخته نشده است.')}
   </main>`;
 }
 window.editPayment=id=>{editingPaymentId=id;render();try{window.scrollTo({top:0,left:0,behavior:'instant'});}catch{window.scrollTo(0,0);}};
@@ -4218,7 +4289,7 @@ function bindForms(){
       for(const k of ['price','amount','expected_count','count','start','partner_slot','is_active']) if(data[k]!==undefined&&data[k]!=='')data[k]=num(data[k]);
       if(data.weight_kg!==undefined)data.weight_kg=num(data.weight_kg);
       for(const k of ['phase_id','priority_id','project_id','invoice_id']) if(data[k]==='')data[k]=null;
-      const btn=form.querySelector('button[type=submit],button.primary,button'); const btnHtml=btn?btn.innerHTML:''; if(btn){btn.disabled=true;btn.textContent='در حال ثبت…';}
+      const btn=form.querySelector('button[type="submit"],button.primary:not([type="button"]),button:not([type="button"])'); const btnHtml=btn?btn.innerHTML:''; if(btn){btn.disabled=true;btn.textContent='در حال ثبت…';}
       const hasPendingPhotos=form.dataset.action==='column.create'&&pendingColumnPhotos.length>0;
       try{
         const res=await action(form.dataset.action,data,{suppressSuccessToast:hasPendingPhotos,backgroundLoad:form.dataset.action==='column.create'});
@@ -4280,7 +4351,8 @@ function bindForms(){
       $('#app').innerHTML=offlineBanner()+registerPage(editObj,draft);
       bindForms();
     };
-    const updateLive=()=>{const p=S.projects.find(x=>x.id===cp.value);const w=num(document.querySelector('[name=weight_kg]')?.value||0);$('#liveAmount').textContent=p&&w?fmt(Math.round(w*p.price_per_kg))+' تومان':'—';};
+    const editColOrig=editColId?S.columns.find(x=>x.id===editColId):null;
+    const updateLive=()=>{const p=findProject(cp.value);const rate=(editColOrig&&cp.value===editColOrig.project_id)?Number(editColOrig.price_per_kg||0):Number(p?.price_per_kg||0);const w=num(document.querySelector('[name=weight_kg]')?.value||0);$('#liveAmount').textContent=rate&&w?fmt(Math.round(w*rate))+' تومان':'—';};
     cp.onchange=()=>{cph.innerHTML='<option value="">بدون فاز</option>'+options(S.phases.filter(p=>p.project_id===cp.value));cpr.innerHTML='<option value="">بدون اولویت</option>';if(prioBox)prioBox.hidden=true;updateLive();};
     cph.onchange=()=>{cpr.innerHTML='<option value="">بدون اولویت</option>'+options(S.priorities.filter(p=>p.phase_id===cph.value));if(prioBox&&!cph.value)prioBox.hidden=true;};
     document.querySelector('[name=weight_kg]').oninput=updateLive; updateLive();

@@ -1229,7 +1229,8 @@ body.rd #bottomNav button[data-nav-id="register"] .nav-ic{width:56px;height:56px
 html[data-theme="dark"] body.rd #bottomNav button[data-nav-id="register"] .nav-ic{box-shadow:0 8px 20px rgba(255,122,26,.35)}
 body.rd #bottomNav button[data-nav-id="register"].active{color:var(--accent-text)!important}
 @media (min-width:1024px){body.rd{padding-bottom:164px!important}body.rd #bottomNav{max-width:680px;margin:0 auto}}
-@media print{body.rd{background:#fff!important;color:#000!important;padding-bottom:0!important}body.rd .card{background:#fff!important;border-color:#ccc!important}}
+.inv-cancelled-banner{margin:12px 0;padding:10px 14px;border-radius:12px;border:2px solid var(--danger-border,#ef4444);background:var(--danger-soft,rgba(239,68,68,.12));color:var(--danger-text,#b91c1c);font-weight:800;text-align:center}
+@media print{html,body,body.rd,html[data-theme="dark"] body.rd{--bg:#fff;--surface:#fff;--surface-2:#f5f5f5;--text:#000;--text-2:#111;--muted:#333;--border:#bbb;background:#fff!important;color:#000!important;padding-bottom:0!important}body.rd .card,.card{background:#fff!important;color:#000!important;border-color:#bbb!important}.muted,.inv-kpi-label,.inv-sub,.inv-meta,.inv-sign-line{color:#333!important}.inv-cancelled-banner{background:#fff!important;color:#991b1b!important;border:2px solid #991b1b!important}}
 
 
 /* Admin preview channel: small «نسخه آزمایشی» badge in the page header and the

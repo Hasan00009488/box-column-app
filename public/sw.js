@@ -64,10 +64,31 @@ function timeout(ms) {
   return new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms));
 }
 
-// Copy into a fresh, non-redirected 200 response.
+const PRESERVED_SECURITY_HEADERS = [
+  'content-security-policy',
+  'content-security-policy-report-only',
+  'x-content-type-options',
+  'x-frame-options',
+  'referrer-policy',
+  'permissions-policy',
+  'strict-transport-security',
+  'vary'
+];
+
+// Copy into a fresh, non-redirected 200 response while preserving CSP & security headers.
 async function plainHtml(res) {
   const body = await res.clone().arrayBuffer();
-  return new Response(body, { status: 200, statusText: 'OK', headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+  const headers = new Headers({
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-cache'
+  });
+  if (res && res.headers) {
+    for (const h of PRESERVED_SECURITY_HEADERS) {
+      const v = res.headers.get(h);
+      if (v) headers.set(h, v);
+    }
+  }
+  return new Response(body, { status: 200, statusText: 'OK', headers });
 }
 
 async function cachedShell() {
@@ -111,11 +132,14 @@ async function refreshShell(request) {
       await cache.delete(PREVIEW_FLAG).catch(() => {});
       await cache.put('/', await plainHtml(res)).catch(() => {});
     } else {
-      // Mark this browser session as preview-active and drop any cached stable/preview
-      // root document so subsequent normal reloads always hit the network first.
+      // Mark this browser session as preview-active so online navigations go
+      // network-first, while keeping any valid stable '/' shell intact as an
+      // offline fallback (only delete cached root if it was preview HTML).
       await cache.put(PREVIEW_FLAG, new Response('1', { headers: { 'content-type': 'text/plain' } })).catch(() => {});
-      await cache.delete('/').catch(() => {});
-      await cache.delete('/index.html').catch(() => {});
+      if (await cachedShellIsPreview()) {
+        await cache.delete('/').catch(() => {});
+        await cache.delete('/index.html').catch(() => {});
+      }
     }
   }
   return res;
@@ -179,7 +203,8 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  // Never cache any API endpoint (especially sensitive /api/backups and /api/events).
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/api/backups') || url.pathname.startsWith('/api/events')) return;
   if (url.pathname.endsWith('.apk')) return;
   // Preview assets are session-gated. Never satisfy them from the stable cache,
   // or a 200 cached while preview was on could bypass the later 403.
@@ -258,11 +283,25 @@ self.addEventListener('message', event => {
       const cache = await caches.open(CACHE);
       if (event.data.enabled) {
         await cache.put(PREVIEW_FLAG, new Response('1', { headers: { 'content-type': 'text/plain' } })).catch(() => {});
-        await cache.delete('/').catch(() => {});
-        await cache.delete('/index.html').catch(() => {});
+        if (await cachedShellIsPreview()) {
+          await cache.delete('/').catch(() => {});
+          await cache.delete('/index.html').catch(() => {});
+        }
       } else {
         await cache.delete(PREVIEW_FLAG).catch(() => {});
       }
+    })());
+  }
+  if (event.data && event.data.type === 'CLEAR_USER_CACHES') {
+    event.waitUntil((async () => {
+      const cache = await caches.open(CACHE);
+      await cache.delete(PREVIEW_FLAG).catch(() => {});
+      if (await cachedShellIsPreview()) {
+        await cache.delete('/').catch(() => {});
+        await cache.delete('/index.html').catch(() => {});
+      }
+      const keys = await caches.keys().catch(() => []);
+      await Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k).catch(() => {})));
     })());
   }
 });
