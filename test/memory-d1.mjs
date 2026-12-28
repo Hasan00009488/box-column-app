@@ -79,7 +79,15 @@ export function createMemoryDb() {
     if (orParts.length > 1) return { value: orParts.some((p) => truth(evalExpr(p, row, args, idx).value)) ? 1 : 0 };
     const andParts = splitKeyword(expr, 'AND');
     if (andParts.length > 1) return { value: andParts.every((p) => truth(evalExpr(p, row, args, idx).value)) ? 1 : 0 };
-    let m = /^(.+?)\s+IS\s+NOT\s+NULL$/i.exec(expr);
+    let m = /^(.+?)\s+(NOT\s+)?IN\s*\(\s*(SELECT\s+[\s\S]+)\)$/i.exec(expr);
+    if (m) {
+      const val = evalExpr(m[1], row, args, idx).value;
+      const subRes = runSql(m[3], []);
+      const set = new Set((subRes.rows || []).map((r) => Object.values(r)[0]));
+      const found = set.has(val);
+      return { value: (m[2] ? !found : found) ? 1 : 0 };
+    }
+    m = /^(.+?)\s+IS\s+NOT\s+NULL$/i.exec(expr);
     if (m) return { value: evalExpr(m[1], row, args, idx).value != null ? 1 : 0 };
     m = /^(.+?)\s+IS\s+NULL$/i.exec(expr);
     if (m) return { value: evalExpr(m[1], row, args, idx).value == null ? 1 : 0 };
@@ -345,6 +353,12 @@ export function createMemoryDb() {
     m = /^SELECT\s+([\s\S]+?)\s+FROM\s+([\s\S]+)$/i.exec(sql);
     if (m) {
       let rest = m[2];
+      let limit = null;
+      const lm = /\s+LIMIT\s+(\d+)\s*$/i.exec(rest);
+      if (lm) {
+        limit = Number(lm[1]);
+        rest = rest.slice(0, lm.index);
+      }
       let where = '';
       let order = '';
       const wm = /\s+WHERE\s+/i.exec(rest);
@@ -388,6 +402,7 @@ export function createMemoryDb() {
           return 0;
         });
       }
+      if (limit != null) rows = rows.slice(0, limit);
       return { kind: 'select', rows: rows.map((row) => project(m[1], row)) };
     }
     throw new Error('unsupported sql: ' + sql.slice(0, 180));

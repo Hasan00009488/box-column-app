@@ -204,7 +204,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   // Never cache any API endpoint (especially sensitive /api/backups and /api/events).
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/api/backups') || url.pathname.startsWith('/api/events')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/api/investments') || url.pathname.startsWith('/api/backups') || url.pathname.startsWith('/api/events')) return;
   if (url.pathname.endsWith('.apk')) return;
   // Preview assets are session-gated. Never satisfy them from the stable cache,
   // or a 200 cached while preview was on could bypass the later 403.

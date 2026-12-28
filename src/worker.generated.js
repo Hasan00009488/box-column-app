@@ -73,7 +73,7 @@ var SESSION_TOUCH_MS = 5 * 60 * 1e3;
 var SESSION_COOKIE = "__Host-box-session";
 // Preview channel: a server-side, per-session beta shell for the admin only.
 // The stable shell stays at version "79"; the preview overlay has its own version.
-var PREVIEW_VERSION = "79-preview.7";
+var PREVIEW_VERSION = "79-preview.8";
 var PREVIEW_ASSET_PREFIX = "/__preview/";
 var enc = new TextEncoder();
 function bytesToBase64Url(bytes) {
@@ -263,7 +263,7 @@ var json = /* @__PURE__ */ __name((data, status = 200, extraHeaders = {}) => new
 var now = /* @__PURE__ */ __name(() => Date.now(), "now");
 var uid = /* @__PURE__ */ __name(() => crypto.randomUUID(), "uid");
 var TABLES = ["users", "projects", "phases", "priorities", "box_columns", "company_payments", "partner_payouts", "expenses", "attendance", "daily_notes", "invoices", "invoice_columns"];
-var OPTIONAL_BACKUP_TABLES = ["support_tickets", "project_parts"];
+var OPTIONAL_BACKUP_TABLES = ["support_tickets", "project_parts", "investment_assets", "investment_asset_partner_txns", "investment_asset_expenses"];
 var AUTO_BACKUP_THROTTLE_MS = 5 * 60 * 1e3;
 var RESTORE_CHUNK_SIZE = 50;
 // v40: stay safely below D1's 2,000,000-byte maximum row size for backups.payload.
@@ -434,6 +434,929 @@ async function ensureProjectPartsTable(env) {
   projectPartsTableReady = true;
 }
 __name(ensureProjectPartsTable, "ensureProjectPartsTable");
+
+// --- Investment Assets Module (Phase 1: Admin + Preview Channel only) ---
+var INV_HEADERS = { "cache-control": "private, no-store", "vary": "Cookie" };
+var INV_MAX_AMOUNT = 1000000000000;
+var INV_MAX_PHOTOS_PER_ASSET = 10;
+var INV_ASSET_TYPES = /* @__PURE__ */ new Set(["car", "land", "other"]);
+var INV_STATUSES = /* @__PURE__ */ new Set(["active", "sold", "archived"]);
+var INV_PAYERS = /* @__PURE__ */ new Set(["shared", "company", "partner1", "partner2", "partner3"]);
+var INV_SETTLEMENT_STATUSES = /* @__PURE__ */ new Set(["none", "pending", "partial", "settled"]);
+var INV_META_ALLOWLIST = {
+  car: ["brand", "model", "year", "mileage", "color", "plate", "vin", "gearbox", "fuel", "custom_type_label"],
+  land: ["area_sqm", "location", "usage_type", "deed_status", "registry_no", "dimensions", "custom_type_label"],
+  other: ["custom_type_label"]
+};
+var investmentAssetTablesReady = new WeakSet();
+async function ensureInvestmentAssetTables(env) {
+  if (!env || !env.DB) return;
+  if (investmentAssetTablesReady.has(env.DB)) return;
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS investment_assets (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      asset_type TEXT NOT NULL DEFAULT 'other' CHECK(length(asset_type) BETWEEN 1 AND 40),
+      status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','sold','archived')),
+      purchase_price INTEGER CHECK(purchase_price IS NULL OR purchase_price >= 0),
+      purchase_date TEXT,
+      seller TEXT NOT NULL DEFAULT '',
+      purchase_note TEXT NOT NULL DEFAULT '',
+      sale_price INTEGER CHECK(sale_price IS NULL OR sale_price >= 0),
+      sale_fees INTEGER NOT NULL DEFAULT 0 CHECK(sale_fees >= 0),
+      sale_date TEXT,
+      buyer TEXT NOT NULL DEFAULT '',
+      sale_note TEXT NOT NULL DEFAULT '',
+      sale_snapshot_json TEXT,
+      settlement_status TEXT NOT NULL DEFAULT 'none' CHECK(settlement_status IN ('none','pending','partial','settled')),
+      meta_json TEXT NOT NULL DEFAULT '{}',
+      note TEXT NOT NULL DEFAULT '',
+      created_by TEXT,
+      updated_by TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_assets_status ON investment_assets(status, deleted_at)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_assets_type ON investment_assets(asset_type, deleted_at)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS investment_asset_partner_txns (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NOT NULL REFERENCES investment_assets(id) ON DELETE CASCADE,
+      partner_slot INTEGER NOT NULL CHECK(partner_slot IN (1,2,3)),
+      kind TEXT NOT NULL CHECK(kind IN ('deposit','withdrawal')),
+      amount INTEGER NOT NULL CHECK(amount > 0),
+      txn_date TEXT NOT NULL,
+      txn_month TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_by TEXT,
+      updated_by TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_txns_asset_slot ON investment_asset_partner_txns(asset_id, partner_slot, deleted_at)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_txns_date ON investment_asset_partner_txns(txn_date)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS investment_asset_expenses (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NOT NULL REFERENCES investment_assets(id) ON DELETE CASCADE,
+      category TEXT NOT NULL DEFAULT '',
+      amount INTEGER NOT NULL CHECK(amount > 0),
+      exp_date TEXT NOT NULL,
+      exp_month TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      payer TEXT NOT NULL DEFAULT 'shared' CHECK(payer IN ('shared','company','partner1','partner2','partner3')),
+      receipt_note TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      created_by TEXT,
+      updated_by TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_exp_asset ON investment_asset_expenses(asset_id, deleted_at)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_exp_date ON investment_asset_expenses(exp_date)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS investment_asset_photos (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NOT NULL,
+      storage_type TEXT NOT NULL DEFAULT 'd1',
+      r2_key TEXT,
+      mime_type TEXT NOT NULL,
+      data_base64 TEXT,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      caption TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_cover INTEGER NOT NULL DEFAULT 0 CHECK(is_cover IN (0,1)),
+      created_at TEXT NOT NULL,
+      created_by TEXT
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_photos_asset ON investment_asset_photos(asset_id, sort_order, created_at)"),
+    env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS uq_inv_photos_cover ON investment_asset_photos(asset_id) WHERE is_cover=1")
+  ]);
+  investmentAssetTablesReady.add(env.DB);
+}
+__name(ensureInvestmentAssetTables, "ensureInvestmentAssetTables");
+
+function invJson(data, status = 200) {
+  return json(data, status, INV_HEADERS);
+}
+__name(invJson, "invJson");
+
+function invNormalizeDigits(s) {
+  return String(s ?? "")
+    .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06F0))
+    .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660));
+}
+__name(invNormalizeDigits, "invNormalizeDigits");
+
+function invIntAmount(v, label, { allowZero = false, allowNull = false } = {}) {
+  if (v === null || v === undefined || v === "") {
+    if (allowNull) return null;
+    if (allowZero) return 0;
+    throw httpError(`${label} الزامی است`, 400);
+  }
+  let n;
+  if (typeof v === "number") {
+    n = v;
+  } else if (typeof v === "string") {
+    const norm = invNormalizeDigits(v).trim();
+    const hasSep = /[,\u066C\u060C]/.test(norm);
+    if (hasSep && !/^\d{1,3}(?:[,\u066C]\d{3})+$/.test(norm)) {
+      throw httpError(`${label} باید عدد صحیح نامنفی باشد (ممیز اعشاری مجاز نیست)`, 400);
+    }
+    const clean = norm.replace(/[\s,\u066C]/g, "");
+    if (!/^\d+$/.test(clean)) throw httpError(`${label} باید عدد صحیح نامنفی باشد`, 400);
+    n = Number(clean);
+  } else {
+    throw httpError(`${label} معتبر نیست`, 400);
+  }
+  if (!Number.isSafeInteger(n)) throw httpError(`${label} باید عدد صحیح معتبر باشد`, 400);
+  if (allowZero ? n < 0 : n <= 0) throw httpError(`${label} باید ${allowZero ? "نامنفی" : "بیشتر از صفر"} باشد`, 400);
+  if (n > INV_MAX_AMOUNT) throw httpError(`${label} از سقف مجاز بیشتر است`, 400);
+  return n;
+}
+__name(invIntAmount, "invIntAmount");
+
+function invDate(v, label, { required = true } = {}) {
+  if (v === null || v === undefined || String(v).trim() === "") {
+    if (!required) return null;
+    throw httpError(`${label} الزامی است`, 400);
+  }
+  const s = invNormalizeDigits(String(v).trim());
+  if (!isValidJalaliDate(s)) throw httpError(`${label} تاریخ شمسی معتبر نیست`, 400);
+  return s;
+}
+__name(invDate, "invDate");
+
+function invSlot(v) {
+  const n = typeof v === "string" ? Number(invNormalizeDigits(v).trim()) : Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 3) throw httpError("شماره شریک باید ۱، ۲ یا ۳ باشد", 400);
+  return n;
+}
+__name(invSlot, "invSlot");
+
+function invText(v, maxLen, label, { required = false } = {}) {
+  const s = String(v ?? "").trim();
+  if (required && !s) throw httpError(`${label} الزامی است`, 400);
+  if (s.length > maxLen) throw httpError(`${label} نباید بیشتر از ${maxLen} کاراکتر باشد`, 400);
+  return s;
+}
+__name(invText, "invText");
+
+function invSanitizeMeta(assetType, rawMeta) {
+  if (rawMeta === null || rawMeta === undefined || rawMeta === "") return "{}";
+  let obj = rawMeta;
+  if (typeof rawMeta === "string") {
+    try { obj = JSON.parse(rawMeta); } catch { throw httpError("ساختار مشخصات اختصاصی معتبر نیست", 400); }
+  }
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+    throw httpError("ساختار مشخصات اختصاصی باید یک شیء معتبر باشد", 400);
+  }
+  const allowed = new Set(INV_META_ALLOWLIST[assetType] || INV_META_ALLOWLIST.other);
+  const clean = {};
+  for (const key of allowed) {
+    if (!Object.prototype.hasOwnProperty.call(obj, key)) continue;
+    const val = obj[key];
+    if (val === null || val === undefined || val === "") continue;
+    if (key === "year") {
+      const y = Number(invNormalizeDigits(String(val)).trim());
+      if (!Number.isInteger(y) || !((y >= 1300 && y <= 1500) || (y >= 1900 && y <= 2100))) {
+        throw httpError("سال ساخت معتبر نیست", 400);
+      }
+      clean.year = y;
+    } else if (key === "mileage") {
+      const km = Number(invNormalizeDigits(String(val)).replace(/[\s,\u066C]/g, "").trim());
+      if (!Number.isInteger(km) || km < 0 || km > 10000000) throw httpError("کارکرد خودرو معتبر نیست", 400);
+      clean.mileage = km;
+    } else if (key === "area_sqm") {
+      const area = Number(invNormalizeDigits(String(val)).replace(/[\s,\u066C]/g, "").trim());
+      if (!Number.isFinite(area) || area <= 0 || area > 100000000) throw httpError("متراژ زمین معتبر نیست", 400);
+      clean.area_sqm = Math.round(area * 100) / 100;
+    } else if (typeof val === "string") {
+      const t = val.trim();
+      if (t.length > 120) throw httpError(`مقدار فیلد ${key} بیش از حد طولانی است`, 400);
+      if (t) clean[key] = t;
+    } else if (typeof val === "number" && Number.isFinite(val)) {
+      clean[key] = val;
+    } else if (typeof val === "boolean") {
+      clean[key] = val;
+    } else {
+      throw httpError(`مقدار فیلد ${key} معتبر نیست`, 400);
+    }
+  }
+  if (Array.isArray(obj.custom_fields)) {
+    if (obj.custom_fields.length > 10) throw httpError("حداکثر ۱۰ مشخصه سفارشی مجاز است", 400);
+    const cf = [];
+    for (const item of obj.custom_fields) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) throw httpError("ساختار مشخصه سفارشی معتبر نیست", 400);
+      const label = String(item.label ?? "").trim();
+      const value = String(item.value ?? "").trim();
+      if (!label && !value) continue;
+      if (!label || label.length > 80 || value.length > 120) {
+        throw httpError("عنوان و مقدار مشخصه سفارشی معتبر نیست", 400);
+      }
+      cf.push({ label, value });
+    }
+    if (cf.length) clean.custom_fields = cf;
+  }
+  const serialized = JSON.stringify(clean);
+  if (new TextEncoder().encode(serialized).byteLength > 4096) {
+    throw httpError("حجم مشخصات اختصاصی بیش از ۴ کیلوبایت است", 400);
+  }
+  return serialized;
+}
+__name(invSanitizeMeta, "invSanitizeMeta");
+
+function detectImageMagicBytes(bytes) {
+  if (!bytes || bytes.length < 3) return null;
+  if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return "image/jpeg";
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47 &&
+    bytes[4] === 0x0D && bytes[5] === 0x0A && bytes[6] === 0x1A && bytes[7] === 0x0A
+  ) return "image/png";
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) return "image/webp";
+  return null;
+}
+__name(detectImageMagicBytes, "detectImageMagicBytes");
+
+function invSplitProportional(netProfit, capitals) {
+  if (!Array.isArray(capitals) || capitals.length !== 3) {
+    throw httpError("آرایه سرمایه شرکا معتبر نیست", 400);
+  }
+  const totalC = capitals.reduce((acc, c) => acc + BigInt(Math.trunc(Number(c) || 0)), 0n);
+  if (totalC <= 0n) throw httpError("سرمایه کل دارایی باید بیشتر از صفر باشد", 400);
+  const pBig = BigInt(Math.trunc(Number(netProfit) || 0));
+  const sign = pBig < 0n ? -1n : 1n;
+  const absP = pBig < 0n ? -pBig : pBig;
+  const items = capitals.map((c, idx) => {
+    const ci = BigInt(Math.trunc(Number(c) || 0));
+    if (ci <= 0n) return { idx, ci: 0n, base: 0n, rem: -1n };
+    const num = absP * ci;
+    return { idx, ci, base: num / totalC, rem: num % totalC };
+  });
+  const sumBase = items.reduce((acc, x) => acc + x.base, 0n);
+  const leftover = Number(absP - sumBase);
+  const active = items
+    .filter((x) => x.ci > 0n)
+    .sort((a, b) => (b.rem > a.rem ? 1 : b.rem < a.rem ? -1 : b.ci > a.ci ? 1 : b.ci < a.ci ? -1 : a.idx - b.idx));
+  for (let i = 0; i < leftover; i++) active[i].base += 1n;
+  return items.map((x) => (x.ci > 0n ? Number(sign * x.base) : 0));
+}
+__name(invSplitProportional, "invSplitProportional");
+
+function computeInvestmentSaleSnapshot(salePrice, saleFees, capitals, poolExpenses) {
+  const totalCapital = capitals[0] + capitals[1] + capitals[2];
+  if (totalCapital <= 0) throw httpError("برای ثبت فروش، مجموع سرمایه شرکا باید بیشتر از صفر باشد", 400);
+  const costBasis = totalCapital + poolExpenses;
+  const netProceeds = salePrice - saleFees - poolExpenses;
+  const netProfit = netProceeds - totalCapital;
+  const profitShares = invSplitProportional(netProfit, capitals);
+  const settlements = capitals.map((c, idx) => (c > 0 ? c + profitShares[idx] : 0));
+  const sharesPct = capitals.map((c) => (c > 0 ? Math.round((c / totalCapital) * 10000) / 100 : 0));
+  const roiPct = costBasis > 0 ? Math.round((netProfit / costBasis) * 10000) / 100 : 0;
+  return {
+    sale_price: salePrice,
+    sale_fees: saleFees,
+    pool_expenses: poolExpenses,
+    total_capital: totalCapital,
+    cost_basis: costBasis,
+    net_proceeds: netProceeds,
+    net_profit: netProfit,
+    roi_pct: roiPct,
+    capitals: [...capitals],
+    shares_pct: sharesPct,
+    profit_shares: profitShares,
+    settlements
+  };
+}
+__name(computeInvestmentSaleSnapshot, "computeInvestmentSaleSnapshot");
+
+function computeInvestmentAssetSummary(asset, txns, expenses, photos) {
+  const activeTxns = (txns || []).filter((t) => !t.deleted_at);
+  const activeExpenses = (expenses || []).filter((e) => !e.deleted_at);
+  const photoList = photos || [];
+  const deposits = [0, 0, 0];
+  const withdrawals = [0, 0, 0];
+  const partnerExpenses = [0, 0, 0];
+  let poolExpenses = 0;
+
+  for (const t of activeTxns) {
+    const idx = Number(t.partner_slot) - 1;
+    if (idx < 0 || idx > 2) continue;
+    const amt = Number(t.amount) || 0;
+    if (t.kind === "deposit") deposits[idx] += amt;
+    else if (t.kind === "withdrawal") withdrawals[idx] += amt;
+  }
+  for (const e of activeExpenses) {
+    const amt = Number(e.amount) || 0;
+    if (e.payer === "partner1") partnerExpenses[0] += amt;
+    else if (e.payer === "partner2") partnerExpenses[1] += amt;
+    else if (e.payer === "partner3") partnerExpenses[2] += amt;
+    else poolExpenses += amt;
+  }
+
+  const capitals = [0, 1, 2].map((i) => deposits[i] + partnerExpenses[i] - withdrawals[i]);
+  const totalCapital = capitals[0] + capitals[1] + capitals[2];
+  const partnerExpensesTotal = partnerExpenses[0] + partnerExpenses[1] + partnerExpenses[2];
+  const totalExpenses = poolExpenses + partnerExpensesTotal;
+  const costBasis = totalCapital + poolExpenses;
+  const sharesPct = capitals.map((c) => (totalCapital > 0 && c > 0 ? Math.round((c / totalCapital) * 10000) / 100 : 0));
+
+  let saleSummary = null;
+  if (asset.status === "sold") {
+    if (asset.sale_snapshot_json) {
+      try {
+        saleSummary = JSON.parse(asset.sale_snapshot_json);
+      } catch {
+        saleSummary = null;
+      }
+    }
+    if (!saleSummary && totalCapital > 0 && asset.sale_price != null) {
+      saleSummary = computeInvestmentSaleSnapshot(
+        Number(asset.sale_price) || 0,
+        Number(asset.sale_fees) || 0,
+        capitals,
+        poolExpenses
+      );
+    }
+  }
+
+  const coverPhoto = photoList.find((ph) => Number(ph.is_cover) === 1) || photoList[0] || null;
+  return {
+    deposits,
+    withdrawals,
+    partner_expenses: partnerExpenses,
+    capitals,
+    total_capital: totalCapital,
+    pool_expenses: poolExpenses,
+    partner_expenses_total: partnerExpensesTotal,
+    total_expenses: totalExpenses,
+    cost_basis: costBasis,
+    shares_pct: sharesPct,
+    sale_summary: saleSummary,
+    photo_count: photoList.length,
+    cover_photo_id: coverPhoto ? coverPhoto.id : null
+  };
+}
+__name(computeInvestmentAssetSummary, "computeInvestmentAssetSummary");
+
+function computeInvestmentDashboard(enrichedAssets) {
+  let engagedCapital = 0;
+  let totalCostBasisActive = 0;
+  let realizedProfit = 0;
+  let activeCount = 0;
+  let soldCount = 0;
+  let archivedCount = 0;
+  const perPartner = [1, 2, 3].map((slot) => ({
+    partner_slot: slot,
+    engaged_capital: 0,
+    realized_profit: 0,
+    settlement_total: 0,
+    active_assets_count: 0,
+    sold_assets_count: 0
+  }));
+
+  for (const a of enrichedAssets) {
+    const s = a.summary;
+    if (a.status === "active") {
+      activeCount++;
+      engagedCapital += s.total_capital;
+      totalCostBasisActive += s.cost_basis;
+      for (let i = 0; i < 3; i++) {
+        if (s.capitals[i] > 0) {
+          perPartner[i].engaged_capital += s.capitals[i];
+          perPartner[i].active_assets_count++;
+        }
+      }
+    } else if (a.status === "sold") {
+      soldCount++;
+      const ss = s.sale_summary;
+      if (ss) {
+        realizedProfit += ss.net_profit;
+        for (let i = 0; i < 3; i++) {
+          perPartner[i].realized_profit += ss.profit_shares[i] || 0;
+          perPartner[i].settlement_total += ss.settlements[i] || 0;
+          if ((ss.capitals && ss.capitals[i] > 0) || s.capitals[i] > 0) {
+            perPartner[i].sold_assets_count++;
+          }
+        }
+      }
+    } else if (a.status === "archived") {
+      archivedCount++;
+    }
+  }
+
+  return {
+    engaged_capital: engagedCapital,
+    total_cost_basis_active: totalCostBasisActive,
+    realized_profit: realizedProfit,
+    active_count: activeCount,
+    sold_count: soldCount,
+    archived_count: archivedCount,
+    total_count: enrichedAssets.length,
+    per_partner: perPartner
+  };
+}
+__name(computeInvestmentDashboard, "computeInvestmentDashboard");
+
+async function loadInvestmentPartnerNames(env) {
+  const rows = await all(env, "SELECT partner_slot, display_name FROM users WHERE partner_slot IS NOT NULL AND is_active=1");
+  const names = { 1: "شریک ۱", 2: "شریک ۲", 3: "شریک ۳" };
+  for (const r of rows) {
+    const s = Number(r.partner_slot);
+    if (s >= 1 && s <= 3 && r.display_name) names[s] = r.display_name;
+  }
+  return names;
+}
+__name(loadInvestmentPartnerNames, "loadInvestmentPartnerNames");
+
+function formatInvestmentAssetRow(row, txns, expenses, photos) {
+  let meta = {};
+  try { meta = JSON.parse(row.meta_json || "{}"); } catch { meta = {}; }
+  const formattedPhotos = (photos || []).map((ph) => ({
+    id: ph.id,
+    asset_id: ph.asset_id,
+    mime_type: ph.mime_type,
+    size_bytes: ph.size_bytes,
+    caption: ph.caption || "",
+    sort_order: Number(ph.sort_order) || 0,
+    is_cover: Number(ph.is_cover) ? 1 : 0,
+    created_at: ph.created_at,
+    created_by: ph.created_by,
+    url: "/api/investments/photos/" + encodeURIComponent(ph.id)
+  }));
+  const summary = computeInvestmentAssetSummary(row, txns, expenses, formattedPhotos);
+  return {
+    ...row,
+    meta,
+    txns: txns || [],
+    expenses: expenses || [],
+    photos: formattedPhotos,
+    summary
+  };
+}
+__name(formatInvestmentAssetRow, "formatInvestmentAssetRow");
+
+async function loadSingleInvestmentAsset(env, assetId) {
+  const asset = await env.DB.prepare("SELECT * FROM investment_assets WHERE id=? AND deleted_at IS NULL").bind(assetId).first();
+  if (!asset) return null;
+  const [txns, expenses, photos] = await Promise.all([
+    all(env, "SELECT * FROM investment_asset_partner_txns WHERE asset_id=? AND deleted_at IS NULL ORDER BY txn_date DESC, created_at DESC", assetId),
+    all(env, "SELECT * FROM investment_asset_expenses WHERE asset_id=? AND deleted_at IS NULL ORDER BY exp_date DESC, created_at DESC", assetId),
+    all(env, "SELECT id,asset_id,mime_type,size_bytes,caption,sort_order,is_cover,created_at,created_by FROM investment_asset_photos WHERE asset_id=? ORDER BY sort_order ASC, created_at ASC", assetId)
+  ]);
+  return formatInvestmentAssetRow(asset, txns, expenses, photos);
+}
+__name(loadSingleInvestmentAsset, "loadSingleInvestmentAsset");
+
+async function loadAllInvestmentAssets(env) {
+  const [assets, txns, expenses, photos, partnerNames] = await Promise.all([
+    all(env, "SELECT * FROM investment_assets WHERE deleted_at IS NULL ORDER BY created_at DESC"),
+    all(env, "SELECT * FROM investment_asset_partner_txns WHERE deleted_at IS NULL ORDER BY txn_date DESC, created_at DESC"),
+    all(env, "SELECT * FROM investment_asset_expenses WHERE deleted_at IS NULL ORDER BY exp_date DESC, created_at DESC"),
+    all(env, "SELECT id,asset_id,mime_type,size_bytes,caption,sort_order,is_cover,created_at,created_by FROM investment_asset_photos ORDER BY sort_order ASC, created_at ASC"),
+    loadInvestmentPartnerNames(env)
+  ]);
+  const txnsByAsset = new Map();
+  for (const t of txns) {
+    if (!txnsByAsset.has(t.asset_id)) txnsByAsset.set(t.asset_id, []);
+    txnsByAsset.get(t.asset_id).push(t);
+  }
+  const expByAsset = new Map();
+  for (const e of expenses) {
+    if (!expByAsset.has(e.asset_id)) expByAsset.set(e.asset_id, []);
+    expByAsset.get(e.asset_id).push(e);
+  }
+  const photoByAsset = new Map();
+  for (const ph of photos) {
+    if (!photoByAsset.has(ph.asset_id)) photoByAsset.set(ph.asset_id, []);
+    photoByAsset.get(ph.asset_id).push(ph);
+  }
+  const enriched = assets.map((a) =>
+    formatInvestmentAssetRow(a, txnsByAsset.get(a.id) || [], expByAsset.get(a.id) || [], photoByAsset.get(a.id) || [])
+  );
+  const dashboard = computeInvestmentDashboard(enriched);
+  return { assets: enriched, dashboard, partnerNames };
+}
+__name(loadAllInvestmentAssets, "loadAllInvestmentAssets");
+
+async function handleInvestmentsApi(request, env, url, user) {
+  if (user.role !== "admin") {
+    throw httpError("بخش مدیریت دارایی‌های سرمایه‌گذاری فعلاً فقط برای مدیر در دسترس است", 403, "ADMIN_ONLY");
+  }
+  const pv = await previewContext(request, env);
+  if (!pv) {
+    throw httpError("بخش مدیریت دارایی‌های سرمایه‌گذاری فعلاً فقط در کانال نسخه آزمایشی فعال است", 403, "PREVIEW_REQUIRED");
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    requireSameOrigin(request, url, env);
+  }
+  await ensureInvestmentAssetTables(env);
+
+  // GET /api/investments
+  if (url.pathname === "/api/investments" && request.method === "GET") {
+    const data = await loadAllInvestmentAssets(env);
+    return invJson({ ok: true, ...data });
+  }
+
+  // POST /api/investments
+  if (url.pathname === "/api/investments" && request.method === "POST") {
+    const body = await readJson(request);
+    const title = invText(body.title, 120, "عنوان دارایی", { required: true });
+    const assetType = String(body.asset_type || "other").trim().toLowerCase();
+    if (!INV_ASSET_TYPES.has(assetType)) throw httpError("نوع دارایی معتبر نیست", 400);
+    const status = String(body.status || "active").trim().toLowerCase();
+    if (status !== "active" && status !== "archived") throw httpError("وضعیت اولیه دارایی فقط می‌تواند فعال یا آرشیو باشد", 400);
+    const purchasePrice = invIntAmount(body.purchase_price, "قیمت خرید", { allowZero: true, allowNull: true });
+    const purchaseDate = invDate(body.purchase_date, "تاریخ خرید", { required: false });
+    const seller = invText(body.seller, 120, "فروشنده");
+    const purchaseNote = invText(body.purchase_note, 1000, "توضیحات خرید");
+    const note = invText(body.note, 1000, "یادداشت");
+    const metaJson = invSanitizeMeta(assetType, body.meta !== undefined ? body.meta : body.meta_json);
+
+    // Optional initial partner contributions created atomically with the asset
+    const initialContribs = [];
+    if (Array.isArray(body.contributions)) {
+      if (body.contributions.length > 10) throw httpError("تعداد ردیف‌های آورده اولیه بیش از حد مجاز است", 400);
+      for (const c of body.contributions) {
+        if (!c || typeof c !== "object") throw httpError("ساختار آورده اولیه معتبر نیست", 400);
+        const amt = invIntAmount(c.amount, "مبلغ آورده شریک", { allowZero: true });
+        if (amt === 0) continue;
+        const pSlot = invSlot(c.partner_slot);
+        const txnDate = invDate(c.txn_date || purchaseDate, "تاریخ واریز شریک", { required: true });
+        const cNote = invText(c.note, 500, "یادداشت واریز");
+        initialContribs.push({ partner_slot: pSlot, amount: amt, txn_date: txnDate, txn_month: txnDate.slice(0, 7), note: cNote });
+      }
+    }
+
+    const id = uid();
+    const ts = now();
+    const stmts = [
+      env.DB.prepare(
+        `INSERT INTO investment_assets(id,title,asset_type,status,purchase_price,purchase_date,seller,purchase_note,sale_price,sale_fees,sale_date,buyer,sale_note,sale_snapshot_json,settlement_status,meta_json,note,created_by,updated_by,created_at,updated_at,deleted_at)
+         VALUES(?,?,?,?,?,?,?,?,NULL,0,NULL,'','',NULL,'none',?,?,?,?,?,?,NULL)`
+      ).bind(id, title, assetType, status, purchasePrice, purchaseDate, seller, purchaseNote, metaJson, note, user.email, user.email, ts, ts)
+    ];
+    for (const c of initialContribs) {
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO investment_asset_partner_txns(id,asset_id,partner_slot,kind,amount,txn_date,txn_month,note,created_by,updated_by,created_at,updated_at,deleted_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL)`
+        ).bind(uid(), id, c.partner_slot, "deposit", c.amount, c.txn_date, c.txn_month, c.note, user.email, user.email, ts, ts)
+      );
+    }
+    await env.DB.batch(stmts);
+    await event(env, user, "investment.asset.create", id + ":" + title).catch(() => {});
+    const created = await loadSingleInvestmentAsset(env, id);
+    return invJson({ ok: true, asset: created }, 201);
+  }
+
+  // GET / DELETE /api/investments/photos/:photoId
+  const mPhotoItem = /^\/api\/investments\/photos\/([^/]+)$/.exec(url.pathname);
+  if (mPhotoItem) {
+    const photoId = decodeURIComponent(mPhotoItem[1]);
+    if (request.method === "GET") {
+      const ph = await env.DB.prepare("SELECT id, asset_id, storage_type, r2_key, mime_type, data_base64 FROM investment_asset_photos WHERE id=?").bind(photoId).first();
+      if (!ph) throw httpError("عکس پیدا نشد", 404);
+      const photoHeaders = {
+        "content-type": ph.mime_type || "image/jpeg",
+        "cache-control": "private, no-store",
+        "vary": "Cookie",
+        "x-content-type-options": "nosniff"
+      };
+      if (ph.storage_type === "r2" && env.PHOTOS_R2 && ph.r2_key) {
+        const obj = await env.PHOTOS_R2.get(ph.r2_key);
+        if (!obj) throw httpError("عکس پیدا نشد", 404);
+        return new Response(obj.body, { status: 200, headers: photoHeaders });
+      }
+      if (!ph.data_base64) throw httpError("عکس پیدا نشد", 404);
+      const { bytes } = base64ToBytes(ph.data_base64);
+      const verifiedMime = detectImageMagicBytes(bytes) || ph.mime_type || "image/jpeg";
+      photoHeaders["content-type"] = verifiedMime;
+      return new Response(bytes, { status: 200, headers: photoHeaders });
+    }
+    if (request.method === "DELETE") {
+      const ph = await env.DB.prepare("SELECT id, asset_id, r2_key FROM investment_asset_photos WHERE id=?").bind(photoId).first();
+      if (!ph) throw httpError("عکس پیدا نشد", 404);
+      const asset = await env.DB.prepare("SELECT id, status FROM investment_assets WHERE id=? AND deleted_at IS NULL").bind(ph.asset_id).first();
+      if (asset && asset.status === "sold") {
+        throw httpError("دارایی فروخته‌شده قفل است؛ برای حذف عکس ابتدا فروش را لغو کنید", 409, "ASSET_SOLD_LOCKED");
+      }
+      if (ph.r2_key && env.PHOTOS_R2) await env.PHOTOS_R2.delete(ph.r2_key).catch(() => {});
+      await env.DB.prepare("DELETE FROM investment_asset_photos WHERE id=?").bind(photoId).run();
+      await event(env, user, "investment.photo.delete", ph.asset_id + ":" + photoId).catch(() => {});
+      return invJson({ ok: true, id: photoId });
+    }
+    return invJson({ error: "روش مجاز نیست" }, 405);
+  }
+
+  // POST /api/investments/:id/txns
+  const mTxns = /^\/api\/investments\/([^/]+)\/txns$/.exec(url.pathname);
+  if (mTxns && request.method === "POST") {
+    const assetId = decodeURIComponent(mTxns[1]);
+    const current = await loadSingleInvestmentAsset(env, assetId);
+    if (!current) throw httpError("دارایی پیدا نشد", 404);
+    if (current.status === "sold") {
+      throw httpError("دارایی فروخته‌شده قفل است؛ برای ثبت واریز یا برداشت ابتدا فروش را لغو کنید", 409, "ASSET_SOLD_LOCKED");
+    }
+    const body = await readJson(request);
+    const partnerSlot = invSlot(body.partner_slot);
+    const kind = String(body.kind || "").trim().toLowerCase();
+    if (kind !== "deposit" && kind !== "withdrawal") throw httpError("نوع تراکنش باید واریز (deposit) یا برداشت (withdrawal) باشد", 400);
+    const amount = invIntAmount(body.amount, "مبلغ تراکنش");
+    const txnDate = invDate(body.txn_date, "تاریخ تراکنش", { required: true });
+    const note = invText(body.note, 500, "یادداشت تراکنش");
+
+    const curCap = current.summary.capitals[partnerSlot - 1];
+    if (kind === "withdrawal" && amount > curCap) {
+      throw httpError(`مبلغ برداشت از مانده سرمایه شریک (${curCap.toLocaleString("en-US")} تومان) بیشتر است`, 400, "NEGATIVE_CAPITAL");
+    }
+    const txnId = uid();
+    const ts = now();
+    await env.DB.prepare(
+      `INSERT INTO investment_asset_partner_txns(id,asset_id,partner_slot,kind,amount,txn_date,txn_month,note,created_by,updated_by,created_at,updated_at,deleted_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL)`
+    ).bind(txnId, assetId, partnerSlot, kind, amount, txnDate, txnDate.slice(0, 7), note, user.email, user.email, ts, ts).run();
+    await env.DB.prepare("UPDATE investment_assets SET updated_by=?, updated_at=? WHERE id=?").bind(user.email, ts, assetId).run();
+    await event(env, user, "investment.txn.create", assetId + ":" + kind + ":" + partnerSlot + ":" + amount).catch(() => {});
+    const updated = await loadSingleInvestmentAsset(env, assetId);
+    return invJson({ ok: true, id: txnId, asset: updated }, 201);
+  }
+
+  // DELETE /api/investments/:id/txns/:txnId
+  const mTxnDel = /^\/api\/investments\/([^/]+)\/txns\/([^/]+)$/.exec(url.pathname);
+  if (mTxnDel && request.method === "DELETE") {
+    const assetId = decodeURIComponent(mTxnDel[1]);
+    const txnId = decodeURIComponent(mTxnDel[2]);
+    const current = await loadSingleInvestmentAsset(env, assetId);
+    if (!current) throw httpError("دارایی پیدا نشد", 404);
+    if (current.status === "sold") {
+      throw httpError("دارایی فروخته‌شده قفل است؛ برای حذف تراکنش ابتدا فروش را لغو کنید", 409, "ASSET_SOLD_LOCKED");
+    }
+    const txn = current.txns.find((t) => t.id === txnId);
+    if (!txn) throw httpError("تراکنش پیدا نشد", 404);
+    if (txn.kind === "deposit") {
+      const idx = Number(txn.partner_slot) - 1;
+      if (current.summary.capitals[idx] - Number(txn.amount) < 0) {
+        throw httpError("حذف این واریز باعث منفی شدن سرمایه شریک می‌شود؛ ابتدا برداشت‌های مرتبط را حذف کنید", 400, "NEGATIVE_CAPITAL");
+      }
+    }
+    const ts = now();
+    await env.DB.prepare("UPDATE investment_asset_partner_txns SET deleted_at=?, updated_by=?, updated_at=? WHERE id=? AND asset_id=?").bind(ts, user.email, ts, txnId, assetId).run();
+    await env.DB.prepare("UPDATE investment_assets SET updated_by=?, updated_at=? WHERE id=?").bind(user.email, ts, assetId).run();
+    await event(env, user, "investment.txn.delete", assetId + ":" + txnId).catch(() => {});
+    const updated = await loadSingleInvestmentAsset(env, assetId);
+    return invJson({ ok: true, id: txnId, asset: updated });
+  }
+
+  // POST /api/investments/:id/expenses
+  const mExp = /^\/api\/investments\/([^/]+)\/expenses$/.exec(url.pathname);
+  if (mExp && request.method === "POST") {
+    const assetId = decodeURIComponent(mExp[1]);
+    const current = await loadSingleInvestmentAsset(env, assetId);
+    if (!current) throw httpError("دارایی پیدا نشد", 404);
+    if (current.status === "sold") {
+      throw httpError("دارایی فروخته‌شده قفل است؛ برای ثبت هزینه ابتدا فروش را لغو کنید", 409, "ASSET_SOLD_LOCKED");
+    }
+    const body = await readJson(request);
+    const amount = invIntAmount(body.amount, "مبلغ هزینه");
+    const expDate = invDate(body.exp_date, "تاریخ هزینه", { required: true });
+    const category = invText(body.category, 80, "دسته‌بندی هزینه");
+    const description = invText(body.description, 300, "شرح هزینه");
+    const payer = String(body.payer || "shared").trim().toLowerCase();
+    if (!INV_PAYERS.has(payer)) throw httpError("پرداخت‌کننده هزینه معتبر نیست", 400);
+    const receiptNote = invText(body.receipt_note, 200, "شماره فیش/رسید");
+    const note = invText(body.note, 500, "یادداشت هزینه");
+    const expId = uid();
+    const ts = now();
+    await env.DB.prepare(
+      `INSERT INTO investment_asset_expenses(id,asset_id,category,amount,exp_date,exp_month,description,payer,receipt_note,note,created_by,updated_by,created_at,updated_at,deleted_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)`
+    ).bind(expId, assetId, category, amount, expDate, expDate.slice(0, 7), description, payer, receiptNote, note, user.email, user.email, ts, ts).run();
+    await env.DB.prepare("UPDATE investment_assets SET updated_by=?, updated_at=? WHERE id=?").bind(user.email, ts, assetId).run();
+    await event(env, user, "investment.expense.create", assetId + ":" + payer + ":" + amount).catch(() => {});
+    const updated = await loadSingleInvestmentAsset(env, assetId);
+    return invJson({ ok: true, id: expId, asset: updated }, 201);
+  }
+
+  // DELETE /api/investments/:id/expenses/:expId
+  const mExpDel = /^\/api\/investments\/([^/]+)\/expenses\/([^/]+)$/.exec(url.pathname);
+  if (mExpDel && request.method === "DELETE") {
+    const assetId = decodeURIComponent(mExpDel[1]);
+    const expId = decodeURIComponent(mExpDel[2]);
+    const current = await loadSingleInvestmentAsset(env, assetId);
+    if (!current) throw httpError("دارایی پیدا نشد", 404);
+    if (current.status === "sold") {
+      throw httpError("دارایی فروخته‌شده قفل است؛ برای حذف هزینه ابتدا فروش را لغو کنید", 409, "ASSET_SOLD_LOCKED");
+    }
+    const exp = current.expenses.find((e) => e.id === expId);
+    if (!exp) throw httpError("هزینه پیدا نشد", 404);
+    if (exp.payer === "partner1" || exp.payer === "partner2" || exp.payer === "partner3") {
+      const idx = Number(exp.payer.slice(7)) - 1;
+      if (current.summary.capitals[idx] - Number(exp.amount) < 0) {
+        throw httpError("حذف این هزینه شخصی باعث منفی شدن سرمایه شریک می‌شود", 400, "NEGATIVE_CAPITAL");
+      }
+    }
+    const ts = now();
+    await env.DB.prepare("UPDATE investment_asset_expenses SET deleted_at=?, updated_by=?, updated_at=? WHERE id=? AND asset_id=?").bind(ts, user.email, ts, expId, assetId).run();
+    await env.DB.prepare("UPDATE investment_assets SET updated_by=?, updated_at=? WHERE id=?").bind(user.email, ts, assetId).run();
+    await event(env, user, "investment.expense.delete", assetId + ":" + expId).catch(() => {});
+    const updated = await loadSingleInvestmentAsset(env, assetId);
+    return invJson({ ok: true, id: expId, asset: updated });
+  }
+
+  // POST /api/investments/:id/sell
+  const mSell = /^\/api\/investments\/([^/]+)\/sell$/.exec(url.pathname);
+  if (mSell && request.method === "POST") {
+    const assetId = decodeURIComponent(mSell[1]);
+    const current = await loadSingleInvestmentAsset(env, assetId);
+    if (!current) throw httpError("دارایی پیدا نشد", 404);
+    if (current.status !== "active") {
+      throw httpError("فقط دارایی در وضعیت فعال قابل ثبت فروش است", 409, "ASSET_NOT_ACTIVE");
+    }
+    if (current.summary.total_capital <= 0) {
+      throw httpError("برای ثبت فروش، مجموع سرمایه شرکا در این دارایی باید بیشتر از صفر باشد", 400, "ZERO_CAPITAL");
+    }
+    const body = await readJson(request);
+    const salePrice = invIntAmount(body.sale_price, "قیمت فروش", { allowZero: true });
+    const saleFees = invIntAmount(body.sale_fees ?? 0, "هزینه/کارمزد فروش", { allowZero: true });
+    const saleDate = invDate(body.sale_date, "تاریخ فروش", { required: true });
+    if (current.purchase_date && saleDate < current.purchase_date) {
+      throw httpError("تاریخ فروش نمی‌تواند قبل از تاریخ خرید باشد", 400, "INVALID_SALE_DATE");
+    }
+    const buyer = invText(body.buyer, 120, "خریدار");
+    const saleNote = invText(body.sale_note, 1000, "توضیحات فروش");
+    const settlementStatus = String(body.settlement_status || "pending").trim().toLowerCase();
+    if (!INV_SETTLEMENT_STATUSES.has(settlementStatus)) throw httpError("وضعیت تسویه معتبر نیست", 400);
+
+    const saleSnapshot = computeInvestmentSaleSnapshot(
+      salePrice,
+      saleFees,
+      current.summary.capitals,
+      current.summary.pool_expenses
+    );
+    const ts = now();
+    await env.DB.prepare(
+      `UPDATE investment_assets
+       SET status='sold', sale_price=?, sale_fees=?, sale_date=?, buyer=?, sale_note=?, sale_snapshot_json=?, settlement_status=?, updated_by=?, updated_at=?
+       WHERE id=? AND deleted_at IS NULL`
+    ).bind(salePrice, saleFees, saleDate, buyer, saleNote, JSON.stringify(saleSnapshot), settlementStatus, user.email, ts, assetId).run();
+    await event(env, user, "investment.asset.sell", assetId + ":" + salePrice + ":" + saleSnapshot.net_profit).catch(() => {});
+    const updated = await loadSingleInvestmentAsset(env, assetId);
+    return invJson({ ok: true, asset: updated });
+  }
+
+  // POST /api/investments/:id/cancel-sale
+  const mCancelSale = /^\/api\/investments\/([^/]+)\/cancel-sale$/.exec(url.pathname);
+  if (mCancelSale && request.method === "POST") {
+    const assetId = decodeURIComponent(mCancelSale[1]);
+    const current = await loadSingleInvestmentAsset(env, assetId);
+    if (!current) throw httpError("دارایی پیدا نشد", 404);
+    if (current.status !== "sold") {
+      throw httpError("این دارایی در وضعیت فروخته‌شده نیست", 409, "ASSET_NOT_SOLD");
+    }
+    const ts = now();
+    await env.DB.prepare(
+      `UPDATE investment_assets
+       SET status='active', sale_price=NULL, sale_fees=0, sale_date=NULL, buyer='', sale_note='', sale_snapshot_json=NULL, settlement_status='none', updated_by=?, updated_at=?
+       WHERE id=? AND deleted_at IS NULL`
+    ).bind(user.email, ts, assetId).run();
+    await event(env, user, "investment.asset.cancel_sale", assetId).catch(() => {});
+    const updated = await loadSingleInvestmentAsset(env, assetId);
+    return invJson({ ok: true, asset: updated });
+  }
+
+  // POST /api/investments/:id/photos
+  const mPhotosPost = /^\/api\/investments\/([^/]+)\/photos$/.exec(url.pathname);
+  if (mPhotosPost && request.method === "POST") {
+    const assetId = decodeURIComponent(mPhotosPost[1]);
+    const current = await loadSingleInvestmentAsset(env, assetId);
+    if (!current) throw httpError("دارایی پیدا نشد", 404);
+    if (current.status === "sold") {
+      throw httpError("دارایی فروخته‌شده قفل است؛ برای افزودن عکس ابتدا فروش را لغو کنید", 409, "ASSET_SOLD_LOCKED");
+    }
+    if (current.photos.length >= INV_MAX_PHOTOS_PER_ASSET) {
+      throw httpError(`حداکثر ${INV_MAX_PHOTOS_PER_ASSET} عکس برای هر دارایی مجاز است`, 400, "PHOTO_LIMIT_REACHED");
+    }
+    const body = await readJson(request, JSON_BODY_LARGE_LIMIT);
+    let raw = String(body.dataBase64 || "").trim();
+    const dataUrlMatch = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/is.exec(raw);
+    if (dataUrlMatch) raw = dataUrlMatch[2];
+    const { bytes, clean } = base64ToBytes(raw);
+    if (!bytes.byteLength) throw httpError("فایل عکس خالی است", 400);
+    if (bytes.byteLength > MAX_PHOTO_BYTES) {
+      throw httpError("حجم عکس بیش از حد مجاز است (حداکثر ۹۵۰ کیلوبایت)", 413);
+    }
+    const verifiedMime = detectImageMagicBytes(bytes);
+    if (!verifiedMime || !ALLOWED_PHOTO_MIMES.has(verifiedMime)) {
+      throw httpError("محتوای فایل عکس معتبر نیست (فقط JPG، PNG یا WebP واقعی مجاز است)", 400, "INVALID_IMAGE_MAGIC");
+    }
+    const caption = invText(body.caption, 200, "توضیح عکس");
+    const isCover = body.is_cover === true || body.is_cover === 1 || body.is_cover === "1" || current.photos.length === 0 ? 1 : 0;
+    const sortOrder = current.photos.length;
+    const id = uid();
+    const tsIso = new Date().toISOString();
+    let storageType = "d1";
+    let r2Key = null;
+    let dataBase64 = clean;
+    if (env.PHOTOS_R2) {
+      r2Key = "investments/" + assetId + "/" + id;
+      await env.PHOTOS_R2.put(r2Key, bytes, { httpMetadata: { contentType: verifiedMime } });
+      storageType = "r2";
+      dataBase64 = null;
+    }
+    if (isCover === 1) {
+      await env.DB.prepare("UPDATE investment_asset_photos SET is_cover=0 WHERE asset_id=? AND is_cover=1").bind(assetId).run();
+    }
+    await env.DB.prepare(
+      `INSERT INTO investment_asset_photos(id,asset_id,storage_type,r2_key,mime_type,data_base64,size_bytes,caption,sort_order,is_cover,created_at,created_by)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(id, assetId, storageType, r2Key, verifiedMime, dataBase64, bytes.byteLength, caption, sortOrder, isCover, tsIso, user.email).run();
+    await event(env, user, "investment.photo.upload", assetId + ":" + id).catch(() => {});
+    return invJson({
+      ok: true,
+      photo: {
+        id,
+        asset_id: assetId,
+        url: "/api/investments/photos/" + encodeURIComponent(id),
+        mime_type: verifiedMime,
+        size_bytes: bytes.byteLength,
+        caption,
+        sort_order: sortOrder,
+        is_cover: isCover,
+        created_at: tsIso
+      }
+    }, 201);
+  }
+
+  // GET / PUT / DELETE /api/investments/:id
+  const mItem = /^\/api\/investments\/([^/]+)$/.exec(url.pathname);
+  if (mItem) {
+    const assetId = decodeURIComponent(mItem[1]);
+    if (request.method === "GET") {
+      const asset = await loadSingleInvestmentAsset(env, assetId);
+      if (!asset) throw httpError("دارایی پیدا نشد", 404);
+      const partnerNames = await loadInvestmentPartnerNames(env);
+      return invJson({ ok: true, asset, partnerNames });
+    }
+    if (request.method === "PUT") {
+      const current = await loadSingleInvestmentAsset(env, assetId);
+      if (!current) throw httpError("دارایی پیدا نشد", 404);
+      if (current.status === "sold") {
+        throw httpError("دارایی فروخته‌شده قفل است؛ برای ویرایش ابتدا فروش را لغو کنید", 409, "ASSET_SOLD_LOCKED");
+      }
+      const body = await readJson(request);
+      const title = body.title !== undefined ? invText(body.title, 120, "عنوان دارایی", { required: true }) : current.title;
+      const assetType = body.asset_type !== undefined ? String(body.asset_type).trim().toLowerCase() : current.asset_type;
+      if (!INV_ASSET_TYPES.has(assetType)) throw httpError("نوع دارایی معتبر نیست", 400);
+      const status = body.status !== undefined ? String(body.status).trim().toLowerCase() : current.status;
+      if (status !== "active" && status !== "archived") {
+        throw httpError("برای تغییر به وضعیت فروخته‌شده از مسیر ثبت فروش استفاده کنید", 400);
+      }
+      const purchasePrice = body.purchase_price !== undefined
+        ? invIntAmount(body.purchase_price, "قیمت خرید", { allowZero: true, allowNull: true })
+        : current.purchase_price;
+      const purchaseDate = body.purchase_date !== undefined
+        ? invDate(body.purchase_date, "تاریخ خرید", { required: false })
+        : current.purchase_date;
+      const seller = body.seller !== undefined ? invText(body.seller, 120, "فروشنده") : current.seller;
+      const purchaseNote = body.purchase_note !== undefined ? invText(body.purchase_note, 1000, "توضیحات خرید") : current.purchase_note;
+      const note = body.note !== undefined ? invText(body.note, 1000, "یادداشت") : current.note;
+      const metaJson = (body.meta !== undefined || body.meta_json !== undefined)
+        ? invSanitizeMeta(assetType, body.meta !== undefined ? body.meta : body.meta_json)
+        : (assetType !== current.asset_type ? invSanitizeMeta(assetType, current.meta) : current.meta_json);
+      const ts = now();
+      await env.DB.prepare(
+        `UPDATE investment_assets
+         SET title=?, asset_type=?, status=?, purchase_price=?, purchase_date=?, seller=?, purchase_note=?, meta_json=?, note=?, updated_by=?, updated_at=?
+         WHERE id=? AND deleted_at IS NULL`
+      ).bind(title, assetType, status, purchasePrice, purchaseDate, seller, purchaseNote, metaJson, note, user.email, ts, assetId).run();
+      await event(env, user, "investment.asset.update", assetId + ":" + title).catch(() => {});
+      const updated = await loadSingleInvestmentAsset(env, assetId);
+      return invJson({ ok: true, asset: updated });
+    }
+    if (request.method === "DELETE") {
+      const current = await loadSingleInvestmentAsset(env, assetId);
+      if (!current) throw httpError("دارایی پیدا نشد", 404);
+      if (current.status === "sold") {
+        throw httpError("دارایی فروخته‌شده قفل است؛ برای حذف ابتدا فروش را لغو کنید", 409, "ASSET_SOLD_LOCKED");
+      }
+      const ts = now();
+      await env.DB.prepare("UPDATE investment_assets SET deleted_at=?, updated_by=?, updated_at=? WHERE id=?").bind(ts, user.email, ts, assetId).run();
+      await event(env, user, "investment.asset.delete", assetId).catch(() => {});
+      return invJson({ ok: true, id: assetId });
+    }
+    return invJson({ error: "روش مجاز نیست" }, 405);
+  }
+
+  return invJson({ error: "مسیر پیدا نشد" }, 404);
+}
+__name(handleInvestmentsApi, "handleInvestmentsApi");
+
 function splitMovedNote(note) {
   const s = String(note || "").trim();
   const i = s.indexOf(" — ");
@@ -553,7 +1476,7 @@ function injectPreviewShell(html) {
   // This inline check asks the server and, when the session is back on stable,
   // drops the shell cache and reloads from the network (?t=).
   const guard = '<script>(function(){try{fetch("/api/app-version",{cache:"no-store",credentials:"same-origin",headers:{"x-box-app":"1"}}).then(function(r){return r.json()}).then(function(d){if(!d||d.channel==="preview")return;var go=function(){var u=new URL(location.href);u.searchParams.set("t",String(Date.now()));location.replace(u.toString())};if(window.caches&&caches.keys){caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k.indexOf("box-shell-")===0}).map(function(k){return caches.delete(k)}))}).then(go,go)}else go()}).catch(function(){})}catch(e){}})();<\/script>';
-  const tags = '<meta name="rasin-channel" content="preview"><meta name="rasin-preview-version" content="' + PREVIEW_VERSION + '"><script src="/__preview/preview-init.js?v=' + PREVIEW_VERSION + '"></script><link rel="stylesheet" href="/__preview/preview.css?v=' + PREVIEW_VERSION + '"><script src="/__preview/preview.js?v=' + PREVIEW_VERSION + '" defer></script>' + guard;
+  const tags = '<meta name="rasin-channel" content="preview"><meta name="rasin-preview-version" content="' + PREVIEW_VERSION + '"><script src="/__preview/preview-init.js?v=' + PREVIEW_VERSION + '"></script><link rel="stylesheet" href="/__preview/preview.css?v=' + PREVIEW_VERSION + '"><script src="/__preview/preview.js?v=' + PREVIEW_VERSION + '" defer></script><link rel="stylesheet" href="/__preview/investments.css?v=' + PREVIEW_VERSION + '"><script src="/__preview/investments.js?v=' + PREVIEW_VERSION + '" defer></script>' + guard;
   return out.includes("</head>") ? out.replace("</head>", tags + "</head>") : tags + out;
 }
 __name(injectPreviewShell, "injectPreviewShell");
@@ -733,6 +1656,7 @@ async function snapshot(env, kind = "auto") {
   }
   await ensureSupportTicketsTable(env);
   await ensureProjectPartsTable(env);
+  await ensureInvestmentAssetTables(env);
   await ensureUsernameColumn(env);
   const allTables = [...TABLES, ...OPTIONAL_BACKUP_TABLES];
   const data = {};
@@ -757,6 +1681,15 @@ async function snapshot(env, kind = "auto") {
         photosIncluded = true;
       } else {
         console.error("manual backup: column_photos omitted, payload would exceed D1 row limit", baseLen + photosLen);
+      }
+      await ensureInvestmentAssetTables(env);
+      const invPhotos = await all(env, "SELECT id,asset_id,storage_type,r2_key,mime_type,data_base64,size_bytes,caption,sort_order,is_cover,created_at,created_by FROM investment_asset_photos ORDER BY sort_order ASC, created_at ASC");
+      const curLen = JSON.stringify({ version: 1, created_at: ts, data }).length;
+      const invPhotosLen = JSON.stringify(invPhotos).length;
+      if (curLen + invPhotosLen <= BACKUP_PAYLOAD_MAX_CHARS) {
+        data.investment_asset_photos = invPhotos;
+      } else {
+        console.error("manual backup: investment_asset_photos omitted, payload would exceed D1 row limit", curLen + invPhotosLen);
       }
     } catch (e) {
       console.error("manual backup: column_photos not included", e && e.message);
@@ -857,7 +1790,7 @@ async function getExternalBackupStatus(env) {
 }
 __name(getExternalBackupStatus, "getExternalBackupStatus");
 async function buildExternalBackupPayload(env, ts) {
-  await Promise.all([ensureSupportTicketsTable(env), ensureProjectPartsTable(env), ensureUsernameColumn(env), ensurePinColumns(env), ensureLastSeenColumn(env), ensureColumnPhotosTable(env)]);
+  await Promise.all([ensureSupportTicketsTable(env), ensureProjectPartsTable(env), ensureInvestmentAssetTables(env), ensureUsernameColumn(env), ensurePinColumns(env), ensureLastSeenColumn(env), ensureColumnPhotosTable(env)]);
   // Full business dump. Sessions, login attempts, idempotency keys and the
   // in-D1 backups table itself are deliberately excluded (secrets/bloat);
   // user rows are complete so accounts can be rebuilt after a disaster.
@@ -873,6 +1806,14 @@ async function buildExternalBackupPayload(env, ts) {
     }
   }
   data.column_photos = photos;
+  const invPhotos = await all(env, "SELECT id,asset_id,storage_type,r2_key,mime_type,data_base64,size_bytes,caption,sort_order,is_cover,created_at,created_by FROM investment_asset_photos ORDER BY sort_order ASC, created_at ASC");
+  for (const ph of invPhotos) {
+    if (!ph.data_base64 && ph.r2_key && env.PHOTOS_R2) {
+      const obj = await env.PHOTOS_R2.get(ph.r2_key);
+      if (obj) ph.data_base64 = bytesToBase64(new Uint8Array(await obj.arrayBuffer()));
+    }
+  }
+  data.investment_asset_photos = invPhotos;
   const counts = Object.fromEntries(Object.entries(data).map(([t, r]) => [t, r.length]));
   return JSON.stringify({ version: 2, kind: "external-kv", created_at: ts, photos_included: true, counts, data });
 }
@@ -2056,6 +2997,12 @@ async function doAction(env, user, type, p, sessionId = null) {
         await ensureColumnPhotosTable(env);
         restoreTables.push("column_photos");
       }
+      const restoreInvAssets = Array.isArray(data.investment_assets);
+      const restoreInvPhotos = Array.isArray(data.investment_asset_photos);
+      if (restoreInvPhotos) {
+        await ensureInvestmentAssetTables(env);
+        restoreTables.push("investment_asset_photos");
+      }
       const identRe = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
       for (const table of restoreTables) {
         for (const row of data[table]) {
@@ -2089,6 +3036,7 @@ async function doAction(env, user, type, p, sessionId = null) {
       if (allRestoreStmts.length > 4000) throw httpError('پشتیبان برای بازیابی اتمیک بسیار بزرگ است', 400);
       await ensureSupportTicketsTable(env);
       await ensureProjectPartsTable(env);
+      await ensureInvestmentAssetTables(env);
       await snapshot(env, "pre_restore");
       await env.DB.batch(allRestoreStmts);
       // Prune only old pre-restore snapshots AFTER a successful restore; manual backups are never auto-pruned.
@@ -2102,6 +3050,10 @@ async function doAction(env, user, type, p, sessionId = null) {
         // (checked AFTER the restored columns are inserted).
         await ensureColumnPhotosTable(env);
         await env.DB.prepare("DELETE FROM column_photos WHERE column_id NOT IN (SELECT id FROM box_columns)").run();
+      }
+      if (restoreInvAssets && !restoreInvPhotos) {
+        await ensureInvestmentAssetTables(env);
+        await env.DB.prepare("DELETE FROM investment_asset_photos WHERE asset_id NOT IN (SELECT id FROM investment_assets)").run();
       }
       return { restoredTables: restoreTables.length, insertedRows: insertStmts.length };
     }
@@ -5065,6 +6017,9 @@ var worker_default = {
       const { user, sessionId } = await sessionUser(request, env);
       const email = user.email;
       if (url.pathname === "/api/state" && request.method === "GET") return json(await getState(env, user, sessionId));
+      if (url.pathname === "/api/investments" || url.pathname.startsWith("/api/investments/")) {
+        return await handleInvestmentsApi(request, env, url, user);
+      }
       if (url.pathname === "/api/notifications" && request.method === "GET") {
         requireRole(user, ["admin", "editor", "viewer"]);
         return json({ ok: true, ...(await listNotificationEvents(env, user, url.searchParams.get("after"))) });
@@ -5283,7 +6238,11 @@ var worker_default = {
         console.error("request failed", request.method, url.pathname, e && e.stack || e && e.message || e);
         return json({ error: "خطای داخلی سرور؛ لطفاً دوباره تلاش کنید", code: e && e.code || null }, 500);
       }
-      return json({ error: e.message || "\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631", code: e.code || null, ...extra }, errStatus, e.code === "AUTH_REQUIRED" ? { "set-cookie": clearSessionCookie() } : {});
+      const errHeaders = {
+        ...(e.code === "AUTH_REQUIRED" ? { "set-cookie": clearSessionCookie() } : {}),
+        ...(url.pathname === "/api/investments" || url.pathname.startsWith("/api/investments/") ? INV_HEADERS : {})
+      };
+      return json({ error: e.message || "\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631", code: e.code || null, ...extra }, errStatus, errHeaders);
     }
   }
 };

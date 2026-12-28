@@ -31,14 +31,14 @@ async function loadExternalBackup(nowTs) {
   const factory = new Function(
     '__name', 'now', 'all', 'TABLES', 'OPTIONAL_BACKUP_TABLES',
     'ensureSupportTicketsTable', 'ensureProjectPartsTable', 'ensureUsernameColumn',
-    'ensurePinColumns', 'ensureLastSeenColumn', 'ensureColumnPhotosTable',
+    'ensurePinColumns', 'ensureLastSeenColumn', 'ensureColumnPhotosTable', 'ensureInvestmentAssetTables',
     code + '\nreturn { runExternalBackup, readExternalBackup, getExternalBackupStatus, tehranDateParts };'
   );
   return factory(
     (fn) => fn, () => nowTs, all,
     ['users', 'projects', 'phases', 'priorities', 'box_columns', 'company_payments', 'partner_payouts', 'expenses', 'attendance', 'daily_notes', 'invoices', 'invoice_columns'],
-    ['support_tickets', 'project_parts'],
-    noop, noop, noop, noop, noop, noop
+    ['support_tickets', 'project_parts', 'investment_assets', 'investment_asset_partner_txns', 'investment_asset_expenses'],
+    noop, noop, noop, noop, noop, noop, noop
   );
 }
 
