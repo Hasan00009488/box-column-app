@@ -805,11 +805,11 @@ function renderFormPhotoPreviews(editId){
   const existing=Array.isArray(col?.photos)?col.photos:[];
   const parts=[];
   existing.forEach((ph,idx)=>{
-    parts.push(`<div class="photo-preview-item"><img src="${esc(ph.url)}" alt="عکس ستون" loading="lazy" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([editId, idx]))}">${isAdmin()?`<button type="button" class="photo-preview-del" title="حذف عکس" data-ui="click:deleteExistingFormPhoto" data-ui-args="${esc(JSON.stringify([editId, ph.id]))}">&times;</button>`:''}</div>`);
+    parts.push(`<div class="photo-preview-item"><img src="${esc(ph.url)}" alt="عکس ستون" loading="lazy" decoding="async" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([editId, idx]))}">${isAdmin()?`<button type="button" class="photo-preview-del" title="حذف عکس" data-ui="click:deleteExistingFormPhoto" data-ui-args="${esc(JSON.stringify([editId, ph.id]))}">&times;</button>`:''}</div>`);
   });
   if(!editId){
     pendingColumnPhotos.forEach((ph,idx)=>{
-      parts.push(`<div class="photo-preview-item"><img src="${ph.previewUrl}" alt="پیش‌نمایش عکس"><button type="button" class="photo-preview-del" title="حذف" data-ui="click:removePendingColumnPhoto" data-ui-args="[${idx}]">&times;</button></div>`);
+      parts.push(`<div class="photo-preview-item"><img src="${ph.previewUrl}" alt="پیش‌نمایش عکس" loading="lazy" decoding="async"><button type="button" class="photo-preview-del" title="حذف" data-ui="click:removePendingColumnPhoto" data-ui-args="[${idx}]">&times;</button></div>`);
     });
   }
   box.innerHTML=parts.join('');
@@ -923,7 +923,7 @@ function renderPhotoLightbox(){
     </div>
     <div class="lightbox-stage">
       ${photos.length>1?`<button type="button" class="lightbox-nav prev" data-ui="click:stepPhotoLightbox" data-ui-args="[-1]" aria-label="قبلی">‹</button>`:''}
-      <img src="${esc(ph.url)}" alt="عکس ستون ${esc(code)}">
+      <img src="${esc(ph.url)}" alt="عکس ستون ${esc(code)}" decoding="async">
       ${photos.length>1?`<button type="button" class="lightbox-nav next" data-ui="click:stepPhotoLightbox" data-ui-args="[1]" aria-label="بعدی">›</button>`:''}
     </div>
     <div class="lightbox-actions">
@@ -962,7 +962,48 @@ function payerLabel(p){if(p==='shared')return 'مشترک';if(p==='company')retu
 const canEdit=()=>['admin','editor'].includes(S.me.role);
 const isAdmin=()=>S.me.role==='admin';
 let toastTimer=null;
-function toast(msg,type='info'){const t=$('#toast');t.textContent=msg;t.className=type==='success'?'toast-success':type==='error'?'toast-error':'toast-info';t.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.display='none',type==='error'?5000:3500);if(IS_PREVIEW_SHELL&&window.__pvHooks&&window.__pvHooks.onToast)try{window.__pvHooks.onToast(msg,type);}catch{}}
+function rsPrefersReducedMotion(){try{return !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch{return false;}}
+function rsHaptic(kind='light'){
+  if(rsPrefersReducedMotion())return;
+  if(document.body&&document.body.classList.contains('pv-on'))return;
+  try{
+    if(window.RasinNative&&typeof window.RasinNative.haptic==='function'){window.RasinNative.haptic(kind);return;}
+    if(navigator&&typeof navigator.vibrate==='function'){
+      const p=kind==='success'?[10,20,12]:kind==='error'?[18,28,18]:8;
+      navigator.vibrate(p);
+    }
+  }catch{}
+}
+let _rsViewEnterTimer=null;
+function triggerViewEnter(){
+  if(rsPrefersReducedMotion())return;
+  if(document.body&&document.body.classList.contains('pv-on'))return;
+  const el=$('#app');
+  if(!el)return;
+  el.classList.remove('rs-view-enter');
+  void el.offsetWidth;
+  el.classList.add('rs-view-enter');
+  clearTimeout(_rsViewEnterTimer);
+  _rsViewEnterTimer=setTimeout(()=>{try{el.classList.remove('rs-view-enter');}catch{}},210);
+}
+if(typeof document!=='undefined'&&!window.__rsHapticBound){
+  window.__rsHapticBound=true;
+  document.addEventListener('click',e=>{
+    const hit=e.target&&e.target.closest?e.target.closest('#bottomNav button,button.primary,.btn.primary,.menu-card,.chip,.rd-pill,.rd-icon-btn'):null;
+    if(hit&&!hit.disabled)rsHaptic('light');
+  },{passive:true});
+}
+function toast(msg,type='info'){
+  const t=$('#toast');
+  t.textContent=msg;
+  const base=type==='success'?'toast-success':type==='error'?'toast-error':'toast-info';
+  t.className=rsPrefersReducedMotion()?base:(base+' rs-toast-in');
+  t.style.display='block';
+  if(type==='success'||type==='error')rsHaptic(type);
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{t.style.display='none';t.classList.remove('rs-toast-in');},type==='error'?5000:3500);
+  if(IS_PREVIEW_SHELL&&window.__pvHooks&&window.__pvHooks.onToast)try{window.__pvHooks.onToast(msg,type);}catch{}
+}
 const STATUS={assembled:'مونتاژ شد',delivered:'تحویل شد',approved:'شرکت تأیید کرد'};
 const statusBadge=st=>`<span class="badge badge-${esc(st)}">${esc(STATUS[st]||st)}</span>`;
 // v37: unified, helpful empty state (icon + title + hint + optional direct action).
@@ -1375,7 +1416,7 @@ const SVG_ICONS={
 };
 function svgIcon(name,cls=''){return `<svg${cls?` class="${cls}"`:''} viewBox="0 0 24 24" aria-hidden="true">${SVG_ICONS[name]||SVG_ICONS.home}</svg>`;}
 function brandEmblemSvg(){
-  return '<img class="inv-logo" src="/icon-192.png" alt="" aria-hidden="true">';
+  return '<img class="inv-logo" src="/icon-192.png" alt="" aria-hidden="true" decoding="async">';
 }
 let _navSig='';
 // Redesign: released to every signed-in user (v77).
@@ -1462,6 +1503,7 @@ window.go=(p,push=true)=>{
     try{history.pushState({page:p},'','#'+p);}catch{}
   }
   render();
+  triggerViewEnter();
   try{window.scrollTo({top:0,left:0,behavior:'instant'});}catch{window.scrollTo(0,0);}
   if(p==='support'&&!offlineMode)loadSupportTickets();
 };
@@ -1711,7 +1753,7 @@ function renderColumnsList(){
   const editable=canEdit(), admin=isAdmin();
   const tableRows=cols.map(c=>{
     const photos=Array.isArray(c.photos)?c.photos:[];
-    const photoCell=photos.length?`<div class="col-photo-strip" style="margin:0">${photos.slice(0,2).map((ph,idx)=>`<img class="col-photo-thumb" src="${esc(ph.url)}" alt="عکس ستون" loading="lazy" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, idx]))}">`).join('')}${photos.length>2?`<button type="button" class="col-photo-more" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, 2]))}">+${fmt(photos.length-2)}</button>`:''}</div>`:'<span class="muted">—</span>';
+    const photoCell=photos.length?`<div class="col-photo-strip" style="margin:0">${photos.slice(0,2).map((ph,idx)=>`<img class="col-photo-thumb" src="${esc(ph.url)}" alt="عکس ستون" loading="lazy" decoding="async" decoding="async" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, idx]))}">`).join('')}${photos.length>2?`<button type="button" class="col-photo-more" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, 2]))}">+${fmt(photos.length-2)}</button>`:''}</div>`:'<span class="muted">—</span>';
     const actCell=editable?`<td><div class="col-table-actions no-print"><button data-ui="click:editColumn" data-ui-args="${esc(JSON.stringify([c.id]))}">ویرایش</button><button type="button" class="col-photo-add-btn" title="افزودن عکس" aria-label="افزودن عکس" data-ui="click:quickAddColumnPhoto" data-ui-args="${esc(JSON.stringify([c.id]))}">${svgIcon('camera','ui-ic solo')}</button><select aria-label="تغییر وضعیت ستون ${esc(c.code)}" data-ui="change:uiColumnStatus" data-ui-bind="value" data-ui-args="${esc(JSON.stringify([c.id]))}">${Object.entries(status).map(([v,l])=>`<option value="${v}" ${c.status===v?'selected':''}>${l}</option>`).join('')}</select>${admin?`<button class="danger" data-ui="click:confirmAction" data-ui-args="${esc(JSON.stringify(['column.delete', c.id, 'این ستون حذف شود؟']))}">حذف</button>`:''}</div></td>`:'';
     const selOn=isAdmin()&&colSelectMode&&colSelected.has(String(c.id));
     return `<tr class="${selOn?'col-selected':''}">
@@ -1734,7 +1776,7 @@ function renderColumnsList(){
 
   const mobileCards=!isMobileCols?'':`<div class="col-cards-mobile">${cols.map(c=>{
     const photos=Array.isArray(c.photos)?c.photos:[];
-    const leadThumb=photos.length?`<img class="col-card-lead-thumb" src="${esc(photos[0].url)}" alt="عکس ستون" loading="lazy" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, 0]))}">`:'';
+    const leadThumb=photos.length?`<img class="col-card-lead-thumb" src="${esc(photos[0].url)}" alt="عکس ستون" loading="lazy" decoding="async" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, 0]))}">`:'';
     const extraStrip=photos.length>1?`<div class="col-photo-strip">${photos.slice(0,4).map((ph,idx)=>`<img class="col-photo-thumb" src="${esc(ph.url)}" alt="عکس ستون" loading="lazy" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, idx]))}">`).join('')}${photos.length>4?`<button type="button" class="col-photo-more" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, 4]))}">+${fmt(photos.length-4)}</button>`:''}</div>`:'';
     const selOn=isAdmin()&&colSelectMode&&colSelected.has(String(c.id));
     return `<div class="card col-card${selOn?' col-selected':''}${isAdmin()&&colSelectMode?' col-card-selecting':''}">
@@ -3590,7 +3632,7 @@ function filteredExpenses(){
     (!expFilters.project||(expFilters.project==='__none__'?!e.project_id:e.project_id===expFilters.project))
   );
 }
-window.editExpense=id=>{editingExpenseId=id;render();window.scrollTo({top:0,behavior:'smooth'});};
+window.editExpense=id=>{editingExpenseId=id;render();try{window.scrollTo({top:0,left:0,behavior:'instant'});}catch{window.scrollTo(0,0);}};
 window.cancelEditExpense=()=>{editingExpenseId=null;render();};
 window.clearExpFilters=()=>{expFilters={q:'',month:'',payer:'',project:''};render();};
 function renderExpensesList(){
@@ -3819,7 +3861,7 @@ function invoicesPage(){
   <button class="danger fixed" data-ui="click:confirmAction" data-ui-args="${esc(JSON.stringify(['invoice.delete', i.id, 'صورت‌وضعیت حذف شود؟']))}">حذف</button></div>`;})():''}</div>`).join('')||emptyState('هنوز صورت‌وضعیتی ساخته نشده است.')}
   </main>`;
 }
-window.editPayment=id=>{editingPaymentId=id;render();window.scrollTo({top:0,behavior:'smooth'});};
+window.editPayment=id=>{editingPaymentId=id;render();try{window.scrollTo({top:0,left:0,behavior:'instant'});}catch{window.scrollTo(0,0);}};
 window.cancelEditPayment=()=>{editingPaymentId=null;render();};
 function invoiceNoById(id){if(!id)return'';const inv=S.invoices.find(x=>x.id===id);return inv?inv.invoice_no:'';}
 function filteredPayments(){

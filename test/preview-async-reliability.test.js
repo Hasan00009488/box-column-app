@@ -70,7 +70,7 @@ async function loadPreviewApi() {
     getElementById: id => elements.get(id) || null,
     querySelector: sel => {
       if (sel === '#app main') return mainEl;
-      if (sel === 'meta[name="rasin-preview-version"]') return { content: '79-preview.6' };
+      if (sel === 'meta[name="rasin-preview-version"]') return { content: '79-preview.7' };
       return null;
     },
     querySelectorAll: () => [],

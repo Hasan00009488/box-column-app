@@ -168,7 +168,7 @@ button:focus-visible,.btn:focus-visible{outline:3px solid #ff7a1a66;outline-offs
 .day.has-activity{border-color:#cfd8dc}
 .day-num{font-weight:800;font-size:15px;line-height:1.2}
 .day-badges{display:flex;flex-wrap:wrap;gap:3px;width:100%}
-.cal-pill{display:inline-block;padding:2px 5px;border-radius:6px;font-size:11px;font-weight:700;line-height:1.25}
+.cal-pill{display:inline-block;padding:2px 5px;border-radius:6px;font-size:12px;font-weight:700;line-height:1.25}
 .cal-col{background:#fff3e0;color:#e65100}
 .cal-att{background:#ffebee;color:#b71c1c}
 .cal-exp{background:#e3f2fd;color:#1565c0}
@@ -189,7 +189,7 @@ button:focus-visible,.btn:focus-visible{outline:3px solid #ff7a1a66;outline-offs
 .inv-sum-total{font-size:18px;color:#e65100;padding-top:10px;border-top:2px solid #cfd8dc}
 .inv-payments{margin-top:10px;border-top:1px solid #eceff1;padding-top:8px}
 .inv-payments h4{margin:0 0 6px}
-@media(max-width:560px){.day{min-height:68px;padding:5px}.cal-pill{font-size:10px;padding:1px 4px}.modal-sheet{padding:14px}}
+@media(max-width:560px){.day{min-height:68px;padding:5px}.cal-pill{font-size:12px;padding:1px 4px}.modal-sheet{padding:14px}}
 
 
 /* v12: Inline phase & priority creation in registerPage */
@@ -257,7 +257,7 @@ header{background:linear-gradient(135deg,#1c262b,#263238)}
 button,.btn{transition:transform .12s ease,background-color .15s ease,border-color .15s ease,opacity .15s ease}
 .menu-card:active,button:active,.btn:active{transform:scale(0.98)}
 button:disabled:active{transform:none}
-#bottomNav{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid #dfe5ea}
+#bottomNav{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr;background:rgba(255,255,255,.96);border-top:1px solid #dfe5ea}
 #bottomNav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:58px;font-size:12px;padding:6px 4px;color:#546e7a}
 #bottomNav button .nav-ic{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
 #bottomNav button.active{background:#fff3e0;color:#e65100;box-shadow:inset 0 0 0 1px #ffcc9e}
@@ -267,10 +267,10 @@ button:disabled:active{transform:none}
 .menu-ic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .home-util-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:12px}
 body.modal-open{overflow:hidden;touch-action:none}
-@keyframes skelShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@keyframes rsSkelIn{from{opacity:.45}to{opacity:1}}
 .skel-wrap{max-width:980px;margin:0 auto;padding:16px}
 .skel-card{background:#fff;border:1px solid #e6ebf0;border-radius:20px;padding:18px;margin-bottom:14px}
-.skel-line{height:14px;border-radius:8px;background:linear-gradient(90deg,#e9eef2 25%,#f5f7f9 50%,#e9eef2 75%);background-size:200% 100%;animation:skelShimmer 1.2s infinite ease-in-out;margin-bottom:10px}
+.skel-line{height:14px;border-radius:8px;background:#e9eef2;animation:rsSkelIn .22s ease-out both;margin-bottom:10px}
 .skel-line.lg{height:28px;width:55%}
 .skel-line.md{height:16px;width:78%}
 .skel-line.sm{height:12px;width:40%;margin-bottom:0}
@@ -285,14 +285,14 @@ body.modal-open{overflow:hidden;touch-action:none}
 .inv-sub{font-size:13px;color:#546e7a;margin-top:2px}
 .inv-kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
 .inv-kpi-box{background:#f7f9fb;border:1px solid #dfe5ea;border-radius:12px;padding:9px 10px}
-.inv-kpi-label{font-size:11.5px;color:#546e7a;margin-bottom:3px}
+.inv-kpi-label{font-size:12px;color:#546e7a;margin-bottom:3px}
 .inv-kpi-val{font-size:14.5px;font-weight:800;color:#1c262b;font-variant-numeric:tabular-nums}
 .inv-kpi-box.accent{background:#fff7f0;border-color:#ffcc9e}
 .inv-kpi-box.accent .inv-kpi-val{color:#e65100}
 .inv-sign-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px;padding-top:14px;border-top:1px dashed #cfd8dc}
 .inv-sign-box{border:1px solid #cfd8dc;border-radius:10px;padding:10px 12px;min-height:82px;font-size:12px;color:#37474f;display:flex;flex-direction:column;justify-content:space-between;background:#fafcfd}
 .inv-sign-title{font-weight:700;color:#1c262b}
-.inv-sign-line{border-top:1px dotted #90a4ae;padding-top:5px;font-size:11px;color:var(--muted);text-align:center}
+.inv-sign-line{border-top:1px dotted #90a4ae;padding-top:5px;font-size:12px;color:var(--muted);text-align:center}
 @media(max-width:640px){
   .inv-kpi-grid{grid-template-columns:repeat(2,1fr)}
   .inv-sign-grid{grid-template-columns:1fr;gap:8px}
@@ -320,7 +320,7 @@ body.modal-open{overflow:hidden;touch-action:none}
 .col-card-date{font-size:12px;color:#607d8b;font-variant-numeric:tabular-nums;margin-top:2px}
 .col-card-meta-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:10px 0;padding:8px 10px;background:#f7f9fb;border:1px solid #edf1f5;border-radius:12px}
 .col-meta-item{min-width:0}
-.col-meta-label{font-size:11px;color:var(--muted);margin-bottom:2px}
+.col-meta-label{font-size:12px;color:var(--muted);margin-bottom:2px}
 .col-meta-val{font-size:13px;font-weight:600;color:#263238;line-height:1.45;overflow-wrap:break-word;font-variant-numeric:tabular-nums}
 .col-card-actions{display:flex;gap:6px;align-items:center;margin-top:8px}
 .col-card-actions button,.col-card-actions select{min-height:42px;padding:6px 10px;font-size:13.5px;margin:0;border-radius:11px}
@@ -335,8 +335,8 @@ body.modal-open{overflow:hidden;touch-action:none}
 
 /* Bottom Sheet polish on mobile modals */
 .sheet-handle{display:none;width:40px;height:4px;border-radius:99px;background:#cfd8dc;margin:0 auto 12px}
-@keyframes sheetUp{from{transform:translateY(24px);opacity:0}to{transform:translateY(0);opacity:1}}
-.modal-sheet{animation:sheetUp .18s ease}
+@keyframes rsSheetUp{from{transform:translate3d(0,18px,0);opacity:0}to{transform:translate3d(0,0,0);opacity:1}}
+.modal-sheet{animation:rsSheetUp 190ms cubic-bezier(0.22,1,0.36,1) both}
 @media(max-width:600px){
   .modal-backdrop:not(.lightbox-modal){align-items:flex-end;padding:0}
   .modal-backdrop:not(.lightbox-modal) .modal-sheet{width:100%;max-width:none;border-radius:22px 22px 0 0;max-height:90vh;overflow-y:auto;padding:14px 16px calc(18px + env(safe-area-inset-bottom))}
@@ -804,7 +804,7 @@ label{font-weight:700;color:var(--text-2)}
 /* Spec grid (key-value rows) inside mobile column cards */
 .spec-grid,.col-card-meta-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 10px;margin:10px 0 12px;padding:10px 12px;background:var(--surface-soft);border:1px solid var(--border-subtle);border-radius:13px}
 .spec-item{display:flex;flex-direction:column;gap:2px;min-width:0}
-.spec-k{font-size:11.5px;color:var(--muted);font-weight:600}
+.spec-k{font-size:12px;color:var(--muted);font-weight:600}
 .spec-v{font-size:13.5px;color:var(--text);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.45;overflow-wrap:break-word}
 .col-card{padding:15px 16px;margin-bottom:12px;border-radius:18px}
 .col-card-amount{font-size:16px;font-weight:800;color:var(--text)}
@@ -1068,8 +1068,8 @@ html[data-theme="dark"] .ac-list{box-shadow:0 14px 32px rgba(0,0,0,.5)}
 .ac-empty{padding:10px 12px;font-size:12.5px;font-weight:600;color:var(--muted);text-align:center}
 .ac-matched-chip{margin:-6px 0 12px;padding:6px 10px;border-radius:10px;background:var(--ok-bg);border:1px solid var(--ok-border);color:var(--ok-text);font-size:12px;font-weight:700;line-height:1.7;font-variant-numeric:tabular-nums}
 .ac-matched-chip[hidden]{display:none}
-@keyframes acFieldFlash{0%{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}100%{border-color:var(--border-input);box-shadow:none}}
-.field-flash{animation:acFieldFlash .75s ease-out}
+@keyframes acFieldFlash{0%{opacity:.78;transform:scale(1.012)}100%{opacity:1;transform:scale(1)}}
+.field-flash{animation:acFieldFlash 200ms cubic-bezier(0.22,1,0.36,1)}
 @media (prefers-reduced-motion:reduce){.field-flash{animation:none}}
 
 /* ===================== v39: low-risk accessibility / RTL polish ===================== */
@@ -1241,3 +1241,31 @@ body.rd #bottomNav button[data-nav-id="register"].active{color:var(--accent-text
 .preview-switch.on{background:var(--accent);border-color:var(--accent);color:#fff}
 body.rd .preview-switch.on{background:var(--accent);border-color:var(--accent);color:#1a1206}
 @media print{.preview-channel-badge{display:none!important}}
+
+/* v79 Live Micro-Interactions (GPU-only: transform & opacity, zero idle loops) */
+@keyframes rsViewIn{from{opacity:.01;transform:translate3d(0,6px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes rsBackdropIn{from{opacity:0}to{opacity:1}}
+@keyframes rsToastIn{from{opacity:0;transform:translate3d(0,10px,0) scale(0.97)}to{opacity:1;transform:translate3d(0,0,0) scale(1)}}
+
+body:not(.pv-on) #app.rs-view-enter{animation:rsViewIn 180ms cubic-bezier(0.22,1,0.36,1) both}
+.modal-backdrop{animation:rsBackdropIn 150ms ease-out both}
+#toast.rs-toast-in{animation:rsToastIn 180ms cubic-bezier(0.22,1,0.36,1) both}
+
+button,.btn,.menu-card,.chip,.rd-pill,.rd-icon-btn,#bottomNav button{
+  transition:transform 140ms cubic-bezier(0.22,1,0.36,1),opacity 140ms ease;
+}
+button:active:not(:disabled),.btn:active:not(:disabled),.menu-card:active,.chip:active,.rd-pill:active,.rd-icon-btn:active,#bottomNav button:active{
+  transform:scale(0.97) translateY(1px);
+}
+button:disabled:active,.btn:disabled:active{transform:none}
+#bottomNav button .nav-ic{transition:transform 160ms cubic-bezier(0.22,1,0.36,1),opacity 160ms ease}
+#bottomNav button.active .nav-ic{transform:translateY(-1px) scale(1.04)}
+@media (hover:hover){
+  .menu-card:hover,.rd-pill:hover,.rd-icon-btn:hover{transform:translateY(-1.5px)}
+  button.primary:hover:not(:disabled),.btn.primary:hover:not(:disabled){opacity:.94}
+}
+@media (prefers-reduced-motion: reduce){
+  body:not(.pv-on) #app.rs-view-enter,.modal-backdrop,.modal-sheet,#toast.rs-toast-in,.field-flash,.skel-line{animation:none!important}
+  button,.btn,.menu-card,.chip,.rd-pill,.rd-icon-btn,#bottomNav button,#bottomNav button .nav-ic{transition:none!important}
+  button:active,.btn:active,.menu-card:active,.chip:active,.rd-pill:active,.rd-icon-btn:active,#bottomNav button:active,#bottomNav button.active .nav-ic{transform:none!important}
+}

@@ -1454,3 +1454,29 @@ html[data-channel="preview"] body{
   html[data-channel="preview"] body{padding-bottom:0!important}
   html[data-channel="preview"] body main{padding-bottom:0!important}
 }
+
+/* 79-preview.7: Live micro-interactions polish (GPU-only transform & opacity) */
+body.pv-on .rd-pill,
+body.pv-on .rd-icon-btn,
+body.pv-on .chip,
+body.pv-on .menu-card{
+  transition:transform 140ms cubic-bezier(0.22,1,0.36,1),opacity 140ms ease;
+}
+body.pv-on .rd-pill:active,
+body.pv-on .rd-icon-btn:active,
+body.pv-on .chip:active{
+  transform:scale(0.97) translateY(1px);
+}
+body.pv-on #toast.rs-toast-in{
+  animation:rsToastIn 180ms cubic-bezier(0.22,1,0.36,1) both;
+}
+@media (prefers-reduced-motion: reduce){
+  body.pv-on .rd-pill,
+  body.pv-on .rd-icon-btn,
+  body.pv-on .chip,
+  body.pv-on .menu-card{transition:none!important}
+  body.pv-on .rd-pill:active,
+  body.pv-on .rd-icon-btn:active,
+  body.pv-on .chip:active{transform:none!important}
+  body.pv-on #toast.rs-toast-in{animation:none!important}
+}
