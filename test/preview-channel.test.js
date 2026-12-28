@@ -26,7 +26,8 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
   // Preview files under /__preview/ are refused (403) unless the request carries
   // the admin session that turned the preview channel on.
   assert.match(worker, /if \(url\.pathname\.startsWith\(PREVIEW_ASSET_PREFIX\)\) \{/);
-  assert.ok(worker.includes('if (!pv) return json({ error: "فایل آزمایشی فقط برای نشست مدیر با کانال آزمایشی روشن در دسترس است" }, 403);'));
+  assert.ok(worker.includes('if (!pv) return json({ error: "فایل آزمایشی فقط برای نشست مدیر با کانال آزمایشی روشن در دسترس است" }, 403'));
+  assert.ok(worker.includes('"cache-control": "private, no-store", "vary": "Cookie"'));
   assert.ok(worker.includes('const previewSession = wantsHtml ? await previewContext(request, env) : null;'));
   assert.ok(worker.includes('if (previewSession && res.status === 200 && request.method === "GET") {'));
   assert.ok(worker.includes('body = injectPreviewShell(html);'));
@@ -69,7 +70,9 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
 
   // Service worker: forced reloads (?t=) prefer the network so the other
   // channel's cached HTML is never handed back.
-  assert.ok(sw.includes("const bust = new URL(request.url).searchParams.has('t');"));
+  assert.ok(sw.includes("searchParams.has('t')"));
+  assert.ok(sw.includes('isPreviewResponse'));
+  assert.ok(sw.includes("url.pathname.startsWith('/__preview/')"));
   assert.ok(sw.includes('async function handleNavigation(request)'));
 
   // Overlay files exist and are inert until loaded by the Worker injection.

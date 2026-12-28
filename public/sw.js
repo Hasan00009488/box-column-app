@@ -35,7 +35,11 @@ self.addEventListener('install', event => {
         fetch(new Request(u, { cache: 'reload' }))
           .then(async r => {
             if (!r || !r.ok) return null;
-            if (u === '/') return cache.put('/', await plainHtml(r));
+            // Never seed the stable shell cache with a preview-channel document.
+            if (u === '/') {
+              if (isPreviewResponse(r)) return null;
+              return cache.put('/', await plainHtml(r));
+            }
             return cache.put(u, r);
           })
           .catch(() => null)
@@ -76,23 +80,56 @@ async function cachedShell() {
     { headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
 
+function isPreviewResponse(res) {
+  if (!res || !res.headers) return false;
+  if ((res.headers.get('x-rasin-channel') || '') === 'preview') return true;
+  const cc = res.headers.get('cache-control') || '';
+  return /no-store/i.test(cc) && /private/i.test(cc);
+}
+
+async function cachedShellIsPreview() {
+  const cache = await caches.open(CACHE);
+  const cached = (await cache.match('/')) || (await cache.match('/index.html'));
+  if (!cached) return false;
+  try {
+    const text = await cached.clone().text();
+    return text.includes('name="rasin-channel"') && text.includes('content="preview"');
+  } catch (e) {
+    return false;
+  }
+}
+
 async function refreshShell(request) {
   const res = await fetch(request);
   if (res && res.ok && (res.headers.get('content-type') || '').includes('text/html')) {
-    const cache = await caches.open(CACHE);
-    await cache.put('/', await plainHtml(res)).catch(() => {});
+    // Preview HTML is personal (X-Rasin-Channel: preview, private, no-store).
+    // Storing it would make the next cache-first navigation flash the beta shell
+    // after the admin turns preview off, or trap the session on the other channel.
+    if (!isPreviewResponse(res)) {
+      const cache = await caches.open(CACHE);
+      await cache.put('/', await plainHtml(res)).catch(() => {});
+    } else {
+      // Drop a previously cached preview shell if one slipped in earlier.
+      if (await cachedShellIsPreview()) {
+        const cache = await caches.open(CACHE);
+        await cache.delete('/').catch(() => {});
+        await cache.delete('/index.html').catch(() => {});
+      }
+    }
   }
   return res;
 }
 
 async function handleNavigation(request) {
   const cache = await caches.open(CACHE);
-  const haveShell = !!((await cache.match('/')) || (await cache.match('/index.html')));
+  const previewCached = await cachedShellIsPreview();
+  const haveShell = !previewCached && !!((await cache.match('/')) || (await cache.match('/index.html')));
   const network = refreshShell(request);
   // Forced reloads (applying an update, switching preview/stable channel) carry
   // ?t=: prefer the network so a cached shell of the other channel is never
   // served back. Only when the network fails do we fall back to the cache.
-  const bust = new URL(request.url).searchParams.has('t');
+  // A cached preview document is treated the same way while online.
+  const bust = new URL(request.url).searchParams.has('t') || previewCached;
   if (bust) {
     try {
       const res = await Promise.race([network, timeout(NAV_TIMEOUT_MS)]);
@@ -142,6 +179,9 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
   if (url.pathname.endsWith('.apk')) return;
+  // Preview assets are session-gated. Never satisfy them from the stable cache,
+  // or a 200 cached while preview was on could bypass the later 403.
+  if (url.pathname.startsWith('/__preview/')) return;
 
   if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(handleNavigation(request));
