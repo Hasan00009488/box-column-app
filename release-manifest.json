@@ -19,9 +19,9 @@
       "sha256File": "9e9e56d9330582805eceb3b26b234531fc1f6254559d15834ceef9dd00720933"
     },
     "/sw.js": {
-      "size": 8213,
-      "hash": "e8a6f881d6b8ac804339e073661e6aa5",
-      "sha256File": "b1105e3a7de4569dba31192d0baf8fff3c101d30e71bbedda46c91b1dc20cae9"
+      "size": 9963,
+      "hash": "e38c8d9205fc3ad1819a41437e436aef",
+      "sha256File": "ea776f7d5c22dd7b44dcf9e60cc751c49fd6b4920933d6d3f113ccd55117609e"
     },
     "/theme-init.js": {
       "size": 1193,
@@ -79,5 +79,5 @@
       "sha256File": "2b7b91146f09749f71ab7ec712d2e0e78d78aed230fe3ce212725bf579ce3cdd"
     }
   },
-  "workerSha256": "5df6ea2361669eeab063af4498b35e458f7777aa3d688fb5f6ed67b071489341"
+  "workerSha256": "844e23460cfc5eee040875fb8a8dcaf2bbeea83d09ad3b538b55e3555a071503"
 }
