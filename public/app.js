@@ -1402,6 +1402,7 @@ async function dropShellCaches(){
   try{ if(window.caches&&caches.keys){ const keys=await caches.keys(); await Promise.all(keys.filter(k=>k.indexOf('box-shell-')===0).map(k=>caches.delete(k))); } }catch{}
 }
 async function switchShellChannel(channel){
+  try{ if(navigator.serviceWorker&&navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({type:'PREVIEW_MODE',enabled:channel==='preview'}); }catch{}
   await dropShellCaches();
   try{ sessionStorage.removeItem('rasinUpdateAppliedTo'); }catch{}
   const u=new URL(location.href);

@@ -1108,3 +1108,328 @@ html[data-channel="preview"] body .pv-async-retry-btn{
     transform:none!important;
   }
 }
+
+
+/* ===== Preview 5: Architectural Emerald-Teal Redesign Layer ===== */
+
+/* Disable the old stable inline #rs-motion-theme purple ambient glow & pseudo rings */
+html[data-channel="preview"] body::before,
+html[data-channel="preview"] body::after,
+html[data-channel="preview"] body:before,
+html[data-channel="preview"] body:after{
+  display:none!important;
+  content:none!important;
+  background:none!important;
+}
+html[data-channel="preview"] :is(.card,.tool-card,.kpi-card,.stat-card,.menu-card,.dashboard-card,.panel,.section-card)::after,
+html[data-channel="preview"] :is(.card,.tool-card,.kpi-card,.stat-card,.menu-card,.dashboard-card,.panel,.section-card):after,
+html[data-channel="preview"] :is(button,.btn,[role="button"])::before,
+html[data-channel="preview"] :is(button,.btn,[role="button"]):before{
+  display:none!important;
+  content:none!important;
+}
+
+/* Distinct Architectural Emerald-Teal Design Tokens (Light & Dark) */
+html[data-channel="preview"]{
+  --pv-accent:#0f766e;
+  --pv-accent-2:#115e59;
+  --pv-accent-ink:#ffffff;
+  --pv-accent-soft:#e6f7f5;
+  --pv-accent-border:#99e2d8;
+  --pv-accent-ring:rgba(15,118,110,.26);
+  --pv-bg:#edf2f7;
+  --pv-surface:#ffffff;
+  --pv-surface-2:#e5edf5;
+  --pv-surface-3:#f5f8fb;
+  --pv-border:#d5e0ec;
+  --pv-border-strong:#b4c5d8;
+  --pv-text:#0f172a;
+  --pv-text-2:#334155;
+  --pv-muted:#526071;
+  --pv-shadow-sm:0 1px 3px rgba(15,23,42,.06),0 4px 12px rgba(15,23,42,.04);
+  --pv-shadow-md:0 8px 24px rgba(15,23,42,.09);
+  --pv-shadow-lg:0 18px 44px rgba(15,23,42,.15);
+  --pv-radius-sm:12px;
+  --pv-radius-md:16px;
+  --pv-radius-lg:20px;
+}
+html[data-channel="preview"][data-theme="dark"]{
+  --pv-accent:#14b8a6;
+  --pv-accent-2:#2dd4bf;
+  --pv-accent-ink:#042f2e;
+  --pv-accent-soft:rgba(20,184,166,.14);
+  --pv-accent-border:rgba(45,212,191,.38);
+  --pv-accent-ring:rgba(20,184,166,.32);
+  --pv-bg:#080e15;
+  --pv-surface:#101a26;
+  --pv-surface-2:#172434;
+  --pv-surface-3:#0c141e;
+  --pv-border:#213247;
+  --pv-border-strong:#324965;
+  --pv-text:#f1f5f9;
+  --pv-text-2:#cbd5e1;
+  --pv-muted:#8fa4bc;
+  --pv-shadow-sm:0 2px 8px rgba(0,0,0,.35);
+  --pv-shadow-md:0 10px 28px rgba(0,0,0,.45);
+  --pv-shadow-lg:0 20px 50px rgba(0,0,0,.58);
+}
+
+/* Crisp Architectural Top App Bar */
+html[data-channel="preview"] body header{
+  background:var(--pv-surface)!important;
+  border-bottom:2px solid var(--pv-accent-border)!important;
+  box-shadow:var(--pv-shadow-sm)!important;
+  position:sticky;
+  top:0;
+  z-index:20;
+}
+html[data-channel="preview"] body header h1{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+  font-size:20px!important;
+  font-weight:900!important;
+  letter-spacing:-.015em;
+}
+html[data-channel="preview"] body .preview-channel-badge{
+  display:inline-flex!important;
+  align-items:center;
+  gap:6px;
+  padding:3px 10px!important;
+  border-radius:999px!important;
+  background:var(--pv-accent-soft)!important;
+  color:var(--pv-accent)!important;
+  border:1px solid var(--pv-accent-border)!important;
+  font-size:11.5px!important;
+  font-weight:800!important;
+}
+html[data-channel="preview"] body .preview-channel-badge::before{
+  content:"";
+  width:7px;
+  height:7px;
+  border-radius:999px;
+  background:var(--pv-accent);
+  flex:0 0 auto;
+}
+
+/* Structured Section Cards with Visual Header Hierarchy */
+html[data-channel="preview"] body .card,
+html[data-channel="preview"] body main > .card{
+  background:var(--pv-surface)!important;
+  border:1px solid var(--pv-border)!important;
+  border-radius:var(--pv-radius-lg)!important;
+  box-shadow:var(--pv-shadow-sm)!important;
+  padding:18px!important;
+}
+html[data-channel="preview"] body .card > h2{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:15.5px!important;
+  font-weight:800!important;
+  color:var(--pv-text)!important;
+  padding-bottom:10px;
+  margin:0 0 14px!important;
+  border-bottom:1px solid var(--pv-border);
+}
+html[data-channel="preview"] body .card > h2::before{
+  content:"";
+  width:4px;
+  height:18px;
+  border-radius:999px;
+  background:var(--pv-accent);
+  flex:0 0 auto;
+}
+
+/* Primary Form Cards & Hero Cards get crisp top accent bar */
+html[data-channel="preview"] body form.card,
+html[data-channel="preview"] body .card:has(> form),
+html[data-channel="preview"] body .rd-hero,
+html[data-channel="preview"] body .rd-report-hero{
+  border-top:3px solid var(--pv-accent)!important;
+}
+html[data-channel="preview"] body .rd-hero,
+html[data-channel="preview"] body .rd-report-hero{
+  background:linear-gradient(135deg,var(--pv-accent-soft) 0%,var(--pv-surface) 62%)!important;
+  border-color:var(--pv-accent-border)!important;
+  border-top:3px solid var(--pv-accent)!important;
+  box-shadow:var(--pv-shadow-md)!important;
+}
+
+/* Distinct KPI Cards & Structured Summary Strips */
+html[data-channel="preview"] body .kpi-card{
+  background:var(--pv-surface)!important;
+  border:1px solid var(--pv-border)!important;
+  border-inline-start:3px solid var(--pv-accent)!important;
+  border-radius:var(--pv-radius-md)!important;
+  padding:14px 16px!important;
+}
+html[data-channel="preview"] body .kpi-sub{
+  color:var(--pv-accent)!important;
+  font-variant-numeric:tabular-nums;
+  font-weight:700;
+}
+html[data-channel="preview"] body .pv-kpi-strip{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(130px,1fr));
+  gap:10px;
+}
+html[data-channel="preview"] body .pv-kpi-tile{
+  background:var(--pv-surface-3);
+  border:1px solid var(--pv-border);
+  border-inline-start:3px solid var(--pv-accent);
+  border-radius:14px;
+  padding:10px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+html[data-channel="preview"] body .pv-kpi-tile-label{
+  font-size:12px;
+  font-weight:700;
+  color:var(--pv-muted);
+}
+html[data-channel="preview"] body .pv-kpi-tile-val{
+  font-size:17px;
+  font-weight:900;
+  color:var(--pv-accent);
+  font-variant-numeric:tabular-nums;
+  line-height:1.35;
+}
+
+/* Crisp Recessed Inputs, Focused Rings & High-Contrast Primary Buttons */
+html[data-channel="preview"] body input,
+html[data-channel="preview"] body select,
+html[data-channel="preview"] body textarea{
+  background:var(--pv-surface-3)!important;
+  border:1.5px solid var(--pv-border-strong)!important;
+  border-radius:var(--pv-radius-sm)!important;
+  color:var(--pv-text)!important;
+  min-height:48px!important;
+  font-size:15px!important;
+  padding:10px 13px!important;
+}
+html[data-channel="preview"] body input:focus,
+html[data-channel="preview"] body select:focus,
+html[data-channel="preview"] body textarea:focus{
+  background:var(--pv-surface)!important;
+  border-color:var(--pv-accent)!important;
+  box-shadow:0 0 0 3px var(--pv-accent-ring)!important;
+}
+html[data-channel="preview"] body button.primary,
+html[data-channel="preview"] body .btn.primary,
+html[data-channel="preview"] body .preview-switch.on{
+  background:var(--pv-accent)!important;
+  border-color:var(--pv-accent)!important;
+  color:var(--pv-accent-ink)!important;
+  font-weight:800!important;
+  min-height:48px!important;
+  border-radius:var(--pv-radius-sm)!important;
+  box-shadow:0 4px 14px var(--pv-accent-ring)!important;
+}
+html[data-channel="preview"] body button.primary:hover:not(:disabled),
+html[data-channel="preview"] body .btn.primary:hover:not(:disabled){
+  background:var(--pv-accent-2)!important;
+  border-color:var(--pv-accent-2)!important;
+}
+
+/* Responsive 2-column form grids on tablet & desktop */
+@media (min-width:720px){
+  html[data-channel="preview"] body #expenseForm,
+  html[data-channel="preview"] body #invoiceForm,
+  html[data-channel="preview"] body #projectForm{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px 14px;
+    align-items:end;
+  }
+  html[data-channel="preview"] body #expenseForm > h2,
+  html[data-channel="preview"] body #expenseForm > textarea,
+  html[data-channel="preview"] body #expenseForm > button.primary,
+  html[data-channel="preview"] body #expenseForm > .row,
+  html[data-channel="preview"] body #invoiceForm > h2,
+  html[data-channel="preview"] body #invoiceForm > textarea,
+  html[data-channel="preview"] body #invoiceForm > button.primary,
+  html[data-channel="preview"] body #projectForm > h2,
+  html[data-channel="preview"] body #projectForm > button.primary{
+    grid-column:1 / -1;
+  }
+}
+
+/* Clean Tinted Tables */
+html[data-channel="preview"] body table{
+  border-collapse:separate;
+  border-spacing:0;
+  width:100%;
+  border:1px solid var(--pv-border);
+  border-radius:14px;
+  overflow:hidden;
+}
+html[data-channel="preview"] body table th{
+  background:var(--pv-surface-2)!important;
+  color:var(--pv-text-2)!important;
+  font-size:12.5px;
+  font-weight:800;
+  padding:10px 12px;
+  border-bottom:1px solid var(--pv-border-strong)!important;
+}
+html[data-channel="preview"] body table td{
+  padding:10px 12px;
+  border-bottom:1px solid var(--pv-border)!important;
+  font-variant-numeric:tabular-nums;
+}
+html[data-channel="preview"] body table tr:last-child td{border-bottom:0!important}
+
+/* Modern Docked Floating Pill Bottom Navigation with Rounded-Square Teal Action Button */
+html[data-channel="preview"] body #bottomNav{
+  left:12px!important;
+  right:12px!important;
+  bottom:calc(12px + env(safe-area-inset-bottom))!important;
+  max-width:680px;
+  margin:0 auto;
+  background:var(--pv-surface)!important;
+  border:1.5px solid var(--pv-border-strong)!important;
+  border-radius:22px!important;
+  box-shadow:var(--pv-shadow-lg)!important;
+  padding:7px 6px!important;
+  overflow:visible!important;
+  z-index:30;
+}
+html[data-channel="preview"] body #bottomNav button{
+  background:transparent!important;
+  border:1px solid transparent!important;
+  color:var(--pv-muted)!important;
+  border-radius:14px!important;
+  min-height:54px!important;
+  font-weight:700!important;
+}
+html[data-channel="preview"] body #bottomNav button.active{
+  background:var(--pv-accent-soft)!important;
+  border-color:var(--pv-accent-border)!important;
+  color:var(--pv-accent)!important;
+  font-weight:800!important;
+}
+html[data-channel="preview"] body #bottomNav button[data-nav-id="register"] .nav-ic{
+  width:50px!important;
+  height:50px!important;
+  padding:12px!important;
+  border-radius:16px!important;
+  background:var(--pv-accent)!important;
+  color:var(--pv-accent-ink)!important;
+  stroke:var(--pv-accent-ink)!important;
+  margin-top:-24px!important;
+  box-shadow:0 8px 20px var(--pv-accent-ring)!important;
+}
+html[data-channel="preview"] body .menu-card{
+  background:var(--pv-surface)!important;
+  border:1px solid var(--pv-border)!important;
+  border-radius:16px!important;
+  box-shadow:var(--pv-shadow-sm)!important;
+}
+html[data-channel="preview"] body .menu-card .menu-ic{
+  background:var(--pv-accent-soft)!important;
+  color:var(--pv-accent)!important;
+  border:1px solid var(--pv-accent-border)!important;
+  border-radius:12px!important;
+}

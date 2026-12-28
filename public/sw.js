@@ -27,6 +27,7 @@ const SHELL = [
 ];
 const STATIC_RE = /\.(js|css|svg|png|ico|webmanifest|woff2)$/;
 const NAV_TIMEOUT_MS = 4000;
+const PREVIEW_FLAG = '/__sw-preview-active';
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -105,16 +106,16 @@ async function refreshShell(request) {
     // Preview HTML is personal (X-Rasin-Channel: preview, private, no-store).
     // Storing it would make the next cache-first navigation flash the beta shell
     // after the admin turns preview off, or trap the session on the other channel.
+    const cache = await caches.open(CACHE);
     if (!isPreviewResponse(res)) {
-      const cache = await caches.open(CACHE);
+      await cache.delete(PREVIEW_FLAG).catch(() => {});
       await cache.put('/', await plainHtml(res)).catch(() => {});
     } else {
-      // Drop a previously cached preview shell if one slipped in earlier.
-      if (await cachedShellIsPreview()) {
-        const cache = await caches.open(CACHE);
-        await cache.delete('/').catch(() => {});
-        await cache.delete('/index.html').catch(() => {});
-      }
+      // Mark this browser session as preview-active and drop any cached stable/preview
+      // root document so subsequent normal reloads always hit the network first.
+      await cache.put(PREVIEW_FLAG, new Response('1', { headers: { 'content-type': 'text/plain' } })).catch(() => {});
+      await cache.delete('/').catch(() => {});
+      await cache.delete('/index.html').catch(() => {});
     }
   }
   return res;
@@ -123,13 +124,14 @@ async function refreshShell(request) {
 async function handleNavigation(request) {
   const cache = await caches.open(CACHE);
   const previewCached = await cachedShellIsPreview();
+  const previewFlag = !!(await cache.match(PREVIEW_FLAG));
   const haveShell = !previewCached && !!((await cache.match('/')) || (await cache.match('/index.html')));
   const network = refreshShell(request);
   // Forced reloads (applying an update, switching preview/stable channel) carry
   // ?t=: prefer the network so a cached shell of the other channel is never
   // served back. Only when the network fails do we fall back to the cache.
   // A cached preview document is treated the same way while online.
-  const bust = new URL(request.url).searchParams.has('t') || previewCached;
+  const bust = new URL(request.url).searchParams.has('t') || previewCached || previewFlag;
   if (bust) {
     try {
       const res = await Promise.race([network, timeout(NAV_TIMEOUT_MS)]);
@@ -251,4 +253,16 @@ self.addEventListener('pushsubscriptionchange', event => {
 // «بروزرسانی» in the in-app update banner.
 self.addEventListener('message', event => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data && event.data.type === 'PREVIEW_MODE') {
+    event.waitUntil((async () => {
+      const cache = await caches.open(CACHE);
+      if (event.data.enabled) {
+        await cache.put(PREVIEW_FLAG, new Response('1', { headers: { 'content-type': 'text/plain' } })).catch(() => {});
+        await cache.delete('/').catch(() => {});
+        await cache.delete('/index.html').catch(() => {});
+      } else {
+        await cache.delete(PREVIEW_FLAG).catch(() => {});
+      }
+    })());
+  }
 });

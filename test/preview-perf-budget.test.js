@@ -92,7 +92,7 @@ function createMiniDom({ reducedMotion = false, ua = 'Mozilla/5.0 (Linux; Androi
     },
     createElement: tag => makeEl(tag),
     getElementById: id => id === 'app' ? appEl : null,
-    querySelector: sel => sel === 'meta[name="rasin-preview-version"]' ? { content: '79-preview.4' } : null,
+    querySelector: sel => sel === 'meta[name="rasin-preview-version"]' ? { content: '79-preview.5' } : null,
     querySelectorAll: () => [],
     addEventListener: (ev, fn) => {
       if (!docListeners.has(ev)) docListeners.set(ev, []);

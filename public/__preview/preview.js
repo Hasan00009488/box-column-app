@@ -862,4 +862,61 @@
 
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', start);
   else start();
+
+  // Preview 5: SW sync + structured KPI summary tiles
+  try{
+    if(navigator.serviceWorker && navigator.serviceWorker.controller){
+      navigator.serviceWorker.controller.postMessage({type:'PREVIEW_MODE',enabled:true});
+    }
+  }catch(e){}
+
+  function enhanceSummaryStrips(root){
+    if(!root || !root.querySelectorAll) return;
+    var cards=root.querySelectorAll('#expensesSummary, .pv-summary-card');
+    for(var i=0;i<cards.length;i++){
+      var el=cards[i];
+      if(!el || el.getAttribute('data-pv-kpi-done')==='1') continue;
+      if(el.querySelector('.pv-kpi-strip') || el.querySelector('input,select,button,table')) continue;
+      var raw=(el.textContent||'').trim();
+      if(!raw || raw.indexOf(':')===-1) continue;
+      var parts=raw.split(/[•·|\n]+/).map(function(s){return s.trim();}).filter(Boolean);
+      if(parts.length<2) continue;
+      var tiles=[];
+      for(var j=0;j<parts.length;j++){
+        var idx=parts[j].indexOf(':');
+        if(idx===-1) continue;
+        var lbl=parts[j].slice(0,idx).trim();
+        var val=parts[j].slice(idx+1).trim();
+        if(lbl && val) tiles.push({lbl:lbl,val:val});
+      }
+      if(tiles.length>=2){
+        var strip=document.createElement('div');
+        strip.className='pv-kpi-strip';
+        for(var k=0;k<tiles.length;k++){
+          var t=document.createElement('div');
+          t.className='pv-kpi-tile';
+          var l=document.createElement('span');
+          l.className='pv-kpi-tile-label';
+          l.textContent=tiles[k].lbl;
+          var v=document.createElement('span');
+          v.className='pv-kpi-tile-val pv-num';
+          v.textContent=tiles[k].val;
+          t.appendChild(l); t.appendChild(v);
+          strip.appendChild(t);
+        }
+        el.innerHTML='';
+        el.appendChild(strip);
+        el.setAttribute('data-pv-kpi-done','1');
+      }
+    }
+  }
+  if(window.__pvHooks){
+    var _origAfter=window.__pvHooks.onAfterRender;
+    window.__pvHooks.onAfterRender=function(page,partial){
+      if(typeof _origAfter==='function') try{_origAfter(page,partial);}catch(e){}
+      try{ enhanceSummaryStrips(document.getElementById('app')||document); }catch(e){}
+    };
+  }
+  try{ enhanceSummaryStrips(document.getElementById('app')||document); }catch(e){}
+
 })();
