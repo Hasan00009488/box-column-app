@@ -919,4 +919,264 @@
   }
   try{ enhanceSummaryStrips(document.getElementById('app')||document); }catch(e){}
 
+
+  // ---------------------------------------------------------------------------
+  // 79-preview.9: Live money input formatting (thousands separators + million-toman hint)
+  // Preview channel only. Stable files are untouched; app.js reads these fields
+  // through num() (and investments.js through parseAmountInput()), both of which
+  // accept Persian digits and the U+066C thousands separator.
+  // ---------------------------------------------------------------------------
+  var PV_FA = '\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9';
+  var PV_SEP = '\u066C';
+  var PV_MONEY_IDS = { importNewProjPrice: 1, invTxnAmt: 1, invExpAmt: 1, invSalePrice: 1, invSaleFees: 1, invFormPrice: 1 };
+  var PV_MONEY_ACTIONS = { 'expense.create': 1, 'expense.update': 1, 'payment.create': 1, 'payment.update': 1, 'payout.create': 1 };
+  var PV_PRICE_ACTIONS = { 'project.create': 1, 'project.update': 1 };
+
+  function pvToLatinDigits(s){
+    return String(s == null ? '' : s)
+      .replace(/[\u06F0-\u06F9]/g, function(d){ return String(d.charCodeAt(0) - 0x06F0); })
+      .replace(/[\u0660-\u0669]/g, function(d){ return String(d.charCodeAt(0) - 0x0660); });
+  }
+  function pvToFaDigits(s){
+    return String(s == null ? '' : s).replace(/[0-9]/g, function(d){ return PV_FA.charAt(+d); });
+  }
+  function pvIsDigitChar(ch){
+    return /[0-9\u06F0-\u06F9\u0660-\u0669]/.test(ch);
+  }
+  // Integer toman digits only: separators, spaces and signs are dropped; a
+  // decimal part (dot or U+066B) is dropped rather than merged into the integer.
+  function pvMoneyDigits(raw){
+    var s = pvToLatinDigits(raw);
+    var cut = s.search(/[.\u066B]/);
+    if (cut >= 0) s = s.slice(0, cut);
+    s = s.replace(/[^0-9]/g, '');
+    s = s.replace(/^0+(?=\d)/, '');
+    return s;
+  }
+  function pvGroupLatin(digits){
+    return String(digits).replace(/\B(?=(\d{3})+(?!\d))/g, PV_SEP);
+  }
+  function pvFormatMoney(raw){
+    var d = pvMoneyDigits(raw);
+    if (!d) return '';
+    return pvToFaDigits(pvGroupLatin(d));
+  }
+  function pvScaled(digits, unitDigits){
+    // digits / 10^unitDigits, exact via string math, trailing zeros trimmed.
+    var d = digits;
+    while (d.length <= unitDigits) d = '0' + d;
+    var whole = d.slice(0, d.length - unitDigits).replace(/^0+(?=\d)/, '');
+    var frac = d.slice(d.length - unitDigits).replace(/0+$/, '');
+    return pvGroupLatin(whole) + (frac ? '.' + frac : '');
+  }
+  function pvMillionHint(raw){
+    var d = pvMoneyDigits(raw);
+    if (!d || /^0+$/.test(d)) return '';
+    var text = pvToFaDigits(pvScaled(d, 6)) + ' \u0645\u06CC\u0644\u06CC\u0648\u0646 \u062A\u0648\u0645\u0627\u0646';
+    var big = d.replace(/^0+(?=\d)/, '');
+    if (big.length >= 10) {
+      text += ' (' + pvToFaDigits(pvScaled(d, 9)) + ' \u0645\u06CC\u0644\u06CC\u0627\u0631\u062F \u062A\u0648\u0645\u0627\u0646)';
+    }
+    return text;
+  }
+  function pvIsMoneyInput(el){
+    if (!el || el.tagName !== 'INPUT') return false;
+    var type = String(el.getAttribute('type') || 'text').toLowerCase();
+    if (el.hasAttribute('data-pv-orig-type')) type = String(el.getAttribute('data-pv-orig-type')).toLowerCase();
+    if (type !== 'text' && type !== 'number' && type !== 'tel') return false;
+    if (el.id && PV_MONEY_IDS[el.id]) return true;
+    if (el.hasAttribute('data-inv-contrib')) return true;
+    var name = el.getAttribute('name') || '';
+    if (name !== 'amount' && name !== 'price') return false;
+    var form = el.form || (el.closest ? el.closest('form') : null);
+    if (!form) return false;
+    var act = form.getAttribute('data-action') || '';
+    if (name === 'price') return !!PV_PRICE_ACTIONS[act];
+    if (PV_MONEY_ACTIONS[act]) return true;
+    // Edit modal for partner payout / advance (showActionModal -> #featureEditForm)
+    return form.id === 'featureEditForm';
+  }
+  function pvHintFor(input){
+    var wrap = input.parentNode;
+    if (!wrap || !wrap.classList || !wrap.classList.contains('pv-money-wrap')) return null;
+    for (var i = 0; i < wrap.children.length; i++) {
+      if (wrap.children[i].classList && wrap.children[i].classList.contains('pv-money-hint')) return wrap.children[i];
+    }
+    return null;
+  }
+  function pvUpdateHint(input){
+    var hint = pvHintFor(input);
+    if (!hint) return;
+    var text = pvMillionHint(input.value);
+    if (hint.textContent !== text) hint.textContent = text;
+    if (text) { if (hint.hidden) hint.hidden = false; }
+    else if (!hint.hidden) hint.hidden = true;
+  }
+  function pvEnhanceMoneyInput(input){
+    if (!input || input.getAttribute('data-pv-money') === '1') { if (input) pvSyncMoneyInput(input); return; }
+    if (!pvIsMoneyInput(input)) return;
+    var type = String(input.getAttribute('type') || 'text').toLowerCase();
+    if (type === 'number') {
+      input.setAttribute('data-pv-orig-type', 'number');
+      input.setAttribute('type', 'text');
+    }
+    input.setAttribute('inputmode', 'numeric');
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('data-pv-money', '1');
+    var wrap = document.createElement('span');
+    wrap.className = 'pv-money-wrap';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    var hint = document.createElement('span');
+    hint.className = 'pv-money-hint';
+    hint.hidden = true;
+    hint.setAttribute('aria-live', 'polite');
+    wrap.appendChild(hint);
+    pvSyncMoneyInput(input);
+  }
+  function pvSyncMoneyInput(input){
+    if (!input || input.getAttribute('data-pv-money') !== '1') return;
+    var formatted = pvFormatMoney(input.value);
+    if (input.value !== formatted) {
+      var focused = document.activeElement === input;
+      var caret = null;
+      if (focused) { try { caret = input.selectionStart; } catch (e) {} }
+      input.value = formatted;
+      if (focused && caret != null) { try { input.setSelectionRange(formatted.length, formatted.length); } catch (e) {} }
+    }
+    pvUpdateHint(input);
+  }
+  function pvScanMoneyInputs(root){
+    var scope = root && root.querySelectorAll ? root : document;
+    var list = scope.querySelectorAll('input');
+    for (var i = 0; i < list.length; i++) pvEnhanceMoneyInput(list[i]);
+    if (root && root.tagName === 'INPUT') pvEnhanceMoneyInput(root);
+  }
+  function pvCountDigits(str){
+    var n = 0;
+    for (var i = 0; i < str.length; i++) if (pvIsDigitChar(str.charAt(i))) n++;
+    return n;
+  }
+  function pvCaretForDigits(formatted, count){
+    if (count <= 0) return 0;
+    var seen = 0;
+    for (var i = 0; i < formatted.length; i++) {
+      if (pvIsDigitChar(formatted.charAt(i))) {
+        seen++;
+        if (seen === count) return i + 1;
+      }
+    }
+    return formatted.length;
+  }
+  function pvReformatLive(input){
+    var value = input.value;
+    var caret = value.length;
+    try { if (input.selectionStart != null) caret = input.selectionStart; } catch (e) {}
+    var before = value.slice(0, caret);
+    var digitsBefore = pvCountDigits(before);
+    // Leading zeros are stripped, so discount them from the caret digit count.
+    var allDigits = pvToLatinDigits(value);
+    var cut = allDigits.search(/[.\u066B]/);
+    if (cut >= 0) allDigits = allDigits.slice(0, cut);
+    var intDigits = allDigits.replace(/[^0-9]/g, '');
+    var lead = (intDigits.match(/^0+(?=\d)/) || [''])[0].length;
+    if (lead) {
+      var leadBefore = 0;
+      var seenDigits = 0;
+      var latinBefore = pvToLatinDigits(before);
+      for (var k = 0; k < latinBefore.length && seenDigits < lead; k++) {
+        if (/[0-9]/.test(latinBefore.charAt(k))) { seenDigits++; leadBefore++; }
+      }
+      digitsBefore = Math.max(0, digitsBefore - leadBefore);
+    }
+    var formatted = pvFormatMoney(value);
+    if (formatted !== value) input.value = formatted;
+    var pos = pvCaretForDigits(formatted, digitsBefore);
+    try { input.setSelectionRange(pos, pos); } catch (e) {}
+    pvUpdateHint(input);
+  }
+
+  function pvInstallMoneyFormatting(){
+    if (!document.body || window.__pvMoneyInstalled) return;
+    window.__pvMoneyInstalled = true;
+
+    document.addEventListener('input', function(e){
+      var t = e.target;
+      if (!t || t.tagName !== 'INPUT') return;
+      if (t.getAttribute('data-pv-money') !== '1') {
+        if (!pvIsMoneyInput(t)) return;
+        pvEnhanceMoneyInput(t);
+        if (t.getAttribute('data-pv-money') !== '1') return;
+      }
+      pvReformatLive(t);
+    }, true);
+
+    // Backspace/Delete next to a separator should remove the adjacent digit,
+    // otherwise the separator is simply re-inserted and the key seems dead.
+    document.addEventListener('beforeinput', function(e){
+      var t = e.target;
+      if (!t || t.tagName !== 'INPUT' || t.getAttribute('data-pv-money') !== '1') return;
+      var type = e.inputType;
+      if (type !== 'deleteContentBackward' && type !== 'deleteContentForward') return;
+      var start = t.selectionStart, end = t.selectionEnd;
+      if (start == null || start !== end) return;
+      var v = t.value;
+      var from, to;
+      if (type === 'deleteContentBackward') {
+        if (start === 0 || v.charAt(start - 1) !== PV_SEP) return;
+        to = start;
+        from = start - 1;
+        while (from > 0 && !pvIsDigitChar(v.charAt(from - 1))) from--;
+        if (from > 0) from--;
+      } else {
+        if (start >= v.length || v.charAt(start) !== PV_SEP) return;
+        from = start;
+        to = start + 1;
+        while (to < v.length && !pvIsDigitChar(v.charAt(to))) to++;
+        if (to < v.length) to++;
+      }
+      e.preventDefault();
+      var digitsBefore = pvCountDigits(v.slice(0, from));
+      t.value = v.slice(0, from) + v.slice(to);
+      var formatted = pvFormatMoney(t.value);
+      t.value = formatted;
+      var pos = pvCaretForDigits(formatted, digitsBefore);
+      try { t.setSelectionRange(pos, pos); } catch (err) {}
+      pvUpdateHint(t);
+      try { t.dispatchEvent(new Event('input', { bubbles: true })); } catch (err) {}
+    }, true);
+
+    document.addEventListener('focusin', function(e){
+      var t = e.target;
+      if (t && t.tagName === 'INPUT') {
+        if (t.getAttribute('data-pv-money') === '1') pvSyncMoneyInput(t);
+        else if (pvIsMoneyInput(t)) pvEnhanceMoneyInput(t);
+      }
+    }, true);
+
+    var pending = false;
+    function scanSoon(){
+      if (pending) return;
+      pending = true;
+      var run = function(){ pending = false; try { pvScanMoneyInputs(document); } catch (e) {} };
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(run);
+      else setTimeout(run, 16);
+    }
+    if (window.MutationObserver) {
+      new MutationObserver(scanSoon).observe(document.body, { childList: true, subtree: true });
+    }
+    pvScanMoneyInputs(document);
+  }
+
+  window.RasinAmountFormat = {
+    digits: pvMoneyDigits,
+    format: pvFormatMoney,
+    millionHint: pvMillionHint,
+    isMoneyInput: pvIsMoneyInput,
+    scan: pvScanMoneyInputs
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', pvInstallMoneyFormatting);
+  else pvInstallMoneyFormatting();
+
 })();
