@@ -215,6 +215,20 @@ public class MainActivity extends Activity {
             }
 
             @JavascriptInterface
+            public void haptic(final String kind) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (webView == null) return;
+                        int code = android.view.HapticFeedbackConstants.CLOCK_TICK;
+                        if ("medium".equals(kind)) code = android.view.HapticFeedbackConstants.VIRTUAL_KEY;
+                        else if ("success".equals(kind)) code = android.os.Build.VERSION.SDK_INT >= 30 ? android.view.HapticFeedbackConstants.CONFIRM : android.view.HapticFeedbackConstants.VIRTUAL_KEY;
+                        else if ("warning".equals(kind)) code = android.os.Build.VERSION.SDK_INT >= 30 ? android.view.HapticFeedbackConstants.REJECT : android.view.HapticFeedbackConstants.LONG_PRESS;
+                        webView.performHapticFeedback(code, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    }
+                });
+            }
+
+            @JavascriptInterface
             public void testNotification() {
                 NotificationPoller.showNotification(MainActivity.this, 990001,
                         "اعلان آزمایشی رصین سازه",

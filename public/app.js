@@ -962,7 +962,7 @@ function payerLabel(p){if(p==='shared')return 'مشترک';if(p==='company')retu
 const canEdit=()=>['admin','editor'].includes(S.me.role);
 const isAdmin=()=>S.me.role==='admin';
 let toastTimer=null;
-function toast(msg,type='info'){const t=$('#toast');t.textContent=msg;t.className=type==='success'?'toast-success':type==='error'?'toast-error':'toast-info';t.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.display='none',type==='error'?5000:3500);}
+function toast(msg,type='info'){const t=$('#toast');t.textContent=msg;t.className=type==='success'?'toast-success':type==='error'?'toast-error':'toast-info';t.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.display='none',type==='error'?5000:3500);if(IS_PREVIEW_SHELL&&window.__pvHooks&&window.__pvHooks.onToast)try{window.__pvHooks.onToast(msg,type);}catch{}}
 const STATUS={assembled:'مونتاژ شد',delivered:'تحویل شد',approved:'شرکت تأیید کرد'};
 const statusBadge=st=>`<span class="badge badge-${esc(st)}">${esc(STATUS[st]||st)}</span>`;
 // v37: unified, helpful empty state (icon + title + hint + optional direct action).
@@ -1161,7 +1161,8 @@ window.logout=async()=>{
 };
 function loadErrorScreen(msg){
   $('#bottomNav').innerHTML='';
-  $('#app').innerHTML=`<main><div class="card" style="text-align:center;margin-top:40px"><h1>اتصال برقرار نشد</h1><p>${esc(msg)}</p><p class="muted">اطلاعاتت سر جاش است؛ فقط اینترنت به سرور نرسید.</p><button class="primary" style="width:100%;min-height:56px" data-ui="click:load">دوباره تلاش کن</button></div></main>`;
+  $('#app').innerHTML=`<main><div class="card" style="text-align:center;margin-top:40px"><h1>اتصال برقرار نشد</h1><p>${esc(msg)}</p><p class="muted">اطلاعاتت سر جاش است؛ فقط اینترنت به سرور نرسید.</p><button class="primary" style="width:100%;min-height:56px" data-ui="click:load">${IS_PREVIEW_SHELL?'تلاش مجدد':'دوباره تلاش کن'}</button></div></main>`;
+  if(IS_PREVIEW_SHELL&&window.__pvHooks&&window.__pvHooks.onLoadError)try{window.__pvHooks.onLoadError(msg);}catch{}
 }
 /* module 03-pages.js — loaded only as part of the concatenated app.js */
 async function load(attempt=0){
@@ -1566,11 +1567,13 @@ function render(){
   document.body.classList.toggle('rd',redesignOn());
   nav();
   const pages={home:homePage,register:registerPage,columns:columnsPage,projects:projectsPage,report:reportPage,calendar:calendarPage,expenses:expensesPage,attendance:attendancePage,invoices:invoicesPage,payments:paymentsPage,notes:notesPage,compare:comparePage,settings:settingsPage,support:supportPage};
+  if(IS_PREVIEW_SHELL&&window.__pvHooks&&window.__pvHooks.tryPartialRender&&window.__pvHooks.tryPartialRender(page,pages)){ if(window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,true);}catch{} return; }
   $('#app').innerHTML=offlineBanner()+(pages[page]||homePage)();
   bindForms();
   bindSupportForm();
   if(page==='columns'){ bindColSelectBar(); bindColChecks(); }
   if(page==='settings')refreshPushState();
+  if(IS_PREVIEW_SHELL&&window.__pvHooks&&window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,false);}catch{}
 }
 window.addEventListener('online',()=>{ if(offlineMode||offlineQueue().length){ toast('اینترنت وصل شد؛ در حال همگام‌سازی…'); load(); } });
 window.addEventListener('offline',()=>{ if(S&&!offlineMode){ offlineMode=true; render(); } });
@@ -3581,15 +3584,18 @@ window.editExpense=id=>{editingExpenseId=id;render();window.scrollTo({top:0,beha
 window.cancelEditExpense=()=>{editingExpenseId=null;render();};
 window.clearExpFilters=()=>{expFilters={q:'',month:'',payer:'',project:''};render();};
 function renderExpensesList(){
-  const list=filteredExpenses();
+  const fullList=filteredExpenses();
+  const expLim=IS_PREVIEW_SHELL?(window.__pvExpenseLimit||30):fullList.length;
+  const list=fullList.slice(0,expLim);
   const hasFilter=!!(expFilters.q||expFilters.month||expFilters.payer||expFilters.project);
-  const filtTotal=list.reduce((s,e)=>s+e.amount,0);
-  const summary=hasFilter?`<div class="muted" style="margin:0 4px 10px">نتیجه فیلتر: ${fmt(list.length)} هزینه • <b>${fmt(filtTotal)} تومان</b></div>`:'';
+  const filtTotal=fullList.reduce((s,e)=>s+e.amount,0);
+  const summary=hasFilter?`<div class="muted" style="margin:0 4px 10px">نتیجه فیلتر: ${fmt(fullList.length)} هزینه • <b>${fmt(filtTotal)} تومان</b></div>`:'';
+  const moreBtn=(IS_PREVIEW_SHELL&&fullList.length>list.length)?`<div class="pv-load-more-wrap"><button type="button" class="pv-load-more-btn" data-pv-more="expenses">نمایش بیشتر (${fmt(fullList.length-list.length)} مورد باقی‌مانده)</button></div>`:'';
   return summary+(list.map(e=>`<div class="card"><div class="row"><b>${esc(e.description)}${pendingBadge(e)}</b><b class="fixed">${fmt(e.amount)} تومان</b></div>
     <p>${dateHtml(e.exp_date)} • ${esc(payerLabel(e.payer))}${e.project_id?' • '+esc(projectName(e.project_id)):''}${e.note?'<br><span class="muted">'+esc(e.note)+'</span>':''}</p>
     ${(canEdit()||isAdmin())?`<div class="row no-print">${canEdit()?`<button data-ui="click:editExpense" data-ui-args="${esc(JSON.stringify([e.id]))}">ویرایش</button>`:''}
     ${isAdmin()?`<button class="danger fixed" data-ui="click:confirmAction" data-ui-args="${esc(JSON.stringify(['expense.delete', e.id, 'هزینه حذف شود؟']))}">حذف</button>`:''}</div>`:''}
-  </div>`).join('')||(hasFilter?emptyState('',{icon:'search',title:'هزینه‌ای با این فیلترها پیدا نشد',actionLabel:'پاک کردن فیلترها',actionFn:'clearExpFilters()'}):emptyState('هنوز هزینه‌ای ثبت نشده است.')));
+  </div>`).join('')||(hasFilter?emptyState('',{icon:'search',title:'هزینه‌ای با این فیلترها پیدا نشد',actionLabel:'پاک کردن فیلترها',actionFn:'clearExpFilters()'}):emptyState('هنوز هزینه‌ای ثبت نشده است.')))+moreBtn;
 }
 window.updateExpensesList=()=>{const el=$('#expensesList');if(el)el.innerHTML=renderExpensesList();};
 function expensesPage(){
@@ -4944,7 +4950,7 @@ async function applyAppUpdate(){
 async function checkServerVersion(){
   if(document.hidden||navigator.onLine===false) return;
   try{
-    const r=await fetch('/api/app-version',{cache:'no-store',headers:{'x-box-app':'1'}});
+    const r=IS_PREVIEW_SHELL?await fetchTimeout('/api/app-version',{cache:'no-store',headers:{'x-box-app':'1'}},8000):await fetch('/api/app-version',{cache:'no-store',headers:{'x-box-app':'1'}});
     if(!r.ok) return;
     const d=await r.json();
     if(d&&d.version&&String(d.version)!==SHELL_VERSION) markUpdateAvailable(d.version,null);

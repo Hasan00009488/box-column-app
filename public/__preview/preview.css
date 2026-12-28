@@ -872,3 +872,239 @@ html[data-channel="preview"][data-pv-page="support"] body details summary{
 }
 
 html[data-channel="preview"] body .preview-channel-badge{font-size:12px!important}
+
+/* ===== Milestone 2: Live Micro-Interactions, Perf & Async UI (Preview Only) ===== */
+
+/* 1. GPU-only Keyframes (transform & opacity ONLY; one-shot, never infinite) */
+@keyframes pvPageEnter{
+  0%{opacity:0;transform:translate3d(0,10px,0)}
+  100%{opacity:1;transform:translate3d(0,0,0)}
+}
+@keyframes pvBackdropIn{
+  0%{opacity:0}
+  100%{opacity:1}
+}
+@keyframes pvSheetIn{
+  0%{opacity:0;transform:translate3d(0,28px,0) scale(0.985)}
+  100%{opacity:1;transform:translate3d(0,0,0) scale(1)}
+}
+@keyframes pvFabIn{
+  0%{opacity:0;transform:translate3d(0,14px,0) scale(0.86)}
+  100%{opacity:1;transform:translate3d(0,0,0) scale(1)}
+}
+@keyframes pvBannerIn{
+  0%{opacity:0;transform:translate3d(0,-8px,0)}
+  100%{opacity:1;transform:translate3d(0,0,0)}
+}
+
+/* Smooth page enter */
+html[data-channel="preview"] body #app main.pv-page-enter{
+  animation:pvPageEnter 220ms cubic-bezier(0.22,1,0.36,1) both;
+}
+
+/* Tactile button, card & nav press feedback (transform + opacity only) */
+html[data-channel="preview"] body button,
+html[data-channel="preview"] body .menu-card,
+html[data-channel="preview"] body .kpi-card,
+html[data-channel="preview"] body #bottomNav button{
+  transition:transform 115ms cubic-bezier(0.2,0,0,1),opacity 115ms ease;
+}
+html[data-channel="preview"] body button:active:not(:disabled),
+html[data-channel="preview"] body .menu-card:active,
+html[data-channel="preview"] body .kpi-card:active{
+  transform:scale(0.97);
+  opacity:0.92;
+}
+html[data-channel="preview"] body #bottomNav button:active{
+  transform:scale(0.93);
+}
+
+/* Modal / Bottom-sheet open AND close animations */
+html[data-channel="preview"] body .modal-backdrop{
+  animation:pvBackdropIn 170ms ease-out both;
+  transition:opacity 160ms ease-in;
+}
+html[data-channel="preview"] body .modal-backdrop .modal-sheet{
+  animation:pvSheetIn 220ms cubic-bezier(0.22,1,0.36,1) both;
+  transition:transform 160ms cubic-bezier(0.4,0,1,1),opacity 160ms ease-in;
+}
+html[data-channel="preview"] body .modal-backdrop.pv-closing{
+  opacity:0!important;
+  pointer-events:none!important;
+}
+html[data-channel="preview"] body .modal-backdrop.pv-closing .modal-sheet{
+  opacity:0!important;
+  transform:translate3d(0,28px,0) scale(0.98)!important;
+}
+
+/* Floating Action Button (FAB) enter, press, and scroll-tuck animation */
+html[data-channel="preview"] body #bottomNav button[data-nav-id="register"],
+html[data-channel="preview"] body .pv-fab{
+  transition:transform 210ms cubic-bezier(0.22,1,0.36,1),opacity 180ms ease;
+}
+html[data-channel="preview"] body #bottomNav button[data-nav-id="register"].pv-fab-enter,
+html[data-channel="preview"] body .pv-fab.pv-fab-enter{
+  animation:pvFabIn 240ms cubic-bezier(0.22,1,0.36,1) both;
+}
+html[data-channel="preview"] body #bottomNav button[data-nav-id="register"]:active,
+html[data-channel="preview"] body .pv-fab:active{
+  transform:scale(0.91);
+}
+html[data-channel="preview"] body #bottomNav button[data-nav-id="register"].pv-fab-hidden,
+html[data-channel="preview"] body .pv-fab.pv-fab-hidden{
+  transform:translate3d(0,10px,0) scale(0.9);
+  opacity:0.78;
+}
+
+/* Pull-to-Refresh indicator (pure transform + opacity, zero layout shift) */
+html[data-channel="preview"] body .pv-ptr-indicator{
+  position:fixed;
+  top:max(10px, env(safe-area-inset-top, 10px));
+  left:50%;
+  z-index:9990;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:8px 16px;
+  border-radius:999px;
+  background:var(--pv-surface);
+  color:var(--pv-text);
+  border:1px solid var(--pv-border-strong);
+  box-shadow:var(--pv-shadow-md);
+  font-size:13px;
+  font-weight:700;
+  pointer-events:none;
+  opacity:0;
+  transform:translate3d(-50%,-64px,0) scale(0.92);
+  transition:transform 180ms cubic-bezier(0.22,1,0.36,1),opacity 160ms ease;
+}
+html[data-channel="preview"] body .pv-ptr-indicator.pv-ptr-dragging{
+  transition:none;
+}
+html[data-channel="preview"] body .pv-ptr-indicator.pv-ptr-ready{
+  border-color:var(--pv-accent);
+  color:var(--pv-accent);
+}
+html[data-channel="preview"] body .pv-ptr-dot{
+  width:8px;
+  height:8px;
+  border-radius:999px;
+  background:var(--pv-accent);
+  display:inline-block;
+  transform:scale(0.85);
+  transition:transform 140ms ease;
+}
+html[data-channel="preview"] body .pv-ptr-indicator.pv-ptr-ready .pv-ptr-dot{
+  transform:scale(1.2);
+}
+
+/* Right-sized lazy images (CLS = 0) */
+html[data-channel="preview"] body img.pv-lazy-img{
+  aspect-ratio:4/3;
+  object-fit:cover;
+  background:var(--pv-surface-2);
+  opacity:0.98;
+  transition:opacity 180ms ease-out;
+}
+html[data-channel="preview"] body img.col-photo-thumb.pv-lazy-img{
+  width:48px;
+  height:48px;
+  aspect-ratio:1/1;
+  border-radius:10px;
+}
+
+/* Progressive list pagination button */
+html[data-channel="preview"] body .pv-load-more-wrap{
+  display:flex;
+  justify-content:center;
+  margin:12px 0 18px;
+}
+html[data-channel="preview"] body .pv-load-more-btn{
+  min-height:44px;
+  padding:10px 20px;
+  border-radius:14px;
+  border:1px solid var(--pv-border-strong);
+  background:var(--pv-surface);
+  color:var(--pv-accent);
+  font-weight:800;
+  font-size:14px;
+  cursor:pointer;
+}
+
+/* Double-submit pending button state */
+html[data-channel="preview"] body button.pv-submitting{
+  opacity:0.68!important;
+  pointer-events:none!important;
+  transform:scale(0.98);
+}
+
+/* Async Error / Offline Recovery Banner with clear Retry button */
+html[data-channel="preview"] body .pv-async-banner{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  margin:10px auto 12px;
+  max-width:760px;
+  padding:12px 14px;
+  border-radius:14px;
+  border:1px solid var(--pv-danger-border);
+  background:var(--pv-danger-bg);
+  color:var(--pv-danger-text);
+  font-size:13.5px;
+  font-weight:700;
+  animation:pvBannerIn 180ms ease-out both;
+}
+html[data-channel="preview"] body .pv-async-banner[data-kind="offline"]{
+  border-color:var(--pv-warn-border);
+  background:var(--pv-warn-bg);
+  color:var(--pv-warn-text);
+}
+html[data-channel="preview"] body .pv-async-banner-msg{
+  flex:1 1 200px;
+  line-height:1.55;
+}
+html[data-channel="preview"] body .pv-async-retry-btn{
+  min-height:40px;
+  padding:8px 16px;
+  border-radius:12px;
+  border:1px solid currentColor;
+  background:var(--pv-surface);
+  color:var(--pv-text);
+  font-weight:800;
+  font-size:13px;
+  cursor:pointer;
+  flex:0 0 auto;
+}
+
+/* Reduced motion: disable ALL preview animations, transitions, and transforms */
+@media (prefers-reduced-motion: reduce){
+  html[data-channel="preview"] body #app main.pv-page-enter,
+  html[data-channel="preview"] body .modal-backdrop,
+  html[data-channel="preview"] body .modal-backdrop .modal-sheet,
+  html[data-channel="preview"] body #bottomNav button[data-nav-id="register"].pv-fab-enter,
+  html[data-channel="preview"] body .pv-fab.pv-fab-enter,
+  html[data-channel="preview"] body .pv-async-banner{
+    animation:none!important;
+  }
+  html[data-channel="preview"] body button,
+  html[data-channel="preview"] body .menu-card,
+  html[data-channel="preview"] body .kpi-card,
+  html[data-channel="preview"] body #bottomNav button,
+  html[data-channel="preview"] body .modal-backdrop,
+  html[data-channel="preview"] body .modal-backdrop .modal-sheet,
+  html[data-channel="preview"] body .pv-ptr-indicator,
+  html[data-channel="preview"] body .pv-ptr-dot,
+  html[data-channel="preview"] body img.pv-lazy-img{
+    transition:none!important;
+  }
+  html[data-channel="preview"] body button:active:not(:disabled),
+  html[data-channel="preview"] body .menu-card:active,
+  html[data-channel="preview"] body .kpi-card:active,
+  html[data-channel="preview"] body #bottomNav button:active,
+  html[data-channel="preview"] body #bottomNav button[data-nav-id="register"].pv-fab-hidden,
+  html[data-channel="preview"] body .pv-fab.pv-fab-hidden{
+    transform:none!important;
+  }
+}
