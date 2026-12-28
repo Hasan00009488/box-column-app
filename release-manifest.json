@@ -5,7 +5,7 @@
   "assets": {
     "/app.js": {
       "size": 367013,
-      "hash": "fa13d45c5cca8141fb48d35dfb64f1f5",
+      "hash": "17840b0f1892701928030c03387d50d2",
       "sha256File": "4ac8af5cd48514c041f5ccabe407e03b8656b111ed3796dd533430d871e2911a"
     },
     "/styles.css": {
@@ -20,7 +20,7 @@
     },
     "/sw.js": {
       "size": 10744,
-      "hash": "e38c8d9205fc3ad1819a41437e436aef",
+      "hash": "14414a3976d57592330d4b79baab7d7f",
       "sha256File": "7746247e389d3375e099ad17a1d377fd62590bf0ed47fda71446e67420a0379f"
     },
     "/theme-init.js": {
