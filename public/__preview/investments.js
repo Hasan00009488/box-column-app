@@ -450,6 +450,28 @@
     return '<span class="txt-muted">در حال نگهداری</span>';
   }
 
+
+  function partnerBlock(name, lines) {
+    return '<div class="inv-partner-block"><b class="inv-partner-block-name">' + esc(name) + '</b><div class="inv-partner-block-lines">' +
+      lines.map(function (ln) {
+        return '<span class="inv-partner-block-line"><span>' + esc(ln[0]) + '</span><b class="' + (ln[2] || '') + '">' + ln[1] + '</b></span>';
+      }).join('') + '</div></div>';
+  }
+
+  function partnerBlocksDashboard(d) {
+    var html = '<div class="inv-partner-blocks">';
+    for (var slot = 1; slot <= 3; slot++) {
+      var row = (d.per_partner || [])[slot - 1] || { engaged_capital: 0, realized_profit: 0, settlement_total: 0 };
+      var pCls = row.realized_profit > 0 ? 'txt-ok' : (row.realized_profit < 0 ? 'txt-danger' : '');
+      html += partnerBlock(pName(slot), [
+        ['سرمایه درگیر', esc(fmtInt(row.engaged_capital))],
+        ['سود / زیان', '<bdi dir="ltr">' + esc(fmtSigned(row.realized_profit)) + '</bdi>', pCls],
+        ['سهم تسویه', esc(fmtInt(row.settlement_total))]
+      ]);
+    }
+    return html + '</div>';
+  }
+
   function renderListView() {
     var d = st.dashboard || { engaged_capital: 0, realized_profit: 0, active_count: 0, sold_count: 0, per_partner: [] };
     var totalSoldCost = st.assets.reduce(function (acc, a) {
@@ -544,7 +566,7 @@
     return '<div class="inv-shell">' +
       '<div class="inv-page-header">' +
         '<div class="inv-header-start">' +
-          '<button type="button" class="inv-btn inv-btn-icon inv-btn-ghost" data-inv-action="exit-home" aria-label="بازگشت به خانه">' + svg('back') + '</button>' +
+          '<button type="button" class="inv-btn inv-btn-back inv-btn-ghost" data-inv-action="exit-home" aria-label="بازگشت به خانه">' + svg('back') + '<span>بازگشت</span></button>' +
           '<div class="inv-header-title-wrap">' +
             '<h1 class="inv-page-title">دارایی‌های سرمایه‌گذاری</h1>' +
             '<span class="inv-page-sub">مدیریت ماشین، زمین، سرمایه شرکا و تسویه سود/زیان</span>' +
@@ -555,23 +577,24 @@
         '</div>' +
       '</div>' +
 
-      '<section class="inv-kpi-grid" aria-label="خلاصه سرمایه‌گذاری">' +
-        '<div class="inv-kpi-card">' +
-          '<span class="inv-kpi-label">سرمایه درگیر فعلی</span>' +
-          '<b class="inv-kpi-val">' + esc(fmtInt(d.engaged_capital)) + ' <small>تومان</small></b>' +
-          '<span class="inv-kpi-sub">' + esc(toFa(d.active_count)) + ' دارایی فعال</span>' +
+      '<section class="inv-summary" aria-label="خلاصه سرمایه‌گذاری">' +
+        '<div class="inv-summary-card ' + profitCls + '">' +
+          '<span class="inv-summary-label">سرمایه درگیر فعلی</span>' +
+          '<b class="inv-summary-engaged">' + esc(fmtInt(d.engaged_capital)) + ' <small>تومان</small></b>' +
+          '<span class="inv-summary-sub">' + esc(toFa(d.active_count)) + ' دارایی فعال</span>' +
+          '<div class="inv-summary-profit">' +
+            '<span class="inv-summary-label">سود / زیان محقق‌شده</span>' +
+            '<b class="inv-summary-profit-val ' + (d.realized_profit > 0 ? 'is-profit' : (d.realized_profit < 0 ? 'is-loss' : '')) + '"><bdi dir="ltr">' + esc(fmtSigned(d.realized_profit)) + '</bdi> <small>تومان</small></b>' +
+            '<span class="inv-summary-sub">بازده کل: ' + esc(fmtPct(overallRoi)) + ' (' + esc(toFa(d.sold_count)) + ' فروش)</span>' +
+          '</div>' +
         '</div>' +
-        '<div class="inv-kpi-card ' + profitCls + '">' +
-          '<span class="inv-kpi-label">سود / زیان کل محقق‌شده</span>' +
-          '<b class="inv-kpi-val"><bdi dir="ltr">' + esc(fmtSigned(d.realized_profit)) + '</bdi> <small>تومان</small></b>' +
-          '<span class="inv-kpi-sub">بازده کل: ' + esc(fmtPct(overallRoi)) + ' (' + esc(toFa(d.sold_count)) + ' فروش)</span>' +
-        '</div>' +
-        '<div class="inv-kpi-card inv-kpi-partners">' +
+        '<div class="inv-card inv-kpi-partners">' +
           '<span class="inv-kpi-label">وضعیت تفکیک‌شده شرکا (تومان)</span>' +
-          '<div class="inv-table-scroll"><table class="inv-mini-table">' +
+          '<div class="inv-table-scroll inv-partner-table"><table class="inv-mini-table">' +
             '<thead><tr><th>شریک</th><th class="num">سرمایه درگیر</th><th class="num">سود / زیان</th><th class="num">سهم تسویه</th></tr></thead>' +
             '<tbody>' + partnerRows + '</tbody>' +
           '</table></div>' +
+          partnerBlocksDashboard(d) +
         '</div>' +
       '</section>' +
 
@@ -799,6 +822,42 @@
     return uploadHtml + '<div class="inv-card"><h3 class="inv-card-h">گالری عکس‌ها و مدارک</h3>' + gridHtml + '</div>';
   }
 
+
+  function partnerBlocksPreview(preview) {
+    var html = '<div class="inv-partner-blocks">';
+    for (var slot = 1; slot <= 3; slot++) {
+      var i = slot - 1;
+      var cap = preview.capitals[i];
+      var pct = preview.total_capital > 0 ? (cap / preview.total_capital) * 100 : 0;
+      var ps = preview.profit_shares[i];
+      var set = preview.settlements[i];
+      var pCls = ps > 0 ? 'txt-ok' : (ps < 0 ? 'txt-danger' : '');
+      html += partnerBlock(pName(slot), [
+        ['سهم', cap > 0 ? esc(fmtPct(pct)) : '۰٪'],
+        ['سود / زیان', '<bdi dir="ltr">' + esc(fmtSigned(ps)) + '</bdi>', pCls],
+        ['دریافتی نهایی', '<bdi dir="ltr">' + esc(fmtInt(set)) + '</bdi>', set < 0 ? 'txt-danger' : '']
+      ]);
+    }
+    return html + '</div>';
+  }
+
+  function partnerBlocksSettlement(ss) {
+    var html = '<div class="inv-partner-blocks">';
+    for (var slot = 1; slot <= 3; slot++) {
+      var i = slot - 1;
+      var cap = Number((ss.capitals && ss.capitals[i]) || 0);
+      var ps = Number((ss.profit_shares && ss.profit_shares[i]) || 0);
+      var set = Number((ss.settlements && ss.settlements[i]) || 0);
+      var pCls = ps > 0 ? 'txt-ok' : (ps < 0 ? 'txt-danger' : '');
+      html += partnerBlock(pName(slot), [
+        ['سرمایه', esc(fmtInt(cap))],
+        ['سهم سود/زیان', '<bdi dir="ltr">' + esc(fmtSigned(ps)) + '</bdi>', pCls],
+        ['دریافتی نهایی', '<bdi dir="ltr">' + esc(fmtInt(set)) + '</bdi>']
+      ]);
+    }
+    return html + '</div>';
+  }
+
   function renderSalePreviewHtml(preview) {
     var cls = preview.net_profit > 0 ? 'is-profit' : (preview.net_profit < 0 ? 'is-loss' : '');
     var netCls = preview.net_profit > 0 ? 'txt-ok' : (preview.net_profit < 0 ? 'txt-danger' : '');
@@ -829,10 +888,11 @@
         '<div class="sale-net-row"><span>سود / زیان خالص کل</span><b class="' + netCls + '"><bdi dir="ltr">' + esc(fmtSigned(preview.net_profit)) + '</bdi> تومان</b></div>' +
       '</div>' +
       (preview.net_proceeds < 0 ? '<div class="inv-lock-banner" style="margin-bottom:8px">هشدار: خالص فروش منفی است و شرکا باید کسری را پوشش دهند.</div>' : '') +
-      '<div class="inv-table-scroll"><table class="inv-mini-table">' +
+      '<div class="inv-table-scroll inv-partner-table"><table class="inv-mini-table">' +
         '<thead><tr><th>شریک</th><th class="num">سهم</th><th class="num">سود / زیان</th><th class="num">دریافتی نهایی</th></tr></thead>' +
         '<tbody>' + rows + '</tbody>' +
       '</table></div>' +
+      partnerBlocksPreview(preview) +
     '</div>';
   }
 
@@ -868,10 +928,11 @@
             (a.buyer ? '<div><span>خریدار</span><b>' + esc(a.buyer) + '</b></div>' : '') +
             (a.sale_note ? '<div><span>توضیحات فروش</span><b>' + esc(a.sale_note) + '</b></div>' : '') +
           '</div>' +
-          '<div class="inv-table-scroll"><table class="inv-mini-table">' +
+          '<div class="inv-table-scroll inv-partner-table"><table class="inv-mini-table">' +
             '<thead><tr><th>شریک</th><th class="num">سرمایه</th><th class="num">سهم سود/زیان</th><th class="num">دریافتی نهایی</th></tr></thead>' +
             '<tbody>' + rows + '</tbody>' +
           '</table></div>' +
+          partnerBlocksSettlement(ss) +
         '</div>' +
         '<div class="inv-no-print" style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between">' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
@@ -934,7 +995,7 @@
     return '<div class="inv-shell">' +
       '<div class="inv-page-header">' +
         '<div class="inv-header-start">' +
-          '<button type="button" class="inv-btn inv-btn-icon inv-btn-ghost" data-inv-action="back-list" aria-label="بازگشت به لیست">' + svg('back') + '</button>' +
+          '<button type="button" class="inv-btn inv-btn-back inv-btn-ghost" data-inv-action="back-list" aria-label="بازگشت به لیست">' + svg('back') + '<span>بازگشت</span></button>' +
           '<div class="inv-header-title-wrap">' +
             '<div class="inv-card-badges">' +
               '<span class="inv-pill inv-pill-type">' + svg(ti.icon) + ' ' + esc(ti.label) + '</span>' +
@@ -1131,6 +1192,7 @@
     app.innerHTML = st.view === 'detail' ? renderDetailView() : renderListView();
     renderModalOverlay();
     renderLightboxOverlay();
+    ensureHomeCard();
   }
 
   // ---------------------------------------------------------------------------
@@ -1223,6 +1285,7 @@
 
   function exitToHome() {
     st.open = false;
+    syncSectionChrome();
     st.modal = null;
     st.lightbox = null;
     renderModalOverlay();
@@ -1252,24 +1315,55 @@
   }
 
   function updateHomeCardSubtitle() {
-    var sub = document.querySelector('[data-inv-entry="1"] .inv-home-sub');
-    if (!sub) return;
-    if (st.dashboard) {
-      sub.textContent = toFa(st.dashboard.active_count) + ' دارایی فعال';
+    // The floating entry shows no amounts or counts.
+  }
+
+  function isAuthScreen() {
+    return !!document.querySelector('#pinAuthForm, #authUsername, #loginProgressBar');
+  }
+
+  function overlayOpen() {
+    if (document.body.classList.contains('modal-open')) return true;
+    var roots = ['#modalRoot', '#jpModalRoot', '#confirmRoot'];
+    for (var i = 0; i < roots.length; i++) {
+      var r = document.querySelector(roots[i]);
+      if (r && r.innerHTML.trim()) return true;
     }
+    if (document.querySelector('.inv-modal-backdrop, .inv-lightbox')) return true;
+    var toast = document.getElementById('toast');
+    if (toast && toast.style.display && toast.style.display !== 'none') return true;
+    return false;
+  }
+
+  function syncSectionChrome() {
+    var open = !!(st.open && document.querySelector('#app .inv-shell') && !isAuthScreen());
+    if (document.documentElement.classList) document.documentElement.classList.toggle('inv-section-open', open);
+    if (document.body && document.body.classList) document.body.classList.toggle('inv-section-open', open);
   }
 
   function ensureHomeCard() {
-    if (st.open) return;
-    var grid = document.querySelector('#app .home-tools-grid');
-    if (!grid) return;
-    if (grid.querySelector('[data-inv-entry="1"]')) return;
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'menu-card inv-home-card';
-    btn.setAttribute('data-inv-entry', '1');
-    btn.innerHTML = '<span class="menu-ic">' + svg('briefcase') + '</span><span>دارایی‌ها و سرمایه‌گذاری<small class="inv-home-sub">' + (st.dashboard ? toFa(st.dashboard.active_count) + ' دارایی فعال' : 'ماشین، زمین و شرکا') + '</small></span>';
-    grid.insertBefore(btn, grid.firstChild);
+    syncSectionChrome();
+    var entries = Array.prototype.slice.call(document.querySelectorAll('[data-inv-entry="1"]'));
+    var home = !st.open && !isAuthScreen() && !!document.querySelector('#app .home-tools-grid');
+    var kept = null;
+    for (var i = 0; i < entries.length; i++) {
+      var el = entries[i];
+      if (home && !kept && el.parentNode === document.body && el.classList.contains('inv-fab')) kept = el;
+      else el.remove();
+    }
+    if (document.body.classList) document.body.classList.toggle('inv-home-entry', home);
+    if (!home) return;
+    if (!kept) {
+      kept = document.createElement('button');
+      kept.type = 'button';
+      kept.className = 'inv-fab';
+      kept.setAttribute('data-inv-entry', '1');
+      kept.setAttribute('aria-label', 'سرمایه‌گذاری');
+      kept.innerHTML = '<span class="inv-fab-ic" aria-hidden="true">' + svg('trendingUp') + '</span><span>سرمایه‌گذاری</span>';
+      document.body.appendChild(kept);
+    }
+    var hide = overlayOpen();
+    if (kept.hidden !== hide) kept.hidden = hide;
     if (!st.loadedOnce && !st._prefetched) {
       st._prefetched = true;
       refreshAll(true);
@@ -1795,19 +1889,24 @@
   function scheduleCheck() {
     if (st.open && !document.querySelector('#app .inv-shell')) {
       var h = location.hash || '';
-      if (h === '#investments' || h.indexOf('#investment/') === 0) {
+      var auth = isAuthScreen();
+      if (!auth && (h === '#investments' || h.indexOf('#investment/') === 0)) {
         renderView();
         return;
       }
       st.open = false;
+      st.modal = null;
+      st.lightbox = null;
+      renderModalOverlay();
+      renderLightboxOverlay();
     }
     ensureHomeCard();
   }
 
   function init() {
-    var root = document.getElementById('app') || document.body;
+    var root = document.body;
     if (root && typeof MutationObserver === 'function') {
-      new MutationObserver(scheduleCheck).observe(root, { childList: true, subtree: true });
+      new MutationObserver(scheduleCheck).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
     }
     window.addEventListener('hashchange', syncFromHash);
     window.addEventListener('popstate', syncFromHash);

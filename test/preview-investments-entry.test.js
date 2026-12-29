@@ -277,6 +277,39 @@ test('assets home entry stays stable across home re-renders', { timeout: 120000 
       assert.equal(afterOpenLoad.inv, true, name + ' background load keeps assets page ' + JSON.stringify(afterOpenLoad));
       assert.equal(back.count, 1, name + ' entry returns on home');
       assert.equal(opened, '#investments', name + ' entry opens assets');
+
+      const inside = await evaluate(`({
+        fab: document.querySelectorAll("[data-inv-entry='1']").length,
+        section: document.documentElement.classList.contains('inv-section-open'),
+        nav: getComputedStyle(document.querySelector('#bottomNav')).display
+      })`);
+      assert.equal(inside.fab, 0, name + ' floating entry hidden inside assets');
+      assert.equal(inside.section, true, name + ' section theme applied');
+      assert.equal(inside.nav, 'none', name + ' bottom nav hidden inside assets');
+
+      await evaluate(`document.querySelector("[data-inv-action='exit-home']").click()`);
+      await waitFor(`!!document.querySelector("#app .home-tools-grid")`);
+      await new Promise((r) => setTimeout(r, 400));
+      const cleaned = await evaluate(`({
+        count: document.querySelectorAll("[data-inv-entry='1']").length,
+        fab: !!document.querySelector("body > button.inv-fab[data-inv-entry='1']"),
+        menu: !!document.querySelector("[data-inv-entry='1'].menu-card"),
+        label: (document.querySelector("[data-inv-entry='1']") || {}).textContent || '',
+        section: document.documentElement.classList.contains('inv-section-open') || document.body.classList.contains('inv-section-open'),
+        nav: getComputedStyle(document.querySelector('#bottomNav')).display,
+        bg: getComputedStyle(document.querySelector("[data-inv-entry='1']")).backgroundColor,
+        h: document.querySelector("[data-inv-entry='1']").getBoundingClientRect().height
+      })`);
+      assert.equal(cleaned.count, 1, name + ' one floating entry after back button');
+      assert.equal(cleaned.fab, true, name + ' entry mounted on body');
+      assert.equal(cleaned.menu, false, name + ' entry is not a menu card');
+      assert.equal(cleaned.label.trim(), 'سرمایه‌گذاری', name + ' entry label');
+      assert.equal(cleaned.section, false, name + ' theme cleared after back');
+      assert.notEqual(cleaned.nav, 'none', name + ' bottom nav restored after back');
+      assert.ok(cleaned.h >= 44, name + ' touch target');
+      assert.match(cleaned.bg, /rgb\(20, 33, 61\)/, name + ' navy button ' + cleaned.bg);
+      report[report.length - 1].inside = inside;
+      report[report.length - 1].cleaned = cleaned;
     }
     console.log(JSON.stringify(report));
   } finally {

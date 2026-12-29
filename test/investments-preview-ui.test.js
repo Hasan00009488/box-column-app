@@ -13,7 +13,7 @@ test('investments preview UI: strict preview-only isolation, CSP hygiene, no loc
   const stableCss = await readFile('public/styles.css', 'utf8');
   const workerSrc = await readFile('src/worker.generated.js', 'utf8');
 
-  assert.match(workerSrc, /var PREVIEW_VERSION = "79-preview\.12";/);
+  assert.match(workerSrc, /var PREVIEW_VERSION = "79-preview\.13";/);
   assert.ok(workerSrc.includes('/__preview/investments.css?v='));
   assert.ok(workerSrc.includes('/__preview/investments.js?v='));
 
@@ -81,4 +81,21 @@ test('investments preview UI: /__preview/investments.* returns 403 without admin
     assert.equal(res.status, 403, p + ' must be 403 without preview cookie');
     assert.match(res.headers.get('cache-control') || '', /no-store/);
   }
+});
+
+test('investments redesign: floating entry and scoped navy-gold theme', async () => {
+  const js = await readFile('public/__preview/investments.js', 'utf8');
+  const css = await readFile('public/__preview/investments.css', 'utf8');
+  assert.ok(js.includes("kept.className = 'inv-fab'"));
+  assert.ok(js.includes('document.body.appendChild(kept)'));
+  assert.ok(!js.includes('menu-card inv-home-card'));
+  assert.ok(js.includes('inv-section-open'));
+  assert.ok(js.includes('inv-summary-card'));
+  assert.ok(js.includes('inv-partner-blocks'));
+  assert.ok(css.includes('#14213d'));
+  assert.ok(css.includes('#f7f4ec'));
+  assert.ok(css.includes('#0e1424'));
+  assert.ok(css.includes('#e2c27a'));
+  assert.ok(css.includes('inv-section-open body #bottomNav'));
+  assert.doesNotMatch(css, /fonts\.googleapis|cdn\./i);
 });
