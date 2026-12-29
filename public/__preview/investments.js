@@ -1787,14 +1787,21 @@
   // ---------------------------------------------------------------------------
   // Bootstrap & MutationObserver
   // ---------------------------------------------------------------------------
-  var obsScheduled = false;
+  // Restore synchronously inside the MutationObserver callback (a microtask
+  // before paint). Deferring to requestAnimationFrame let the browser paint the
+  // home grid without the entry after every app render, which looked like flicker.
+  // If a background render() replaced the open investments view, put it back
+  // while the hash still points at it; otherwise a stale st.open hid the entry.
   function scheduleCheck() {
-    if (obsScheduled) return;
-    obsScheduled = true;
-    requestAnimationFrame(function () {
-      obsScheduled = false;
-      ensureHomeCard();
-    });
+    if (st.open && !document.querySelector('#app .inv-shell')) {
+      var h = location.hash || '';
+      if (h === '#investments' || h.indexOf('#investment/') === 0) {
+        renderView();
+        return;
+      }
+      st.open = false;
+    }
+    ensureHomeCard();
   }
 
   function init() {
