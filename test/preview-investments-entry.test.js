@@ -198,15 +198,17 @@ test('assets home entry stays stable across home re-renders', { timeout: 120000 
   const { server, base, session } = await startServer();
   const port = 9300 + Math.floor(Math.random() * 400);
   const userDir = await fs.mkdtemp('/tmp/rasin-entry-');
-  const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--remote-debugging-port=' + port, '--user-data-dir=' + userDir, 'about:blank'], { stdio: 'ignore' });
+  const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=' + port, '--user-data-dir=' + userDir, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let chromeErr = '';
+  proc.stderr.on('data', (d) => { chromeErr += d.toString(); });
   let cdp;
   try {
     let version;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 80; i++) {
       try { version = await (await fetch('http://127.0.0.1:' + port + '/json/version')).json(); break; }
       catch { await new Promise((r) => setTimeout(r, 150)); }
     }
-    assert.ok(version, 'chrome debugging endpoint');
+    assert.ok(version, 'chrome debugging endpoint: ' + chromeErr.slice(-800));
     cdp = await connectCdp(version.webSocketDebuggerUrl);
     const target = await cdp.call('Target.createTarget', { url: 'about:blank' });
     const attached = await cdp.call('Target.attachToTarget', { targetId: target.targetId, flatten: true });
