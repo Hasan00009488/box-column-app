@@ -961,23 +961,11 @@
     if (!d) return '';
     return pvToFaDigits(pvGroupLatin(d));
   }
-  function pvScaled(digits, unitDigits){
-    // digits / 10^unitDigits, exact via string math, trailing zeros trimmed.
-    var d = digits;
-    while (d.length <= unitDigits) d = '0' + d;
-    var whole = d.slice(0, d.length - unitDigits).replace(/^0+(?=\d)/, '');
-    var frac = d.slice(d.length - unitDigits).replace(/0+$/, '');
-    return pvGroupLatin(whole) + (frac ? '.' + frac : '');
-  }
   function pvMillionHint(raw){
-    var d = pvMoneyDigits(raw);
-    if (!d || /^0+$/.test(d)) return '';
-    var text = pvToFaDigits(pvScaled(d, 6)) + ' \u0645\u06CC\u0644\u06CC\u0648\u0646 \u062A\u0648\u0645\u0627\u0646';
-    var big = d.replace(/^0+(?=\d)/, '');
-    if (big.length >= 10) {
-      text += ' (' + pvToFaDigits(pvScaled(d, 9)) + ' \u0645\u06CC\u0644\u06CC\u0627\u0631\u062F \u062A\u0648\u0645\u0627\u0646)';
-    }
-    return text;
+    var digits = pvMoneyDigits(raw);
+    if (!digits || digits === '0' || digits.length <= 6) return '';
+    var whole = digits.slice(0, digits.length - 6);
+    return pvToFaDigits(pvGroupLatin(whole)) + ' \u0645\u06CC\u0644\u06CC\u0648\u0646 \u062A\u0648\u0645\u0627\u0646';
   }
   function pvIsMoneyInput(el){
     if (!el || el.tagName !== 'INPUT') return false;

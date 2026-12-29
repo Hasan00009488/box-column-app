@@ -59,19 +59,39 @@ test('thousands formatting uses Persian digits and U+066C', async () => {
   assert.equal(f.format('0001500'), '۱\u066C۵۰۰');
 });
 
-test('million-toman hint matches requested examples without float drift', async () => {
+test('million-toman hint shows only whole millions and hides amounts below one million', async () => {
   const f = await loadFormatter();
-  assert.equal(f.millionHint('1500000'), '۱.۵ میلیون تومان');
-  assert.equal(f.millionHint('1000000'), '۱ میلیون تومان');
-  assert.equal(f.millionHint('1250000'), '۱.۲۵ میلیون تومان');
-  assert.equal(f.millionHint('500000'), '۰.۵ میلیون تومان');
-  assert.equal(f.millionHint('50000'), '۰.۰۵ میلیون تومان');
-  assert.equal(f.millionHint(''), '');
-  assert.equal(f.millionHint('0'), '');
-  const big = f.millionHint('1500000000');
-  assert.equal(big, '۱\u066C۵۰۰ میلیون تومان (۱.۵ میلیارد تومان)');
-  assert.ok(!/\d\.\d*0{4,}/.test(f.millionHint('1500001')));
-  assert.equal(f.millionHint('1'), '۰.۰۰۰۰۰۱ میلیون تومان');
+  const cases = [
+    ['', ''],
+    ['0', ''],
+    ['۰۰۰', ''],
+    ['1', ''],
+    ['50000', ''],
+    ['500000', ''],
+    ['999999', ''],
+    ['1000000', '۱ میلیون تومان'],
+    ['1500000', '۱ میلیون تومان'],
+    ['1500001', '۱ میلیون تومان'],
+    ['1250000', '۱ میلیون تومان'],
+    ['1999999', '۱ میلیون تومان'],
+    ['2000000', '۲ میلیون تومان'],
+    ['25750000', '۲۵ میلیون تومان'],
+    ['1500000000', '۱٬۵۰۰ میلیون تومان'],
+    ['۱۵۰۰۰۰۰', '۱ میلیون تومان'],
+    ['٢٥٧٥٠٠٠٠', '۲۵ میلیون تومان'],
+    ['۱٬۵۰۰٬۰۰۰٬۰۰۰', '۱٬۵۰۰ میلیون تومان'],
+    ['00025750000', '۲۵ میلیون تومان'],
+    ['999999.99', ''],
+    [null, ''],
+    ['abc', ''],
+    ['123456789012345678901234999999', '۱۲۳٬۴۵۶٬۷۸۹٬۰۱۲٬۳۴۵٬۶۷۸٬۹۰۱٬۲۳۴ میلیون تومان']
+  ];
+  for (const [input, expected] of cases) {
+    const actual = f.millionHint(input);
+    assert.equal(actual, expected, String(input));
+    if (actual) assert.match(actual, /^[۰-۹٬]+ میلیون تومان$/);
+  }
+  assert.equal(f.format('1500000'), '۱٬۵۰۰٬۰۰۰');
 });
 
 test('formatted values round-trip through app.js num() and investments parser', async () => {
@@ -144,7 +164,7 @@ test('preview-only isolation and CSP cleanliness', async () => {
   const html = await readFile('public/index.html', 'utf8');
   const css = await readFile('public/styles.css', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
-  assert.match(worker, /var PREVIEW_VERSION = "79-preview\.9";/);
+  assert.match(worker, /var PREVIEW_VERSION = "79-preview\.10";/);
   assert.match(app, /const APP_SHELL_VERSION='79'/);
   assert.ok(!app.includes('pv-money-hint'));
   assert.ok(!html.includes('pv-money-hint'));
