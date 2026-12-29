@@ -13,7 +13,7 @@ test('investments preview UI: strict preview-only isolation, CSP hygiene, no loc
   const stableCss = await readFile('public/styles.css', 'utf8');
   const workerSrc = await readFile('src/worker.generated.js', 'utf8');
 
-  assert.match(workerSrc, /var PREVIEW_VERSION = "79-preview\.10";/);
+  assert.match(workerSrc, /var PREVIEW_VERSION = "79-preview\.11";/);
   assert.ok(workerSrc.includes('/__preview/investments.css?v='));
   assert.ok(workerSrc.includes('/__preview/investments.js?v='));
 

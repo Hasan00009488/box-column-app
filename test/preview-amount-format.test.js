@@ -59,37 +59,138 @@ test('thousands formatting uses Persian digits and U+066C', async () => {
   assert.equal(f.format('0001500'), '۱\u066C۵۰۰');
 });
 
-test('million-toman hint shows only whole millions and hides amounts below one million', async () => {
+test('amount hint shows the full breakdown without decimals or dropped digits', async () => {
   const f = await loadFormatter();
   const cases = [
-    ['', ''],
-    ['0', ''],
-    ['۰۰۰', ''],
-    ['1', ''],
-    ['50000', ''],
-    ['500000', ''],
-    ['999999', ''],
-    ['1000000', '۱ میلیون تومان'],
-    ['1500000', '۱ میلیون تومان'],
-    ['1500001', '۱ میلیون تومان'],
-    ['1250000', '۱ میلیون تومان'],
-    ['1999999', '۱ میلیون تومان'],
-    ['2000000', '۲ میلیون تومان'],
-    ['25750000', '۲۵ میلیون تومان'],
-    ['1500000000', '۱٬۵۰۰ میلیون تومان'],
-    ['۱۵۰۰۰۰۰', '۱ میلیون تومان'],
-    ['٢٥٧٥٠٠٠٠', '۲۵ میلیون تومان'],
-    ['۱٬۵۰۰٬۰۰۰٬۰۰۰', '۱٬۵۰۰ میلیون تومان'],
-    ['00025750000', '۲۵ میلیون تومان'],
-    ['999999.99', ''],
-    [null, ''],
-    ['abc', ''],
-    ['123456789012345678901234999999', '۱۲۳٬۴۵۶٬۷۸۹٬۰۱۲٬۳۴۵٬۶۷۸٬۹۰۱٬۲۳۴ میلیون تومان']
+      [
+          "",
+          ""
+      ],
+      [
+          null,
+          ""
+      ],
+      [
+          "abc",
+          ""
+      ],
+      [
+          "0",
+          ""
+      ],
+      [
+          "۰۰۰",
+          ""
+      ],
+      [
+          "1",
+          "۱ تومان"
+      ],
+      [
+          "500",
+          "۵۰۰ تومان"
+      ],
+      [
+          "999",
+          "۹۹۹ تومان"
+      ],
+      [
+          "1000",
+          "۱ هزار تومان"
+      ],
+      [
+          "50000",
+          "۵۰ هزار تومان"
+      ],
+      [
+          "50500",
+          "۵۰ هزار و ۵۰۰ تومان"
+      ],
+      [
+          "999999",
+          "۹۹۹ هزار و ۹۹۹ تومان"
+      ],
+      [
+          "1000000",
+          "۱ میلیون تومان"
+      ],
+      [
+          "1000001",
+          "۱ میلیون و ۱ تومان"
+      ],
+      [
+          "1500000",
+          "۱ میلیون و ۵۰۰ هزار تومان"
+      ],
+      [
+          "1234567",
+          "۱ میلیون و ۲۳۴ هزار و ۵۶۷ تومان"
+      ],
+      [
+          "2000300",
+          "۲ میلیون و ۳۰۰ تومان"
+      ],
+      [
+          "1000000000",
+          "۱ میلیارد تومان"
+      ],
+      [
+          "1000000001",
+          "۱ میلیارد و ۱ تومان"
+      ],
+      [
+          "1500000000",
+          "۱ میلیارد و ۵۰۰ میلیون تومان"
+      ],
+      [
+          "2000005000",
+          "۲ میلیارد و ۵ هزار تومان"
+      ],
+      [
+          "123456789012",
+          "۱۲۳ میلیارد و ۴۵۶ میلیون و ۷۸۹ هزار و ۱۲ تومان"
+      ],
+      [
+          "1000000000000",
+          "۱٬۰۰۰ میلیارد تومان"
+      ],
+      [
+          "۱۲۳۴۵۶۷",
+          "۱ میلیون و ۲۳۴ هزار و ۵۶۷ تومان"
+      ],
+      [
+          "١٢٣٤٥٦٧",
+          "۱ میلیون و ۲۳۴ هزار و ۵۶۷ تومان"
+      ],
+      [
+          "۱٬۵۰۰٬۰۰۰٬۰۰۰",
+          "۱ میلیارد و ۵۰۰ میلیون تومان"
+      ],
+      [
+          "000050500",
+          "۵۰ هزار و ۵۰۰ تومان"
+      ],
+      [
+          "123456789012345678901234999999",
+          "۱۲۳٬۴۵۶٬۷۸۹٬۰۱۲٬۳۴۵٬۶۷۸٬۹۰۱ میلیارد و ۲۳۴ میلیون و ۹۹۹ هزار و ۹۹۹ تومان"
+      ]
   ];
+  cases.push([null, ''], [undefined, '']);
+  const units = { 'میلیارد': 1000000000n, 'میلیون': 1000000n, 'هزار': 1000n };
   for (const [input, expected] of cases) {
     const actual = f.millionHint(input);
     assert.equal(actual, expected, String(input));
-    if (actual) assert.match(actual, /^[۰-۹٬]+ میلیون تومان$/);
+    if (!actual) continue;
+    assert.ok(actual.endsWith(' تومان'));
+    let total = 0n;
+    for (const part of actual.slice(0, -' تومان'.length).split(' و ')) {
+      const [n, unit] = part.split(' ');
+      const latin = f.digits(n);
+      assert.equal(n, f.format(latin));
+      assert.ok(latin && latin !== '0');
+      total += BigInt(latin) * (unit ? units[unit] : 1n);
+    }
+    assert.equal(total, BigInt(f.digits(input)), 'lossless ' + String(input));
   }
   assert.equal(f.format('1500000'), '۱٬۵۰۰٬۰۰۰');
 });
@@ -164,7 +265,7 @@ test('preview-only isolation and CSP cleanliness', async () => {
   const html = await readFile('public/index.html', 'utf8');
   const css = await readFile('public/styles.css', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
-  assert.match(worker, /var PREVIEW_VERSION = "79-preview\.10";/);
+  assert.match(worker, /var PREVIEW_VERSION = "79-preview\.11";/);
   assert.match(app, /const APP_SHELL_VERSION='79'/);
   assert.ok(!app.includes('pv-money-hint'));
   assert.ok(!html.includes('pv-money-hint'));

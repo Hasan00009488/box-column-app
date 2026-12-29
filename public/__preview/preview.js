@@ -963,9 +963,23 @@
   }
   function pvMillionHint(raw){
     var digits = pvMoneyDigits(raw);
-    if (!digits || digits === '0' || digits.length <= 6) return '';
-    var whole = digits.slice(0, digits.length - 6);
-    return pvToFaDigits(pvGroupLatin(whole)) + ' \u0645\u06CC\u0644\u06CC\u0648\u0646 \u062A\u0648\u0645\u0627\u0646';
+    if (!digits || digits === '0') return '';
+    var groups = [];
+    var rest = digits;
+    while (rest.length > 3 && groups.length < 3) {
+      groups.unshift(rest.slice(-3));
+      rest = rest.slice(0, -3);
+    }
+    groups.unshift(rest);
+    var units = ['', 'هزار', 'میلیون', 'میلیارد'];
+    var parts = [];
+    for (var i = 0; i < groups.length; i++) {
+      var group = groups[i].replace(/^0+(?=\d)/, '');
+      if (group === '0') continue;
+      var unit = units[groups.length - 1 - i];
+      parts.push(pvToFaDigits(pvGroupLatin(group)) + (unit ? ' ' + unit : ''));
+    }
+    return parts.join(' و ') + ' تومان';
   }
   function pvIsMoneyInput(el){
     if (!el || el.tagName !== 'INPUT') return false;

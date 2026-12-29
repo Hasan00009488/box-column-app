@@ -1505,7 +1505,11 @@ html[data-channel="preview"] .pv-money-hint{
   font-weight:600;
   color:var(--pv-text-2, #334155);
   font-variant-numeric:tabular-nums;
-  overflow-wrap:anywhere;
+  white-space:normal;
+  overflow-wrap:break-word;
+  min-width:0;
+  max-width:100%;
+  box-sizing:border-box;
 }
 html[data-channel="preview"] .pv-money-hint[hidden]{display:none!important}
 html[data-channel="preview"] .inv-contrib-row .pv-money-hint{margin:-2px 0 0}
