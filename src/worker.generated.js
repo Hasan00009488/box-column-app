@@ -73,7 +73,7 @@ var SESSION_TOUCH_MS = 5 * 60 * 1e3;
 var SESSION_COOKIE = "__Host-box-session";
 // Preview channel: a server-side, per-session beta shell for the admin only.
 // The stable shell stays at version "79"; the preview overlay has its own version.
-var PREVIEW_VERSION = "81-preview.1";
+var PREVIEW_VERSION = "82-preview.1";
 var PREVIEW_ASSET_PREFIX = "/__preview/";
 var enc = new TextEncoder();
 function bytesToBase64Url(bytes) {
@@ -2171,6 +2171,1423 @@ async function handleInvestmentsApi(request, env, url, user) {
 }
 __name(handleInvestmentsApi, "handleInvestmentsApi");
 
+// ---------------------------------------------------------------------------
+// Owner-Only Personal Ledger (v82) — Strictly Isolated from Shared Company Data
+// ---------------------------------------------------------------------------
+var PERSONAL_ASSET_PREFIX = "/__personal/";
+var PERSONAL_HEADERS = {
+  "cache-control": "private, no-store",
+  "vary": "Cookie",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer"
+};
+var PERSONAL_ENTRY_KINDS = new Set(["receivable", "debt", "received", "paid"]);
+var personalTablesReady = new WeakSet();
+
+function personalJson(data, status = 200) {
+  return json(data, status, PERSONAL_HEADERS);
+}
+__name(personalJson, "personalJson");
+
+function requirePrimaryOwnerAdmin(user, env) {
+  if (!user || user.role !== "admin" || !isPrimaryOwner(user, env)) {
+    throw httpError("این بخش فقط برای مدیر اصلی در دسترس است", 403, "PRIMARY_OWNER_ONLY");
+  }
+}
+__name(requirePrimaryOwnerAdmin, "requirePrimaryOwnerAdmin");
+
+async function ensurePersonalLedgerTables(env) {
+  if (!env || !env.DB) return;
+  if (personalTablesReady.has(env.DB)) return;
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS personal_people (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL UNIQUE,
+      note TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_personal_people_norm ON personal_people(normalized_name)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS personal_entries (
+      id TEXT PRIMARY KEY,
+      person_id TEXT NOT NULL REFERENCES personal_people(id),
+      kind TEXT NOT NULL CHECK(kind IN ('receivable','debt','received','paid')),
+      amount INTEGER NOT NULL CHECK(amount > 0),
+      entry_date TEXT NOT NULL,
+      due_date TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      idempotency_key TEXT UNIQUE,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_personal_entries_person ON personal_entries(person_id, deleted_at, entry_date)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_personal_entries_date ON personal_entries(entry_date, deleted_at)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_personal_entries_due ON personal_entries(due_date, deleted_at)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS personal_entry_history (
+      id TEXT PRIMARY KEY,
+      entry_id TEXT NOT NULL,
+      person_id TEXT NOT NULL,
+      action TEXT NOT NULL CHECK(action IN ('create','update','delete','restore')),
+      before_json TEXT,
+      after_json TEXT,
+      created_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_personal_history_entry ON personal_entry_history(entry_id, created_at)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_personal_history_person ON personal_entry_history(person_id, created_at)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS personal_backups (
+      id TEXT PRIMARY KEY,
+      reason TEXT NOT NULL DEFAULT 'auto',
+      payload TEXT NOT NULL,
+      people_count INTEGER NOT NULL DEFAULT 0,
+      entries_count INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_personal_backups_created ON personal_backups(created_at DESC)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS finance_accounts (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL CHECK(kind IN ('bank','cash','wallet')),
+      opening_balance INTEGER NOT NULL DEFAULT 0,
+      note TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS finance_categories (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('income','expense')),
+      is_default INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    )`),
+    env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_finance_categories_norm ON finance_categories(kind, normalized_name)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS finance_transactions (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK(kind IN ('income','expense','transfer','opening','receivable','debt','received','paid')),
+      amount INTEGER NOT NULL CHECK(amount >= 0),
+      tx_date TEXT NOT NULL,
+      account_id TEXT,
+      to_account_id TEXT,
+      category_id TEXT,
+      person_id TEXT,
+      personal_entry_id TEXT,
+      note TEXT NOT NULL DEFAULT '',
+      idempotency_key TEXT UNIQUE,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_tx_date ON finance_transactions(tx_date, deleted_at)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_tx_entry ON finance_transactions(personal_entry_id)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_tx_account ON finance_transactions(account_id, deleted_at)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS finance_journal_entries (
+      id TEXT PRIMARY KEY,
+      transaction_id TEXT NOT NULL,
+      entry_date TEXT NOT NULL,
+      memo TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL CHECK(status IN ('posted','reversal')),
+      reverses_id TEXT,
+      created_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_je_tx ON finance_journal_entries(transaction_id, created_at)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS finance_journal_lines (
+      id TEXT PRIMARY KEY,
+      journal_entry_id TEXT NOT NULL,
+      ledger TEXT NOT NULL CHECK(ledger IN ('account','person','income','expense','equity','clearing')),
+      account_id TEXT,
+      person_id TEXT,
+      category_id TEXT,
+      debit INTEGER NOT NULL DEFAULT 0 CHECK(debit >= 0),
+      credit INTEGER NOT NULL DEFAULT 0 CHECK(credit >= 0),
+      created_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_jl_je ON finance_journal_lines(journal_entry_id)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_jl_account ON finance_journal_lines(account_id)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_jl_person ON finance_journal_lines(person_id)")
+  ]);
+  try {
+    await env.DB.prepare("ALTER TABLE personal_entries ADD COLUMN account_id TEXT").run();
+  } catch {}
+  await seedFinanceCategories(env);
+  await backfillPersonalEntryJournals(env);
+  personalTablesReady.add(env.DB);
+}
+__name(ensurePersonalLedgerTables, "ensurePersonalLedgerTables");
+
+function plCleanName(raw) {
+  return String(raw ?? "")
+    .replace(/\u064A/g, "\u06CC")
+    .replace(/\u0643/g, "\u06A9")
+    .replace(/\u200C+/g, "\u200C")
+    .replace(/[\u00A0\s]+/g, " ")
+    .trim();
+}
+__name(plCleanName, "plCleanName");
+
+function plNormalizeName(raw) {
+  return plCleanName(raw)
+    .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06F0))
+    .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+    .replace(/\u200C/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+__name(plNormalizeName, "plNormalizeName");
+
+function plToFa(s) {
+  return String(s ?? "").replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[+d]);
+}
+__name(plToFa, "plToFa");
+
+function plFmtToman(n) {
+  const b = typeof n === "bigint" ? n : BigInt(Math.trunc(Number(n) || 0));
+  const neg = b < 0n;
+  const abs = neg ? -b : b;
+  const grouped = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u066C");
+  return (neg ? "\u2212" : "") + plToFa(grouped);
+}
+__name(plFmtToman, "plFmtToman");
+
+function plEntryDelta(kind, amount) {
+  const amt = BigInt(Number(amount));
+  if (kind === "receivable" || kind === "paid") return amt;
+  if (kind === "debt" || kind === "received") return -amt;
+  throw httpError("نوع تراکنش معتبر نیست", 400);
+}
+__name(plEntryDelta, "plEntryDelta");
+
+function plStatusText(personName, balance) {
+  const b = BigInt(Math.trunc(Number(balance) || 0));
+  const name = plCleanName(personName) || "طرف حساب";
+  if (b > 0n) return plFmtToman(b) + " تومان از " + name + " طلب دارم";
+  if (b < 0n) return plFmtToman(-b) + " تومان به " + name + " بدهکارم";
+  return "حسابم با " + name + " تسویه است";
+}
+__name(plStatusText, "plStatusText");
+
+function plTodayJalali() {
+  try {
+    const parts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+      timeZone: "Asia/Tehran",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).formatToParts(new Date());
+    const y = invNormalizeDigits(parts.find((p) => p.type === "year")?.value || "1405");
+    const m = invNormalizeDigits(parts.find((p) => p.type === "month")?.value || "01").padStart(2, "0");
+    const d = invNormalizeDigits(parts.find((p) => p.type === "day")?.value || "01").padStart(2, "0");
+    return y + "-" + m + "-" + d;
+  } catch {
+    return "1405-10-09";
+  }
+}
+__name(plTodayJalali, "plTodayJalali");
+
+function plEscapeCsv(value) {
+  let s = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+__name(plEscapeCsv, "plEscapeCsv");
+
+function plCurrentOpenCycle(sortedEntries) {
+  let bal = 0n;
+  let start = 0;
+  const list = sortedEntries || [];
+  for (let i = 0; i < list.length; i++) {
+    const prev = bal;
+    bal += plEntryDelta(list[i].kind, BigInt(Number(list[i].amount) || 0));
+    if (prev !== 0n && bal === 0n) start = i + 1;
+    else if (prev !== 0n && bal !== 0n && (prev > 0n) !== (bal > 0n)) start = i;
+  }
+  return list.slice(start);
+}
+__name(plCurrentOpenCycle, "plCurrentOpenCycle");
+
+function plSettlementWarning(kind, amount, balanceBefore, personName) {
+  const amt = BigInt(Math.trunc(Number(amount) || 0));
+  const bal = BigInt(Math.trunc(Number(balanceBefore) || 0));
+  const name = plCleanName(personName) || "طرف حساب";
+  if (kind === "received") {
+    if (bal <= 0n) return "از " + name + " طلبی ندارید؛ ثبت «پول گرفتم» باعث می‌شود به " + name + " بدهکار شوید.";
+    if (amt > bal) return "مبلغ «پول گرفتم» از طلب شما (" + plFmtToman(bal) + " تومان) بیشتر است و مانده برعکس می‌شود.";
+    return null;
+  }
+  if (kind === "paid") {
+    if (bal >= 0n) return "به " + name + " بدهی ندارید؛ ثبت «پول دادم» باعث می‌شود از " + name + " طلبکار شوید.";
+    if (amt > -bal) return "مبلغ «پول دادم» از بدهی شما (" + plFmtToman(-bal) + " تومان) بیشتر است و مانده برعکس می‌شود.";
+    return null;
+  }
+  return null;
+}
+__name(plSettlementWarning, "plSettlementWarning");
+
+function plComputeSummary(people, entries, todayJalali) {
+  const activePeople = (people || []).filter((p) => p && !p.deleted_at);
+  const activeEntries = (entries || []).filter((e) => e && !e.deleted_at);
+  const byPerson = new Map();
+  for (const p of activePeople) byPerson.set(p.id, []);
+  for (const e of activeEntries) {
+    const list = byPerson.get(e.person_id);
+    if (list) list.push(e);
+  }
+  const summaries = activePeople.map((p) => {
+    const list = (byPerson.get(p.id) || []).slice().sort((a, b) =>
+      String(a.entry_date || "").localeCompare(String(b.entry_date || "")) ||
+      Number(a.created_at || 0) - Number(b.created_at || 0)
+    );
+    let bal = 0n, totRec = 0n, totDebt = 0n, totRcvd = 0n, totPaid = 0n;
+    const withBal = list.map((e) => {
+      const amt = BigInt(Number(e.amount) || 0);
+      const d = plEntryDelta(e.kind, amt);
+      bal += d;
+      if (e.kind === "receivable") totRec += amt;
+      else if (e.kind === "debt") totDebt += amt;
+      else if (e.kind === "received") totRcvd += amt;
+      else if (e.kind === "paid") totPaid += amt;
+      return { ...e, delta: Number(d), running_balance: Number(bal) };
+    });
+    let nextDue = null, isOverdue = false;
+    if (bal !== 0n) {
+      const dues = plCurrentOpenCycle(list)
+        .filter((e) => e.due_date && ((bal > 0n && e.kind === "receivable") || (bal < 0n && e.kind === "debt")))
+        .map((e) => String(e.due_date))
+        .sort();
+      if (dues.length) {
+        nextDue = dues[0];
+        if (todayJalali && nextDue < todayJalali) isOverdue = true;
+      }
+    }
+    const balNum = Number(bal);
+    return {
+      id: p.id,
+      name: p.name,
+      normalized_name: p.normalized_name,
+      note: p.note || "",
+      balance: balNum,
+      direction: balNum > 0 ? "receivable" : (balNum < 0 ? "debt" : "settled"),
+      status_text: plStatusText(p.name, balNum),
+      total_receivable: Number(totRec),
+      total_debt: Number(totDebt),
+      total_received: Number(totRcvd),
+      total_paid: Number(totPaid),
+      entry_count: list.length,
+      last_entry_date: list.length ? list[list.length - 1].entry_date : null,
+      next_due_date: nextDue,
+      is_overdue: isOverdue,
+      entries: withBal.reverse()
+    };
+  });
+  summaries.sort((a, b) => {
+    if (a.is_overdue !== b.is_overdue) return a.is_overdue ? -1 : 1;
+    if (a.is_overdue && b.is_overdue) return String(a.next_due_date).localeCompare(String(b.next_due_date));
+    const aDue = a.balance !== 0 && !!a.next_due_date;
+    const bDue = b.balance !== 0 && !!b.next_due_date;
+    if (aDue !== bDue) return aDue ? -1 : 1;
+    if (aDue && bDue) return String(a.next_due_date).localeCompare(String(b.next_due_date));
+    const aOpen = a.balance !== 0, bOpen = b.balance !== 0;
+    if (aOpen !== bOpen) return aOpen ? -1 : 1;
+    return Math.abs(b.balance) - Math.abs(a.balance) || a.name.localeCompare(b.name, "fa");
+  });
+  let totalReceivables = 0n, totalDebts = 0n;
+  for (const s of summaries) {
+    if (s.balance > 0) totalReceivables += BigInt(s.balance);
+    else if (s.balance < 0) totalDebts += BigInt(-s.balance);
+  }
+  const overdue = summaries.filter((s) => s.is_overdue);
+  return {
+    today: todayJalali,
+    totals: {
+      total_receivables: Number(totalReceivables),
+      total_debts: Number(totalDebts),
+      net_balance: Number(totalReceivables - totalDebts),
+      people_count: summaries.length,
+      open_count: summaries.filter((s) => s.balance !== 0).length,
+      overdue_count: overdue.length
+    },
+    people: summaries,
+    overdue
+  };
+}
+__name(plComputeSummary, "plComputeSummary");
+
+async function createPersonalPrivateSnapshot(env, reason = "auto") {
+  await ensurePersonalLedgerTables(env);
+  const [people, entries, history, fAccounts, fCategories, fTxs, fJournal, fLines] = await Promise.all([
+    all(env, "SELECT * FROM personal_people ORDER BY created_at ASC"),
+    all(env, "SELECT * FROM personal_entries ORDER BY created_at ASC"),
+    all(env, "SELECT * FROM personal_entry_history ORDER BY created_at ASC"),
+    all(env, "SELECT * FROM finance_accounts ORDER BY created_at ASC"),
+    all(env, "SELECT * FROM finance_categories ORDER BY created_at ASC"),
+    all(env, "SELECT * FROM finance_transactions ORDER BY created_at ASC"),
+    all(env, "SELECT * FROM finance_journal_entries ORDER BY created_at ASC"),
+    all(env, "SELECT * FROM finance_journal_lines ORDER BY created_at ASC")
+  ]);
+  const ts = now();
+  const payloadObj = {
+    schema: "rasin-personal-ledger-v2",
+    created_at: ts,
+    reason,
+    data: {
+      personal_people: people, personal_entries: entries, personal_entry_history: history,
+      finance_accounts: fAccounts, finance_categories: fCategories, finance_transactions: fTxs,
+      finance_journal_entries: fJournal, finance_journal_lines: fLines
+    }
+  };
+  const payload = JSON.stringify(payloadObj);
+  const id = uid();
+  await env.DB.prepare(
+    "INSERT INTO personal_backups(id,reason,payload,people_count,entries_count,created_at) VALUES(?,?,?,?,?,?)"
+  ).bind(id, reason, payload, people.filter((p) => !p.deleted_at).length, entries.filter((e) => !e.deleted_at).length, ts).run();
+  // Prune to keep latest 15 private snapshots
+  const oldRows = await all(env, "SELECT id FROM personal_backups ORDER BY created_at DESC");
+  for (const r of oldRows.slice(15)) {
+    await env.DB.prepare("DELETE FROM personal_backups WHERE id=?").bind(r.id).run();
+  }
+  // Optional private KV copy under an isolated prefix never listed by /api/backups
+  if (env.BACKUP_KV && typeof env.BACKUP_KV.put === "function") {
+    try {
+      await env.BACKUP_KV.put("personal-owner-only:latest", payload);
+    } catch {}
+  }
+  return { id, created_at: ts, reason, people_count: people.filter((p) => !p.deleted_at).length, entries_count: entries.filter((e) => !e.deleted_at).length };
+}
+__name(createPersonalPrivateSnapshot, "createPersonalPrivateSnapshot");
+
+async function resolveOrCreatePersonalPerson(env, { personId, personName }) {
+  const ts = now();
+  if (personId) {
+    const p = await env.DB.prepare("SELECT * FROM personal_people WHERE id=? AND deleted_at IS NULL").bind(String(personId)).first();
+    if (!p) throw httpError("شخص انتخاب‌شده پیدا نشد", 404);
+    return p;
+  }
+  const clean = plCleanName(personName);
+  if (!clean || clean.length > 80) throw httpError("نام طرف حساب الزامی است (حداکثر ۸۰ کاراکتر)", 400);
+  const norm = plNormalizeName(clean);
+  if (!norm) throw httpError("نام طرف حساب معتبر نیست", 400);
+  const existing = await env.DB.prepare("SELECT * FROM personal_people WHERE normalized_name=?").bind(norm).first();
+  if (existing) {
+    if (existing.deleted_at) {
+      await env.DB.prepare("UPDATE personal_people SET deleted_at=NULL, name=?, updated_at=? WHERE id=?").bind(clean, ts, existing.id).run();
+      return { ...existing, name: clean, deleted_at: null, updated_at: ts };
+    }
+    return existing;
+  }
+  const id = uid();
+  await env.DB.prepare(
+    "INSERT INTO personal_people(id,name,normalized_name,note,created_at,updated_at,deleted_at) VALUES(?,?,?,'',?,?,NULL)"
+  ).bind(id, clean, norm, ts, ts).run();
+  return { id, name: clean, normalized_name: norm, note: "", created_at: ts, updated_at: ts, deleted_at: null };
+}
+__name(resolveOrCreatePersonalPerson, "resolveOrCreatePersonalPerson");
+
+
+// ---------------------------------------------------------------------------
+// Owner-only personal finance: accounts, categories, transactions, double-entry
+// journal. All routes live under /api/personal/* behind requirePrimaryOwnerAdmin.
+//
+// Accounting assumptions (integer toman):
+//  - Each finance account is an asset ledger; balance = opening + debits - credits.
+//  - Each person has one sub-ledger; balance = debits - credits (positive = طلب).
+//  - receivable (طلبکار شدم / قرض دادم): Dr person, Cr account (or clearing).
+//  - debt (بدهکار شدم / قرض گرفتم):      Dr account (or clearing), Cr person.
+//  - received (پول گرفتم / پس گرفتن طلب): Dr account (or clearing), Cr person.
+//  - paid (پول دادم / پرداخت بدهی):       Dr person, Cr account (or clearing).
+//  - income: Dr account, Cr income category. expense: Dr expense category, Cr account.
+//  - transfer: Dr destination account, Cr source account.
+//  - opening balance: Dr account, Cr equity (reversed if negative).
+//  - Entries without an account post against a "clearing" ledger, so cash is untouched.
+//  - Lending is not an expense and borrowing is not income.
+//  - Edits/deletes never mutate posted lines: the active posting is reversed and
+//    a new posting is added when needed.
+// ---------------------------------------------------------------------------
+var FINANCE_TX_KINDS = new Set(["income", "expense", "transfer"]);
+var FINANCE_ACCOUNT_KINDS = new Set(["bank", "cash", "wallet"]);
+var FINANCE_DEFAULT_CATEGORIES = [
+  ["income", "حقوق"], ["income", "فروش"], ["income", "سود"], ["income", "هدیه"], ["income", "سایر درآمد"],
+  ["expense", "خوراک"], ["expense", "حمل‌ونقل"], ["expense", "مسکن"], ["expense", "قبوض"],
+  ["expense", "درمان"], ["expense", "خرید"], ["expense", "سایر هزینه"]
+];
+
+async function seedFinanceCategories(env) {
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM finance_categories").first();
+  if (row && Number(row.n) > 0) return;
+  const ts = now();
+  const stmts = FINANCE_DEFAULT_CATEGORIES.map(([kind, name]) =>
+    env.DB.prepare("INSERT OR IGNORE INTO finance_categories(id,name,normalized_name,kind,is_default,created_at,updated_at,deleted_at) VALUES(?,?,?,?,1,?,?,NULL)")
+      .bind(uid(), name, plNormalizeName(name), kind, ts, ts)
+  );
+  await env.DB.batch(stmts);
+}
+__name(seedFinanceCategories, "seedFinanceCategories");
+
+function finLine(ledger, debit, credit, refs = {}) {
+  return {
+    ledger,
+    debit: Number(debit) || 0,
+    credit: Number(credit) || 0,
+    account_id: refs.account_id || null,
+    person_id: refs.person_id || null,
+    category_id: refs.category_id || null
+  };
+}
+__name(finLine, "finLine");
+
+function finAssertBalanced(lines) {
+  let d = 0n, c = 0n;
+  if (!Array.isArray(lines) || lines.length < 2) throw httpError("سند حسابداری باید حداقل دو سطر داشته باشد", 500);
+  for (const l of lines) {
+    const dl = Number(l.debit) || 0, cl = Number(l.credit) || 0;
+    if (!Number.isSafeInteger(dl) || !Number.isSafeInteger(cl) || dl < 0 || cl < 0) throw httpError("سطر سند حسابداری نامعتبر است", 500);
+    if (dl > 0 && cl > 0) throw httpError("سطر سند نمی‌تواند هم‌زمان بدهکار و بستانکار باشد", 500);
+    d += BigInt(dl);
+    c += BigInt(cl);
+  }
+  if (d !== c) throw httpError("سند حسابداری متوازن نیست (جمع بدهکار با جمع بستانکار برابر نیست)", 500, "JOURNAL_UNBALANCED");
+  return true;
+}
+__name(finAssertBalanced, "finAssertBalanced");
+
+function finSignedLines(debitRef, creditRef, amount) {
+  const amt = Math.abs(Number(amount) || 0);
+  if (Number(amount) >= 0) return [finLine(debitRef.ledger, amt, 0, debitRef), finLine(creditRef.ledger, 0, amt, creditRef)];
+  return [finLine(creditRef.ledger, amt, 0, creditRef), finLine(debitRef.ledger, 0, amt, debitRef)];
+}
+__name(finSignedLines, "finSignedLines");
+
+function finBuildLines(tx) {
+  const amt = Number(tx.amount) || 0;
+  const acct = tx.account_id ? { ledger: "account", account_id: tx.account_id } : { ledger: "clearing" };
+  const person = { ledger: "person", person_id: tx.person_id };
+  switch (tx.kind) {
+    case "opening":
+      return finSignedLines({ ledger: "account", account_id: tx.account_id }, { ledger: "equity" }, amt);
+    case "income":
+      return [finLine("account", amt, 0, { account_id: tx.account_id }), finLine("income", 0, amt, { category_id: tx.category_id })];
+    case "expense":
+      return [finLine("expense", amt, 0, { category_id: tx.category_id }), finLine("account", 0, amt, { account_id: tx.account_id })];
+    case "transfer":
+      return [finLine("account", amt, 0, { account_id: tx.to_account_id }), finLine("account", 0, amt, { account_id: tx.account_id })];
+    case "receivable":
+    case "paid":
+      return [finLine("person", amt, 0, person), finLine(acct.ledger, 0, amt, acct)];
+    case "debt":
+    case "received":
+      return [finLine(acct.ledger, amt, 0, acct), finLine("person", 0, amt, person)];
+    default:
+      throw httpError("نوع تراکنش مالی معتبر نیست", 400);
+  }
+}
+__name(finBuildLines, "finBuildLines");
+
+function finPostStatements(env, tx, ts) {
+  const lines = finBuildLines(tx);
+  if (tx.kind === "opening" && Number(tx.amount) === 0) return [];
+  finAssertBalanced(lines);
+  const jeId = uid();
+  const stmts = [
+    env.DB.prepare("INSERT INTO finance_journal_entries(id,transaction_id,entry_date,memo,status,reverses_id,created_at) VALUES(?,?,?,?,'posted',NULL,?)")
+      .bind(jeId, tx.id, tx.tx_date, tx.note || "", ts)
+  ];
+  for (const l of lines) {
+    stmts.push(env.DB.prepare("INSERT INTO finance_journal_lines(id,journal_entry_id,ledger,account_id,person_id,category_id,debit,credit,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+      .bind(uid(), jeId, l.ledger, l.account_id, l.person_id, l.category_id, l.debit, l.credit, ts));
+  }
+  return stmts;
+}
+__name(finPostStatements, "finPostStatements");
+
+async function finActivePostings(env, txId) {
+  const jes = await all(env, "SELECT * FROM finance_journal_entries WHERE transaction_id=? ORDER BY created_at ASC", txId);
+  const reversed = new Set(jes.filter((j) => j.status === "reversal" && j.reverses_id).map((j) => j.reverses_id));
+  return jes.filter((j) => j.status === "posted" && !reversed.has(j.id));
+}
+__name(finActivePostings, "finActivePostings");
+
+async function finReverseStatements(env, txId, ts) {
+  const active = await finActivePostings(env, txId);
+  const stmts = [];
+  for (const je of active) {
+    const lines = await all(env, "SELECT * FROM finance_journal_lines WHERE journal_entry_id=?", je.id);
+    const revId = uid();
+    stmts.push(env.DB.prepare("INSERT INTO finance_journal_entries(id,transaction_id,entry_date,memo,status,reverses_id,created_at) VALUES(?,?,?,?,'reversal',?,?)")
+      .bind(revId, txId, je.entry_date, "برگشت سند", je.id, ts));
+    for (const l of lines) {
+      stmts.push(env.DB.prepare("INSERT INTO finance_journal_lines(id,journal_entry_id,ledger,account_id,person_id,category_id,debit,credit,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(uid(), revId, l.ledger, l.account_id ?? null, l.person_id ?? null, l.category_id ?? null, Number(l.credit) || 0, Number(l.debit) || 0, ts));
+    }
+  }
+  return stmts;
+}
+__name(finReverseStatements, "finReverseStatements");
+
+async function backfillPersonalEntryJournals(env) {
+  const missing = await all(env, "SELECT e.* FROM personal_entries e WHERE NOT EXISTS (SELECT 1 FROM finance_transactions t WHERE t.personal_entry_id = e.id)");
+  if (!missing.length) return;
+  for (const e of missing) {
+    const ts = Number(e.created_at) || now();
+    const tx = {
+      id: uid(), kind: e.kind, amount: Number(e.amount), tx_date: e.entry_date,
+      account_id: e.account_id || null, person_id: e.person_id, personal_entry_id: e.id, note: e.note || ""
+    };
+    const stmts = [
+      env.DB.prepare("INSERT INTO finance_transactions(id,kind,amount,tx_date,account_id,to_account_id,category_id,person_id,personal_entry_id,note,idempotency_key,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,NULL,NULL,?,?,?,NULL,?,?,?)")
+        .bind(tx.id, tx.kind, tx.amount, tx.tx_date, tx.account_id, tx.person_id, tx.personal_entry_id, tx.note, ts, Number(e.updated_at) || ts, e.deleted_at ?? null)
+    ];
+    if (!e.deleted_at) stmts.push(...finPostStatements(env, tx, ts));
+    await env.DB.batch(stmts);
+  }
+}
+__name(backfillPersonalEntryJournals, "backfillPersonalEntryJournals");
+
+async function finRequireAccount(env, id, label = "حساب") {
+  if (!id) throw httpError(label + " انتخاب نشده است", 400);
+  const a = await env.DB.prepare("SELECT * FROM finance_accounts WHERE id=? AND deleted_at IS NULL").bind(String(id)).first();
+  if (!a) throw httpError(label + " پیدا نشد", 404);
+  return a;
+}
+__name(finRequireAccount, "finRequireAccount");
+
+async function finOptionalAccountId(env, id) {
+  if (id === undefined || id === null || id === "") return null;
+  const a = await finRequireAccount(env, id);
+  return a.id;
+}
+__name(finOptionalAccountId, "finOptionalAccountId");
+
+async function finRequireCategory(env, id, kind) {
+  if (!id) throw httpError("دسته‌بندی انتخاب نشده است", 400);
+  const c = await env.DB.prepare("SELECT * FROM finance_categories WHERE id=? AND deleted_at IS NULL").bind(String(id)).first();
+  if (!c) throw httpError("دسته‌بندی پیدا نشد", 404);
+  if (c.kind !== kind) throw httpError("دسته‌بندی با نوع تراکنش هم‌خوان نیست", 400);
+  return c;
+}
+__name(finRequireCategory, "finRequireCategory");
+
+function finSignedOpening(v) {
+  if (v === undefined || v === null || v === "") return 0;
+  let raw = typeof v === "string" ? invNormalizeDigits(v).trim() : v;
+  let neg = false;
+  if (typeof raw === "string" && /^[-\u2212]/.test(raw)) { neg = true; raw = raw.slice(1); }
+  if (typeof raw === "number" && raw < 0) { neg = true; raw = -raw; }
+  const n = invIntAmount(raw, "مانده اولیه", { allowZero: true });
+  return neg ? -n : n;
+}
+__name(finSignedOpening, "finSignedOpening");
+
+async function finPersonBalanceBefore(env, personId, excludeEntryId) {
+  if (!personId) return 0;
+  const rows = await all(env, "SELECT id, kind, amount FROM personal_entries WHERE person_id=? AND deleted_at IS NULL", personId);
+  let bal = 0n;
+  for (const r of rows) {
+    if (excludeEntryId && r.id === excludeEntryId) continue;
+    bal += plEntryDelta(r.kind, BigInt(Number(r.amount) || 0));
+  }
+  return Number(bal);
+}
+__name(finPersonBalanceBefore, "finPersonBalanceBefore");
+
+async function finLoadAll(env) {
+  const [accounts, categories, txs, lines] = await Promise.all([
+    all(env, "SELECT * FROM finance_accounts ORDER BY created_at ASC"),
+    all(env, "SELECT * FROM finance_categories ORDER BY kind ASC, created_at ASC"),
+    all(env, "SELECT * FROM finance_transactions ORDER BY tx_date DESC, created_at DESC"),
+    all(env, "SELECT l.*, j.transaction_id, j.status AS je_status FROM finance_journal_lines l JOIN finance_journal_entries j ON j.id = l.journal_entry_id")
+  ]);
+  return { accounts, categories, txs, lines };
+}
+__name(finLoadAll, "finLoadAll");
+
+function finAccountBalances(accounts, lines) {
+  const map = new Map();
+  for (const a of accounts) map.set(a.id, 0n);
+  for (const l of lines) {
+    if (l.ledger !== "account" || !l.account_id || !map.has(l.account_id)) continue;
+    map.set(l.account_id, map.get(l.account_id) + BigInt(Number(l.debit) || 0) - BigInt(Number(l.credit) || 0));
+  }
+  return map;
+}
+__name(finAccountBalances, "finAccountBalances");
+
+function finPersonJournalBalances(lines) {
+  const map = new Map();
+  for (const l of lines) {
+    if (l.ledger !== "person" || !l.person_id) continue;
+    map.set(l.person_id, (map.get(l.person_id) || 0n) + BigInt(Number(l.debit) || 0) - BigInt(Number(l.credit) || 0));
+  }
+  return map;
+}
+__name(finPersonJournalBalances, "finPersonJournalBalances");
+
+function finJournalBalanced(lines) {
+  const byJe = new Map();
+  for (const l of lines) {
+    const cur = byJe.get(l.journal_entry_id) || [0n, 0n];
+    cur[0] += BigInt(Number(l.debit) || 0);
+    cur[1] += BigInt(Number(l.credit) || 0);
+    byJe.set(l.journal_entry_id, cur);
+  }
+  for (const [d, c] of byJe.values()) if (d !== c) return false;
+  return true;
+}
+__name(finJournalBalanced, "finJournalBalanced");
+
+function finMonthShift(ym, delta) {
+  let y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) + delta;
+  while (m <= 0) { m += 12; y -= 1; }
+  while (m > 12) { m -= 12; y += 1; }
+  return String(y).padStart(4, "0") + "-" + String(m).padStart(2, "0");
+}
+__name(finMonthShift, "finMonthShift");
+
+function finBuildDashboard({ accounts, categories, txs, lines, people, entries, today, months }) {
+  const n = Math.max(1, Math.min(12, Number(months) || 6));
+  const curYm = String(today).slice(0, 7);
+  const acctBal = finAccountBalances(accounts, lines);
+  const activeAccounts = accounts.filter((a) => !a.deleted_at).map((a) => ({
+    id: a.id, name: a.name, kind: a.kind, opening_balance: Number(a.opening_balance) || 0,
+    balance: Number(acctBal.get(a.id) || 0n), note: a.note || ""
+  }));
+  const accountsTotal = activeAccounts.reduce((s, a) => s + BigInt(a.balance), 0n);
+  const summary = plComputeSummary(people, entries, today);
+  const receivables = BigInt(summary.totals.total_receivables);
+  const debts = BigInt(summary.totals.total_debts);
+  const netWorth = accountsTotal + receivables - debts;
+
+  const catById = new Map(categories.map((c) => [c.id, c]));
+  const activeTx = txs.filter((t) => !t.deleted_at);
+  const trend = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const ym = finMonthShift(curYm, -i);
+    let inc = 0n, exp = 0n;
+    for (const t of activeTx) {
+      if (String(t.tx_date || "").slice(0, 7) !== ym) continue;
+      if (t.kind === "income") inc += BigInt(Number(t.amount) || 0);
+      else if (t.kind === "expense") exp += BigInt(Number(t.amount) || 0);
+    }
+    trend.push({ month: ym, income: Number(inc), expense: Number(exp) });
+  }
+  const cur = trend[trend.length - 1] || { income: 0, expense: 0 };
+  const prev = trend.length > 1 ? trend[trend.length - 2] : { income: 0, expense: 0 };
+  const savings = cur.income - cur.expense;
+  const savingsRate = cur.income > 0 ? Math.round((savings / cur.income) * 1000) / 10 : null;
+
+  const byCat = new Map();
+  let expTotal = 0n;
+  for (const t of activeTx) {
+    if (t.kind !== "expense" || String(t.tx_date || "").slice(0, 7) !== curYm) continue;
+    const key = t.category_id || "";
+    byCat.set(key, (byCat.get(key) || 0n) + BigInt(Number(t.amount) || 0));
+    expTotal += BigInt(Number(t.amount) || 0);
+  }
+  const expenseByCategory = [...byCat.entries()].map(([id, amt]) => ({
+    category_id: id || null,
+    name: catById.get(id)?.name || "بدون دسته",
+    amount: Number(amt),
+    pct: expTotal > 0n ? Math.round(Number(amt * 1000n / expTotal)) / 10 : 0
+  })).sort((a, b) => b.amount - a.amount);
+
+  const positiveTotal = activeAccounts.reduce((s, a) => s + (a.balance > 0 ? BigInt(a.balance) : 0n), 0n);
+  const distribution = activeAccounts.map((a) => ({
+    id: a.id, name: a.name, kind: a.kind, balance: a.balance,
+    pct: positiveTotal > 0n && a.balance > 0 ? Math.round(Number(BigInt(a.balance) * 1000n / positiveTotal)) / 10 : 0
+  })).sort((a, b) => b.balance - a.balance);
+
+  // Repayment progress per open person: settled portion of the current cycle's gross.
+  const peopleProgress = summary.people.filter((p) => p.balance !== 0).map((p) => {
+    const gross = p.balance > 0 ? p.total_receivable + p.total_paid : p.total_debt + p.total_received;
+    const settled = p.balance > 0 ? p.total_received : p.total_paid;
+    const pct = gross > 0 ? Math.max(0, Math.min(100, Math.round((settled / gross) * 100))) : 0;
+    return { id: p.id, name: p.name, balance: p.balance, status_text: p.status_text, is_overdue: p.is_overdue, next_due_date: p.next_due_date, progress_pct: pct };
+  });
+
+  const personName = new Map(people.map((p) => [p.id, p.name]));
+  const acctName = new Map(accounts.map((a) => [a.id, a.name]));
+  const recent = activeTx.filter((t) => t.kind !== "opening").slice(0, 12).map((t) => ({
+    id: t.id, kind: t.kind, amount: Number(t.amount), tx_date: t.tx_date,
+    account_id: t.account_id, account_name: acctName.get(t.account_id) || null,
+    to_account_id: t.to_account_id, to_account_name: acctName.get(t.to_account_id) || null,
+    category_id: t.category_id, category_name: catById.get(t.category_id)?.name || null,
+    person_id: t.person_id, person_name: personName.get(t.person_id) || null,
+    personal_entry_id: t.personal_entry_id || null, note: t.note || ""
+  }));
+
+  const personJournal = finPersonJournalBalances(lines);
+  let reconciled = finJournalBalanced(lines);
+  for (const p of summary.people) {
+    if (Number(personJournal.get(p.id) || 0n) !== Number(p.balance)) reconciled = false;
+  }
+
+  return {
+    today,
+    months: n,
+    kpi: {
+      net_worth: Number(netWorth),
+      accounts_total: Number(accountsTotal),
+      receivables: Number(receivables),
+      debts: Number(debts),
+      month_income: cur.income,
+      month_expense: cur.expense,
+      prev_month_income: prev.income,
+      prev_month_expense: prev.expense,
+      savings,
+      savings_rate: savingsRate,
+      overdue_count: summary.totals.overdue_count
+    },
+    trend,
+    expense_by_category: expenseByCategory,
+    expense_total: Number(expTotal),
+    account_distribution: distribution,
+    accounts: activeAccounts,
+    categories: categories.filter((c) => !c.deleted_at).map((c) => ({ id: c.id, name: c.name, kind: c.kind, is_default: Number(c.is_default) || 0 })),
+    people_progress: peopleProgress,
+    recent,
+    reconciled
+  };
+}
+__name(finBuildDashboard, "finBuildDashboard");
+
+async function handlePersonalApi(request, env, url, user) {
+  requirePrimaryOwnerAdmin(user, env);
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    requireSameOrigin(request, url, env);
+  }
+  await ensurePersonalLedgerTables(env);
+  const todayJalali = plTodayJalali();
+
+  // GET /api/personal/summary
+  if (url.pathname === "/api/personal/summary" && request.method === "GET") {
+    const [people, entries, backups] = await Promise.all([
+      all(env, "SELECT * FROM personal_people WHERE deleted_at IS NULL ORDER BY name ASC"),
+      all(env, "SELECT * FROM personal_entries WHERE deleted_at IS NULL ORDER BY entry_date DESC, created_at DESC"),
+      all(env, "SELECT id, reason, people_count, entries_count, created_at FROM personal_backups ORDER BY created_at DESC")
+    ]);
+    const peopleMap = new Map(people.map((p) => [p.id, p]));
+    const summary = plComputeSummary(people, entries, todayJalali);
+    const recentEntries = entries.slice(0, 100).map((e) => ({
+      ...e,
+      person_name: peopleMap.get(e.person_id)?.name || ""
+    }));
+    return personalJson({
+      ok: true,
+      ...summary,
+      recent_entries: recentEntries,
+      latest_backup: backups[0] || null
+    });
+  }
+
+  // POST /api/personal/people
+  if (url.pathname === "/api/personal/people" && request.method === "POST") {
+    const body = await readJson(request);
+    const clean = plCleanName(body.name);
+    if (!clean || clean.length > 80) throw httpError("نام شخص معتبر نیست (۱ تا ۸۰ کاراکتر)", 400);
+    const norm = plNormalizeName(clean);
+    const clash = await env.DB.prepare("SELECT id FROM personal_people WHERE normalized_name=? AND deleted_at IS NULL").bind(norm).first();
+    if (clash) throw httpError("شخصی با این نام قبلاً ثبت شده است", 409, "DUPLICATE_PERSON");
+    const note = invText(body.note, 500, "یادداشت");
+    const ts = now();
+    const id = uid();
+    await env.DB.prepare(
+      "INSERT INTO personal_people(id,name,normalized_name,note,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,NULL)"
+    ).bind(id, clean, norm, note, ts, ts).run();
+    const created = await env.DB.prepare("SELECT * FROM personal_people WHERE id=?").bind(id).first();
+    return personalJson({ ok: true, person: created }, 201);
+  }
+
+  // GET / PUT /api/personal/people/:id
+  const mPerson = /^\/api\/personal\/people\/([^/]+)$/.exec(url.pathname);
+  if (mPerson) {
+    const pid = decodeURIComponent(mPerson[1]);
+    if (request.method === "GET") {
+      const person = await env.DB.prepare("SELECT * FROM personal_people WHERE id=? AND deleted_at IS NULL").bind(pid).first();
+      if (!person) throw httpError("شخص پیدا نشد", 404);
+      const [entries, history] = await Promise.all([
+        all(env, "SELECT * FROM personal_entries WHERE person_id=? AND deleted_at IS NULL ORDER BY entry_date ASC, created_at ASC", pid),
+        all(env, "SELECT * FROM personal_entry_history WHERE person_id=? ORDER BY created_at DESC", pid)
+      ]);
+      const sum = plComputeSummary([person], entries, todayJalali);
+      return personalJson({ ok: true, person: sum.people[0], history: history.slice(0, 50) });
+    }
+    if (request.method === "PUT") {
+      const person = await env.DB.prepare("SELECT * FROM personal_people WHERE id=? AND deleted_at IS NULL").bind(pid).first();
+      if (!person) throw httpError("شخص پیدا نشد", 404);
+      const body = await readJson(request);
+      const clean = plCleanName(body.name);
+      if (!clean || clean.length > 80) throw httpError("نام شخص معتبر نیست", 400);
+      const norm = plNormalizeName(clean);
+      const clash = await env.DB.prepare("SELECT id FROM personal_people WHERE normalized_name=? AND id<>? AND deleted_at IS NULL").bind(norm, pid).first();
+      if (clash) throw httpError("شخص دیگری با این نام ثبت شده است", 409, "DUPLICATE_PERSON");
+      const note = body.note !== undefined ? invText(body.note, 500, "یادداشت") : (person.note || "");
+      const ts = now();
+      await env.DB.prepare("UPDATE personal_people SET name=?, normalized_name=?, note=?, updated_at=? WHERE id=?").bind(clean, norm, note, ts, pid).run();
+      const updated = await env.DB.prepare("SELECT * FROM personal_people WHERE id=?").bind(pid).first();
+      return personalJson({ ok: true, person: updated });
+    }
+    return personalJson({ error: "روش مجاز نیست" }, 405);
+  }
+
+  // POST /api/personal/entries
+  if (url.pathname === "/api/personal/entries" && request.method === "POST") {
+    const body = await readJson(request);
+    const idemKey = body.idempotency_key ? String(body.idempotency_key).trim().slice(0, 120) : null;
+    if (idemKey) {
+      const dup = await env.DB.prepare("SELECT * FROM personal_entries WHERE idempotency_key=?").bind(idemKey).first();
+      if (dup) {
+        const personDup = await env.DB.prepare("SELECT * FROM personal_people WHERE id=?").bind(dup.person_id).first();
+        return personalJson({ ok: true, idempotent: true, entry: dup, person: personDup });
+      }
+    }
+    const kind = String(body.kind || "").trim();
+    if (!PERSONAL_ENTRY_KINDS.has(kind)) throw httpError("نوع ثبت باید طلبکار شدم، بدهکار شدم، پول گرفتم یا پول دادم باشد", 400);
+    const amount = invIntAmount(body.amount, "مبلغ", { allowZero: false });
+    const entryDate = invDate(body.entry_date || todayJalali, "تاریخ", { required: true });
+    const dueDate = body.due_date ? invDate(body.due_date, "تاریخ سررسید", { required: false }) : null;
+    const note = invText(body.note, 600, "توضیحات");
+    const accountId = await finOptionalAccountId(env, body.account_id);
+    // Resolve the person WITHOUT creating it yet when a confirmation is required.
+    let person = null;
+    if (body.person_id) {
+      person = await resolveOrCreatePersonalPerson(env, { personId: body.person_id });
+    } else {
+      const cleanNm = plCleanName(body.person_name);
+      if (!cleanNm || cleanNm.length > 80) throw httpError("نام طرف حساب الزامی است (حداکثر ۸۰ کاراکتر)", 400);
+      person = await env.DB.prepare("SELECT * FROM personal_people WHERE normalized_name=? AND deleted_at IS NULL").bind(plNormalizeName(cleanNm)).first();
+    }
+    const before = person ? await finPersonBalanceBefore(env, person.id, null) : 0;
+    const warning = plSettlementWarning(kind, amount, before, person ? person.name : body.person_name);
+    if (warning && body.confirm_unusual !== true) {
+      return personalJson({ error: warning, code: "CONFIRM_REQUIRED", warning, balance_before: before }, 409);
+    }
+    if (!person) person = await resolveOrCreatePersonalPerson(env, { personName: body.person_name });
+    const id = uid();
+    const ts = now();
+    const tx = { id: uid(), kind, amount, tx_date: entryDate, account_id: accountId, person_id: person.id, personal_entry_id: id, note };
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO personal_entries(id,person_id,kind,amount,entry_date,due_date,note,idempotency_key,created_at,updated_at,deleted_at,account_id) VALUES(?,?,?,?,?,?,?,?,?,?,NULL,?)"
+      ).bind(id, person.id, kind, amount, entryDate, dueDate, note, idemKey, ts, ts, accountId),
+      env.DB.prepare(
+        "INSERT INTO finance_transactions(id,kind,amount,tx_date,account_id,to_account_id,category_id,person_id,personal_entry_id,note,idempotency_key,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,NULL,NULL,?,?,?,NULL,?,?,NULL)"
+      ).bind(tx.id, kind, amount, entryDate, accountId, person.id, id, note, ts, ts),
+      ...finPostStatements(env, tx, ts)
+    ]);
+    const created = await env.DB.prepare("SELECT * FROM personal_entries WHERE id=?").bind(id).first();
+    await env.DB.prepare(
+      "INSERT INTO personal_entry_history(id,entry_id,person_id,action,before_json,after_json,created_at) VALUES(?,?,?,'create',NULL,?,?)"
+    ).bind(uid(), id, person.id, JSON.stringify(created), ts).run();
+    await createPersonalPrivateSnapshot(env, "auto").catch(() => {});
+    return personalJson({ ok: true, entry: created, person }, 201);
+  }
+
+  // PUT / DELETE /api/personal/entries/:id
+  const mEntry = /^\/api\/personal\/entries\/([^/]+)$/.exec(url.pathname);
+  if (mEntry) {
+    const eid = decodeURIComponent(mEntry[1]);
+    const current = await env.DB.prepare("SELECT * FROM personal_entries WHERE id=? AND deleted_at IS NULL").bind(eid).first();
+    if (!current) throw httpError("ردیف پیدا نشد", 404);
+    const ts = now();
+    if (request.method === "PUT") {
+      const body = await readJson(request);
+      const kind = body.kind !== undefined ? String(body.kind).trim() : current.kind;
+      if (!PERSONAL_ENTRY_KINDS.has(kind)) throw httpError("نوع ثبت معتبر نیست", 400);
+      const amount = body.amount !== undefined ? invIntAmount(body.amount, "مبلغ", { allowZero: false }) : Number(current.amount);
+      const entryDate = body.entry_date !== undefined ? invDate(body.entry_date, "تاریخ", { required: true }) : current.entry_date;
+      const dueDate = body.due_date !== undefined ? (body.due_date ? invDate(body.due_date, "تاریخ سررسید", { required: false }) : null) : current.due_date;
+      const note = body.note !== undefined ? invText(body.note, 600, "توضیحات") : current.note;
+      let personId = current.person_id;
+      if (body.person_id || body.person_name) {
+        const resolved = await resolveOrCreatePersonalPerson(env, { personId: body.person_id, personName: body.person_name });
+        personId = resolved.id;
+      }
+      const accountId = body.account_id !== undefined ? await finOptionalAccountId(env, body.account_id) : (current.account_id || null);
+      const beforeEdit = await finPersonBalanceBefore(env, personId, eid);
+      const editPerson = await env.DB.prepare("SELECT name FROM personal_people WHERE id=?").bind(personId).first();
+      const editWarn = plSettlementWarning(kind, amount, beforeEdit, editPerson ? editPerson.name : "");
+      if (editWarn && body.confirm_unusual !== true) {
+        return personalJson({ error: editWarn, code: "CONFIRM_REQUIRED", warning: editWarn, balance_before: beforeEdit }, 409);
+      }
+      const linked = await env.DB.prepare("SELECT * FROM finance_transactions WHERE personal_entry_id=?").bind(eid).first();
+      const editStmts = [
+        env.DB.prepare(
+          "UPDATE personal_entries SET person_id=?, kind=?, amount=?, entry_date=?, due_date=?, note=?, updated_at=?, account_id=? WHERE id=?"
+        ).bind(personId, kind, amount, entryDate, dueDate, note, ts, accountId, eid)
+      ];
+      const txId = linked ? linked.id : uid();
+      if (linked) {
+        editStmts.push(...await finReverseStatements(env, txId, ts));
+        editStmts.push(env.DB.prepare("UPDATE finance_transactions SET kind=?, amount=?, tx_date=?, account_id=?, person_id=?, note=?, updated_at=?, deleted_at=NULL WHERE id=?")
+          .bind(kind, amount, entryDate, accountId, personId, note, ts, txId));
+      } else {
+        editStmts.push(env.DB.prepare("INSERT INTO finance_transactions(id,kind,amount,tx_date,account_id,to_account_id,category_id,person_id,personal_entry_id,note,idempotency_key,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,NULL,NULL,?,?,?,NULL,?,?,NULL)")
+          .bind(txId, kind, amount, entryDate, accountId, personId, eid, note, ts, ts));
+      }
+      editStmts.push(...finPostStatements(env, { id: txId, kind, amount, tx_date: entryDate, account_id: accountId, person_id: personId, note }, ts));
+      await env.DB.batch(editStmts);
+      const updated = await env.DB.prepare("SELECT * FROM personal_entries WHERE id=?").bind(eid).first();
+      await env.DB.prepare(
+        "INSERT INTO personal_entry_history(id,entry_id,person_id,action,before_json,after_json,created_at) VALUES(?,?,?,'update',?,?,?)"
+      ).bind(uid(), eid, personId, JSON.stringify(current), JSON.stringify(updated), ts).run();
+      await createPersonalPrivateSnapshot(env, "auto").catch(() => {});
+      return personalJson({ ok: true, entry: updated });
+    }
+    if (request.method === "DELETE") {
+      const linkedDel = await env.DB.prepare("SELECT * FROM finance_transactions WHERE personal_entry_id=?").bind(eid).first();
+      const delStmts = [env.DB.prepare("UPDATE personal_entries SET deleted_at=?, updated_at=? WHERE id=?").bind(ts, ts, eid)];
+      if (linkedDel) {
+        delStmts.push(...await finReverseStatements(env, linkedDel.id, ts));
+        delStmts.push(env.DB.prepare("UPDATE finance_transactions SET deleted_at=?, updated_at=? WHERE id=?").bind(ts, ts, linkedDel.id));
+      }
+      delStmts.push(env.DB.prepare(
+        "INSERT INTO personal_entry_history(id,entry_id,person_id,action,before_json,after_json,created_at) VALUES(?,?,?,'delete',?,NULL,?)"
+      ).bind(uid(), eid, current.person_id, JSON.stringify(current), ts));
+      await env.DB.batch(delStmts);
+      await createPersonalPrivateSnapshot(env, "auto").catch(() => {});
+      return personalJson({ ok: true, id: eid });
+    }
+    return personalJson({ error: "روش مجاز نیست" }, 405);
+  }
+
+  // GET /api/personal/report & /api/personal/report.csv
+  if ((url.pathname === "/api/personal/report" || url.pathname === "/api/personal/report.csv") && request.method === "GET") {
+    const fromDate = url.searchParams.get("from") ? invDate(url.searchParams.get("from"), "از تاریخ", { required: false }) : "";
+    const toDate = url.searchParams.get("to") ? invDate(url.searchParams.get("to"), "تا تاریخ", { required: false }) : "";
+    const personId = String(url.searchParams.get("person_id") || "").trim();
+    const [people, entries] = await Promise.all([
+      all(env, "SELECT * FROM personal_people WHERE deleted_at IS NULL"),
+      all(env, "SELECT * FROM personal_entries WHERE deleted_at IS NULL ORDER BY entry_date DESC, created_at DESC")
+    ]);
+    const peopleById = new Map(people.map((p) => [p.id, p]));
+    const filtered = entries.filter((e) => {
+      if (!peopleById.has(e.person_id)) return false;
+      if (personId && e.person_id !== personId) return false;
+      if (fromDate && String(e.entry_date || "") < fromDate) return false;
+      if (toDate && String(e.entry_date || "") > toDate) return false;
+      return true;
+    });
+    let received = 0n, paid = 0n, newRec = 0n, newDebt = 0n;
+    for (const e of filtered) {
+      const a = BigInt(Number(e.amount) || 0);
+      if (e.kind === "received") received += a;
+      else if (e.kind === "paid") paid += a;
+      else if (e.kind === "receivable") newRec += a;
+      else if (e.kind === "debt") newDebt += a;
+    }
+    const full = plComputeSummary(people, entries, todayJalali);
+    const enriched = filtered.map((e) => ({ ...e, person_name: peopleById.get(e.person_id)?.name || "" }));
+
+    if (url.pathname === "/api/personal/report.csv") {
+      const kindLabels = { receivable: "طلبکار شدم", debt: "بدهکار شدم", received: "پول گرفتم", paid: "پول دادم" };
+      const lines = [
+        ["تاریخ", "طرف حساب", "نوع", "مبلغ (تومان)", "سررسید", "توضیحات"].map(plEscapeCsv).join(",")
+      ];
+      for (const e of enriched) {
+        lines.push([
+          e.entry_date || "",
+          e.person_name || "",
+          kindLabels[e.kind] || e.kind,
+          String(e.amount || 0),
+          e.due_date || "",
+          e.note || ""
+        ].map(plEscapeCsv).join(","));
+      }
+      return new Response("\uFEFF" + lines.join("\r\n"), {
+        status: 200,
+        headers: {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": 'attachment; filename="personal-ledger-report.csv"',
+          ...PERSONAL_HEADERS
+        }
+      });
+    }
+
+    return personalJson({
+      ok: true,
+      filters: { from: fromDate || null, to: toDate || null, person_id: personId || null },
+      period: {
+        received: Number(received),
+        paid: Number(paid),
+        net_cashflow: Number(received - paid),
+        new_receivables: Number(newRec),
+        new_debts: Number(newDebt),
+        entry_count: enriched.length
+      },
+      totals: full.totals,
+      overdue: full.overdue,
+      people: personId ? full.people.filter((p) => p.id === personId) : full.people,
+      entries: enriched
+    });
+  }
+
+  // GET /api/personal/backups (list private snapshots)
+  if (url.pathname === "/api/personal/backups" && request.method === "GET") {
+    const rows = await all(env, "SELECT id, reason, people_count, entries_count, created_at FROM personal_backups ORDER BY created_at DESC");
+    return personalJson({ ok: true, backups: rows });
+  }
+
+  // GET /api/personal/backup (download manual JSON backup + store manual snapshot)
+  if (url.pathname === "/api/personal/backup" && request.method === "GET") {
+    const snap = await createPersonalPrivateSnapshot(env, "manual");
+    const row = await env.DB.prepare("SELECT payload FROM personal_backups WHERE id=?").bind(snap.id).first();
+    return new Response(row.payload, {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "content-disposition": 'attachment; filename="personal-ledger-backup-' + snap.created_at + '.json"',
+        ...PERSONAL_HEADERS
+      }
+    });
+  }
+
+  // POST /api/personal/restore (owner-only isolated restore; NEVER touches shared tables)
+  if (url.pathname === "/api/personal/restore" && request.method === "POST") {
+    const body = await readJson(request, JSON_BODY_LARGE_LIMIT);
+    let parsed = null;
+    if (body && body.backup_id) {
+      const b = await env.DB.prepare("SELECT payload FROM personal_backups WHERE id=?").bind(String(body.backup_id)).first();
+      if (!b) throw httpError("نسخه پشتیبان خصوصی پیدا نشد", 404);
+      parsed = JSON.parse(b.payload);
+    } else if (body && typeof body.payload === "string") {
+      try { parsed = JSON.parse(body.payload); } catch { throw httpError("فایل پشتیبان معتبر نیست", 400); }
+    } else if (body && body.data) {
+      parsed = body;
+    }
+    const d = parsed && parsed.data;
+    if (!d || (parsed.schema !== "rasin-personal-ledger-v1" && parsed.schema !== "rasin-personal-ledger-v2") || !Array.isArray(d.personal_people) || !Array.isArray(d.personal_entries)) {
+      throw httpError("ساختار فایل پشتیبان حساب شخصی معتبر نیست", 400);
+    }
+    await createPersonalPrivateSnapshot(env, "pre-restore").catch(() => {});
+    const stmts = [
+      env.DB.prepare("DELETE FROM personal_entry_history"),
+      env.DB.prepare("DELETE FROM personal_entries"),
+      env.DB.prepare("DELETE FROM personal_people"),
+      env.DB.prepare("DELETE FROM finance_journal_lines"),
+      env.DB.prepare("DELETE FROM finance_journal_entries"),
+      env.DB.prepare("DELETE FROM finance_transactions"),
+      env.DB.prepare("DELETE FROM finance_categories"),
+      env.DB.prepare("DELETE FROM finance_accounts")
+    ];
+    for (const p of d.personal_people) {
+      stmts.push(
+        env.DB.prepare(
+          "INSERT INTO personal_people(id,name,normalized_name,note,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?)"
+        ).bind(String(p.id), String(p.name), String(p.normalized_name || plNormalizeName(p.name)), String(p.note || ""), Number(p.created_at) || now(), Number(p.updated_at) || now(), p.deleted_at ?? null)
+      );
+    }
+    for (const e of d.personal_entries) {
+      stmts.push(
+        env.DB.prepare(
+          "INSERT INTO personal_entries(id,person_id,kind,amount,entry_date,due_date,note,idempotency_key,created_at,updated_at,deleted_at,account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"
+        ).bind(String(e.id), String(e.person_id), String(e.kind), Number(e.amount), String(e.entry_date), e.due_date ?? null, String(e.note || ""), e.idempotency_key ?? null, Number(e.created_at) || now(), Number(e.updated_at) || now(), e.deleted_at ?? null, e.account_id ?? null)
+      );
+    }
+    for (const h of (Array.isArray(d.personal_entry_history) ? d.personal_entry_history : [])) {
+      stmts.push(
+        env.DB.prepare(
+          "INSERT INTO personal_entry_history(id,entry_id,person_id,action,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?)"
+        ).bind(String(h.id), String(h.entry_id), String(h.person_id), String(h.action), h.before_json ?? null, h.after_json ?? null, Number(h.created_at) || now())
+      );
+    }
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    for (const a of arr(d.finance_accounts)) {
+      stmts.push(env.DB.prepare("INSERT INTO finance_accounts(id,name,normalized_name,kind,opening_balance,note,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(String(a.id), String(a.name), String(a.normalized_name || plNormalizeName(a.name)), FINANCE_ACCOUNT_KINDS.has(a.kind) ? a.kind : "cash", Number(a.opening_balance) || 0, String(a.note || ""), Number(a.created_at) || now(), Number(a.updated_at) || now(), a.deleted_at ?? null));
+    }
+    for (const c of arr(d.finance_categories)) {
+      stmts.push(env.DB.prepare("INSERT INTO finance_categories(id,name,normalized_name,kind,is_default,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(String(c.id), String(c.name), String(c.normalized_name || plNormalizeName(c.name)), c.kind === "income" ? "income" : "expense", Number(c.is_default) || 0, Number(c.created_at) || now(), Number(c.updated_at) || now(), c.deleted_at ?? null));
+    }
+    for (const t of arr(d.finance_transactions)) {
+      stmts.push(env.DB.prepare("INSERT INTO finance_transactions(id,kind,amount,tx_date,account_id,to_account_id,category_id,person_id,personal_entry_id,note,idempotency_key,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(String(t.id), String(t.kind), Number(t.amount) || 0, String(t.tx_date), t.account_id ?? null, t.to_account_id ?? null, t.category_id ?? null, t.person_id ?? null, t.personal_entry_id ?? null, String(t.note || ""), t.idempotency_key ?? null, Number(t.created_at) || now(), Number(t.updated_at) || now(), t.deleted_at ?? null));
+    }
+    for (const j of arr(d.finance_journal_entries)) {
+      stmts.push(env.DB.prepare("INSERT INTO finance_journal_entries(id,transaction_id,entry_date,memo,status,reverses_id,created_at) VALUES(?,?,?,?,?,?,?)")
+        .bind(String(j.id), String(j.transaction_id), String(j.entry_date), String(j.memo || ""), j.status === "reversal" ? "reversal" : "posted", j.reverses_id ?? null, Number(j.created_at) || now()));
+    }
+    for (const l of arr(d.finance_journal_lines)) {
+      stmts.push(env.DB.prepare("INSERT INTO finance_journal_lines(id,journal_entry_id,ledger,account_id,person_id,category_id,debit,credit,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(String(l.id), String(l.journal_entry_id), String(l.ledger), l.account_id ?? null, l.person_id ?? null, l.category_id ?? null, Number(l.debit) || 0, Number(l.credit) || 0, Number(l.created_at) || now()));
+    }
+    await env.DB.batch(stmts);
+    // v1 backups carry no journal: rebuild postings from the restored entries.
+    personalTablesReady.delete(env.DB);
+    await ensurePersonalLedgerTables(env);
+    return personalJson({
+      ok: true,
+      restored_people: d.personal_people.length,
+      restored_entries: d.personal_entries.length
+    });
+  }
+
+  // ---- Personal finance (owner-only) ----
+  if (url.pathname === "/api/personal/dashboard" && request.method === "GET") {
+    const data = await finLoadAll(env);
+    const [people, entries] = await Promise.all([
+      all(env, "SELECT * FROM personal_people WHERE deleted_at IS NULL"),
+      all(env, "SELECT * FROM personal_entries WHERE deleted_at IS NULL")
+    ]);
+    const months = Number(url.searchParams.get("months") || 6);
+    return personalJson({ ok: true, ...finBuildDashboard({ ...data, people, entries, today: todayJalali, months }) });
+  }
+
+  if (url.pathname === "/api/personal/accounts" && request.method === "GET") {
+    const data = await finLoadAll(env);
+    const bal = finAccountBalances(data.accounts, data.lines);
+    return personalJson({ ok: true, accounts: data.accounts.filter((a) => !a.deleted_at).map((a) => ({ ...a, balance: Number(bal.get(a.id) || 0n) })) });
+  }
+
+  if (url.pathname === "/api/personal/accounts" && request.method === "POST") {
+    const body = await readJson(request);
+    const clean = plCleanName(body.name);
+    if (!clean || clean.length > 60) throw httpError("نام حساب معتبر نیست (۱ تا ۶۰ کاراکتر)", 400);
+    const kind = FINANCE_ACCOUNT_KINDS.has(body.kind) ? body.kind : "cash";
+    const norm = plNormalizeName(clean);
+    const clash = await env.DB.prepare("SELECT id FROM finance_accounts WHERE normalized_name=? AND deleted_at IS NULL").bind(norm).first();
+    if (clash) throw httpError("حسابی با این نام قبلاً ثبت شده است", 409, "DUPLICATE_ACCOUNT");
+    const opening = finSignedOpening(body.opening_balance);
+    const note = invText(body.note, 300, "یادداشت");
+    const ts = now();
+    const id = uid();
+    const existing = await env.DB.prepare("SELECT id FROM finance_accounts WHERE normalized_name=?").bind(norm).first();
+    const stmts = [];
+    const accId = existing ? existing.id : id;
+    if (existing) {
+      stmts.push(env.DB.prepare("UPDATE finance_accounts SET deleted_at=NULL, name=?, kind=?, opening_balance=?, note=?, updated_at=? WHERE id=?").bind(clean, kind, opening, note, ts, accId));
+    } else {
+      stmts.push(env.DB.prepare("INSERT INTO finance_accounts(id,name,normalized_name,kind,opening_balance,note,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,NULL)").bind(accId, clean, norm, kind, opening, note, ts, ts));
+    }
+    const tx = { id: uid(), kind: "opening", amount: opening, tx_date: todayJalali, account_id: accId, note: "مانده اولیه" };
+    stmts.push(env.DB.prepare("INSERT INTO finance_transactions(id,kind,amount,tx_date,account_id,to_account_id,category_id,person_id,personal_entry_id,note,idempotency_key,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,NULL,NULL,NULL,NULL,?,NULL,?,?,NULL)")
+      .bind(tx.id, "opening", Math.abs(opening), tx.tx_date, accId, tx.note, ts, ts));
+    stmts.push(...finPostStatements(env, tx, ts));
+    await env.DB.batch(stmts);
+    await createPersonalPrivateSnapshot(env, "auto").catch(() => {});
+    const created = await env.DB.prepare("SELECT * FROM finance_accounts WHERE id=?").bind(accId).first();
+    return personalJson({ ok: true, account: { ...created, balance: opening } }, 201);
+  }
+
+  const mAcc = /^\/api\/personal\/accounts\/([^/]+)$/.exec(url.pathname);
+  if (mAcc) {
+    const aid = decodeURIComponent(mAcc[1]);
+    const acc = await env.DB.prepare("SELECT * FROM finance_accounts WHERE id=? AND deleted_at IS NULL").bind(aid).first();
+    if (!acc) throw httpError("حساب پیدا نشد", 404);
+    if (request.method === "PUT") {
+      const body = await readJson(request);
+      const clean = body.name !== undefined ? plCleanName(body.name) : acc.name;
+      if (!clean || clean.length > 60) throw httpError("نام حساب معتبر نیست", 400);
+      const norm = plNormalizeName(clean);
+      const clash = await env.DB.prepare("SELECT id FROM finance_accounts WHERE normalized_name=? AND id<>? AND deleted_at IS NULL").bind(norm, aid).first();
+      if (clash) throw httpError("حساب دیگری با این نام ثبت شده است", 409, "DUPLICATE_ACCOUNT");
+      const kind = body.kind !== undefined ? (FINANCE_ACCOUNT_KINDS.has(body.kind) ? body.kind : acc.kind) : acc.kind;
+      const note = body.note !== undefined ? invText(body.note, 300, "یادداشت") : (acc.note || "");
+      const ts = now();
+      const stmts = [env.DB.prepare("UPDATE finance_accounts SET name=?, normalized_name=?, kind=?, note=?, updated_at=? WHERE id=?").bind(clean, norm, kind, note, ts, aid)];
+      if (body.opening_balance !== undefined) {
+        const opening = finSignedOpening(body.opening_balance);
+        const openTx = await env.DB.prepare("SELECT * FROM finance_transactions WHERE kind='opening' AND account_id=? AND deleted_at IS NULL").bind(aid).first();
+        stmts.push(env.DB.prepare("UPDATE finance_accounts SET opening_balance=? WHERE id=?").bind(opening, aid));
+        if (openTx) {
+          stmts.push(...await finReverseStatements(env, openTx.id, ts));
+          stmts.push(env.DB.prepare("UPDATE finance_transactions SET amount=?, updated_at=? WHERE id=?").bind(Math.abs(opening), ts, openTx.id));
+          stmts.push(...finPostStatements(env, { id: openTx.id, kind: "opening", amount: opening, tx_date: openTx.tx_date, account_id: aid, note: "مانده اولیه" }, ts));
+        } else {
+          const tx = { id: uid(), kind: "opening", amount: opening, tx_date: todayJalali, account_id: aid, note: "مانده اولیه" };
+          stmts.push(env.DB.prepare("INSERT INTO finance_transactions(id,kind,amount,tx_date,account_id,to_account_id,category_id,person_id,personal_entry_id,note,idempotency_key,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,NULL,NULL,NULL,NULL,?,NULL,?,?,NULL)")
+            .bind(tx.id, "opening", Math.abs(opening), tx.tx_date, aid, tx.note, ts, ts));
+          stmts.push(...finPostStatements(env, tx, ts));
+        }
+      }
+      await env.DB.batch(stmts);
+      await createPersonalPrivateSnapshot(env, "auto").catch(() => {});
+      return personalJson({ ok: true });
+    }
+    if (request.method === "DELETE") {
+      const used = await env.DB.prepare("SELECT id FROM finance_transactions WHERE (account_id=? OR to_account_id=?) AND kind<>'opening' AND deleted_at IS NULL LIMIT 1").bind(aid, aid).first();
+      if (used) throw httpError("این حساب تراکنش دارد و حذف نمی‌شود؛ ابتدا تراکنش‌های آن را حذف کنید", 409, "ACCOUNT_IN_USE");
+      const ts = now();
+      const stmts = [env.DB.prepare("UPDATE finance_accounts SET deleted_at=?, updated_at=? WHERE id=?").bind(ts, ts, aid)];
+      const openTx = await env.DB.prepare("SELECT * FROM finance_transactions WHERE kind='opening' AND account_id=? AND deleted_at IS NULL").bind(aid).first();
+      if (openTx) {
+        stmts.push(...await finReverseStatements(env, openTx.id, ts));
+        stmts.push(env.DB.prepare("UPDATE finance_transactions SET deleted_at=?, updated_at=? WHERE id=?").bind(ts, ts, openTx.id));
+      }
+      await env.DB.batch(stmts);
+      await createPersonalPrivateSnapshot(env, "auto").catch(() => {});
+      return personalJson({ ok: true });
+    }
+    return personalJson({ error: "روش مجاز نیست" }, 405);
+  }
+
+  if (url.pathname === "/api/personal/categories" && request.method === "GET") {
+    const rows = await all(env, "SELECT id, name, kind, is_default FROM finance_categories WHERE deleted_at IS NULL ORDER BY kind ASC, created_at ASC");
+    return personalJson({ ok: true, categories: rows });
+  }
+
+  if (url.pathname === "/api/personal/categories" && request.method === "POST") {
+    const body = await readJson(request);
+    const clean = plCleanName(body.name);
+    if (!clean || clean.length > 40) throw httpError("نام دسته‌بندی معتبر نیست (۱ تا ۴۰ کاراکتر)", 400);
+    const kind = body.kind === "income" ? "income" : (body.kind === "expense" ? "expense" : null);
+    if (!kind) throw httpError("نوع دسته‌بندی باید درآمد یا هزینه باشد", 400);
+    const norm = plNormalizeName(clean);
+    const clash = await env.DB.prepare("SELECT * FROM finance_categories WHERE kind=? AND normalized_name=?").bind(kind, norm).first();
+    const ts = now();
+    if (clash && !clash.deleted_at) throw httpError("این دسته‌بندی قبلاً ثبت شده است", 409, "DUPLICATE_CATEGORY");
+    if (clash) {
+      await env.DB.prepare("UPDATE finance_categories SET deleted_at=NULL, name=?, updated_at=? WHERE id=?").bind(clean, ts, clash.id).run();
+      return personalJson({ ok: true, category: { ...clash, name: clean, deleted_at: null } }, 201);
+    }
+    const id = uid();
+    await env.DB.prepare("INSERT INTO finance_categories(id,name,normalized_name,kind,is_default,created_at,updated_at,deleted_at) VALUES(?,?,?,?,0,?,?,NULL)").bind(id, clean, norm, kind, ts, ts).run();
+    return personalJson({ ok: true, category: { id, name: clean, kind, is_default: 0 } }, 201);
+  }
+
+  const mCat = /^\/api\/personal\/categories\/([^/]+)$/.exec(url.pathname);
+  if (mCat) {
+    const cid = decodeURIComponent(mCat[1]);
+    const cat = await env.DB.prepare("SELECT * FROM finance_categories WHERE id=? AND deleted_at IS NULL").bind(cid).first();
+    if (!cat) throw httpError("دسته‌بندی پیدا نشد", 404);
+    if (request.method === "PUT") {
+      const body = await readJson(request);
+      const clean = plCleanName(body.name);
+      if (!clean || clean.length > 40) throw httpError("نام دسته‌بندی معتبر نیست", 400);
+      const norm = plNormalizeName(clean);
+      const clash = await env.DB.prepare("SELECT id FROM finance_categories WHERE kind=? AND normalized_name=? AND id<>? AND deleted_at IS NULL").bind(cat.kind, norm, cid).first();
+      if (clash) throw httpError("دسته‌بندی دیگری با این نام ثبت شده است", 409, "DUPLICATE_CATEGORY");
+      await env.DB.prepare("UPDATE finance_categories SET name=?, normalized_name=?, updated_at=? WHERE id=?").bind(clean, norm, now(), cid).run();
+      return personalJson({ ok: true });
+    }
+    if (request.method === "DELETE") {
+      await env.DB.prepare("UPDATE finance_categories SET deleted_at=?, updated_at=? WHERE id=?").bind(now(), now(), cid).run();
+      return personalJson({ ok: true });
+    }
+    return personalJson({ error: "روش مجاز نیست" }, 405);
+  }
+
+  if (url.pathname === "/api/personal/finance" && request.method === "GET") {
+    const data = await finLoadAll(env);
+    const people = await all(env, "SELECT id, name FROM personal_people");
+    const pn = new Map(people.map((x) => [x.id, x.name]));
+    const an = new Map(data.accounts.map((x) => [x.id, x.name]));
+    const cn = new Map(data.categories.map((x) => [x.id, x.name]));
+    const kind = String(url.searchParams.get("kind") || "");
+    const rows = data.txs.filter((t) => !t.deleted_at && t.kind !== "opening" && (!kind || t.kind === kind)).slice(0, 300).map((t) => ({
+      ...t,
+      account_name: an.get(t.account_id) || null,
+      to_account_name: an.get(t.to_account_id) || null,
+      category_name: cn.get(t.category_id) || null,
+      person_name: pn.get(t.person_id) || null
+    }));
+    return personalJson({ ok: true, transactions: rows });
+  }
+
+  if (url.pathname === "/api/personal/finance" && request.method === "POST") {
+    const body = await readJson(request);
+    const idemKey = body.idempotency_key ? String(body.idempotency_key).trim().slice(0, 120) : null;
+    if (idemKey) {
+      const dup = await env.DB.prepare("SELECT * FROM finance_transactions WHERE idempotency_key=?").bind(idemKey).first();
+      if (dup) return personalJson({ ok: true, idempotent: true, transaction: dup });
+    }
+    const kind = String(body.kind || "");
+    if (!FINANCE_TX_KINDS.has(kind)) throw httpError("نوع تراکنش باید درآمد، هزینه یا انتقال باشد", 400);
+    const amount = invIntAmount(body.amount, "مبلغ", { allowZero: false });
+    const txDate = invDate(body.tx_date || todayJalali, "تاریخ", { required: true });
+    const note = invText(body.note, 600, "توضیحات");
+    const acc = await finRequireAccount(env, body.account_id, kind === "transfer" ? "حساب مبدأ" : "حساب");
+    let toId = null, catId = null;
+    if (kind === "transfer") {
+      const to = await finRequireAccount(env, body.to_account_id, "حساب مقصد");
+      if (to.id === acc.id) throw httpError("حساب مبدأ و مقصد نباید یکی باشند", 400);
+      toId = to.id;
+    } else {
+      catId = (await finRequireCategory(env, body.category_id, kind)).id;
+    }
+    const ts = now();
+    const tx = { id: uid(), kind, amount, tx_date: txDate, account_id: acc.id, to_account_id: toId, category_id: catId, note };
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO finance_transactions(id,kind,amount,tx_date,account_id,to_account_id,category_id,person_id,personal_entry_id,note,idempotency_key,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,NULL,NULL,?,?,?,?,NULL)")
+        .bind(tx.id, kind, amount, txDate, acc.id, toId, catId, note, idemKey, ts, ts),
+      ...finPostStatements(env, tx, ts)
+    ]);
+    await createPersonalPrivateSnapshot(env, "auto").catch(() => {});
+    return personalJson({ ok: true, transaction: tx }, 201);
+  }
+
+  const mFin = /^\/api\/personal\/finance\/([^/]+)$/.exec(url.pathname);
+  if (mFin) {
+    const fid = decodeURIComponent(mFin[1]);
+    const cur = await env.DB.prepare("SELECT * FROM finance_transactions WHERE id=? AND deleted_at IS NULL").bind(fid).first();
+    if (!cur) throw httpError("تراکنش پیدا نشد", 404);
+    if (cur.personal_entry_id || cur.kind === "opening") throw httpError("این تراکنش از بخش اشخاص یا مانده اولیه مدیریت می‌شود", 409, "MANAGED_ELSEWHERE");
+    const ts = now();
+    if (request.method === "PUT") {
+      const body = await readJson(request);
+      const kind = body.kind !== undefined ? String(body.kind) : cur.kind;
+      if (!FINANCE_TX_KINDS.has(kind)) throw httpError("نوع تراکنش معتبر نیست", 400);
+      const amount = body.amount !== undefined ? invIntAmount(body.amount, "مبلغ", { allowZero: false }) : Number(cur.amount);
+      const txDate = body.tx_date !== undefined ? invDate(body.tx_date, "تاریخ", { required: true }) : cur.tx_date;
+      const note = body.note !== undefined ? invText(body.note, 600, "توضیحات") : cur.note;
+      const acc = await finRequireAccount(env, body.account_id !== undefined ? body.account_id : cur.account_id, "حساب");
+      let toId = null, catId = null;
+      if (kind === "transfer") {
+        const to = await finRequireAccount(env, body.to_account_id !== undefined ? body.to_account_id : cur.to_account_id, "حساب مقصد");
+        if (to.id === acc.id) throw httpError("حساب مبدأ و مقصد نباید یکی باشند", 400);
+        toId = to.id;
+      } else {
+        catId = (await finRequireCategory(env, body.category_id !== undefined ? body.category_id : cur.category_id, kind)).id;
+      }
+      const stmts = await finReverseStatements(env, fid, ts);
+      stmts.push(env.DB.prepare("UPDATE finance_transactions SET kind=?, amount=?, tx_date=?, account_id=?, to_account_id=?, category_id=?, note=?, updated_at=? WHERE id=?")
+        .bind(kind, amount, txDate, acc.id, toId, catId, note, ts, fid));
+      stmts.push(...finPostStatements(env, { id: fid, kind, amount, tx_date: txDate, account_id: acc.id, to_account_id: toId, category_id: catId, note }, ts));
+      await env.DB.batch(stmts);
+      await createPersonalPrivateSnapshot(env, "auto").catch(() => {});
+      return personalJson({ ok: true });
+    }
+    if (request.method === "DELETE") {
+      const stmts = await finReverseStatements(env, fid, ts);
+      stmts.push(env.DB.prepare("UPDATE finance_transactions SET deleted_at=?, updated_at=? WHERE id=?").bind(ts, ts, fid));
+      await env.DB.batch(stmts);
+      await createPersonalPrivateSnapshot(env, "auto").catch(() => {});
+      return personalJson({ ok: true });
+    }
+    return personalJson({ error: "روش مجاز نیست" }, 405);
+  }
+
+  // Monthly income/expense by category
+  if (url.pathname === "/api/personal/category-report" && request.method === "GET") {
+    const month = String(url.searchParams.get("month") || todayJalali.slice(0, 7));
+    if (!/^\d{4}-\d{2}$/.test(month)) throw httpError("ماه معتبر نیست", 400);
+    const data = await finLoadAll(env);
+    const cn = new Map(data.categories.map((c) => [c.id, c.name]));
+    const agg = { income: new Map(), expense: new Map() };
+    for (const t of data.txs) {
+      if (t.deleted_at || (t.kind !== "income" && t.kind !== "expense")) continue;
+      if (String(t.tx_date || "").slice(0, 7) !== month) continue;
+      const m = agg[t.kind];
+      const k = t.category_id || "";
+      m.set(k, (m.get(k) || 0) + (Number(t.amount) || 0));
+    }
+    const toList = (m) => [...m.entries()].map(([id, amount]) => ({ category_id: id || null, name: cn.get(id) || "بدون دسته", amount })).sort((a, b) => b.amount - a.amount);
+    const income = toList(agg.income), expense = toList(agg.expense);
+    const ti = income.reduce((a, b) => a + b.amount, 0), te = expense.reduce((a, b) => a + b.amount, 0);
+    return personalJson({ ok: true, month, income, expense, total_income: ti, total_expense: te, savings: ti - te });
+  }
+
+  return personalJson({ error: "مسیر پیدا نشد" }, 404);
+}
+__name(handlePersonalApi, "handlePersonalApi");
+
+
 function splitMovedNote(note) {
   const s = String(note || "").trim();
   const i = s.indexOf(" — ");
@@ -2279,7 +3696,7 @@ async function previewStateFor(env, user, sessionId) {
       enabled = false;
     }
   }
-  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "81", stableVersion: "80", previewVersion: PREVIEW_VERSION };
+  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "82", stableVersion: "80", previewVersion: PREVIEW_VERSION };
 }
 __name(previewStateFor, "previewStateFor");
 // Injected only into HTML served to an admin preview session: the preview
@@ -2288,7 +3705,7 @@ __name(previewStateFor, "previewStateFor");
 // requested with the preview version too so every preview deploy reaches the
 // admin session fresh without changing the stable shell for anyone else.
 function injectPreviewShell(html) {
-  let out = String(html).replace(/\?v=81\b/g, "?v=" + PREVIEW_VERSION);
+  let out = String(html).replace(/\?v=82\b/g, "?v=" + PREVIEW_VERSION);
   // Inline guard: if a cached preview shell is shown after this session left the
   // preview channel, /__preview/preview.js is 403 and cannot recover the page.
   // This inline check asks the server and, when the session is back on stable,
@@ -3714,6 +5131,8 @@ async function doAction(env, user, type, p, sessionId = null) {
       const nextRole = p.role || target.role;
       const nextActive = p.is_active === void 0 ? target.is_active : p.is_active ? 1 : 0;
       if (!["admin", "editor", "viewer"].includes(nextRole)) throw httpError("\u0646\u0642\u0634 \u0645\u0639\u062a\u0628\u0631 \u0646\u06cc\u0633\u062a", 400);
+      if (isPrimaryOwner(target, env) && !isPrimaryOwner(user, env))
+        throw httpError("فقط مدیر اصلی می‌تواند اطلاعات حساب مدیر اصلی را ویرایش کند", 403);
       if (isPrimaryOwner(target, env) && (nextRole !== "admin" || !nextActive))
         throw httpError("\u062f\u0633\u062a\u0631\u0633\u06cc \u0645\u062f\u06cc\u0631 \u0627\u0635\u0644\u06cc \u06a9\u0645 \u06cc\u0627 \u0642\u0637\u0639 \u0646\u0645\u06cc\u200c\u0634\u0648\u062f", 409);
       if (target.id === user.id && (nextRole !== target.role || !nextActive))
@@ -3841,10 +5260,17 @@ async function doAction(env, user, type, p, sessionId = null) {
           insertStmts.push(env.DB.prepare(sql).bind(...cols.map((col) => row[col] ?? null)));
         }
       }
+      const primaryOwnerRow = isPrimaryOwner(user, env)
+        ? null
+        : await env.DB.prepare("SELECT id FROM users WHERE lower(email)=?").bind(adminEmail(env)).first();
       const deleteStmts = [
         sessionId
-          ? env.DB.prepare("DELETE FROM sessions WHERE id<>?").bind(sessionId)
-          : env.DB.prepare("DELETE FROM sessions")
+          ? (primaryOwnerRow
+              ? env.DB.prepare("DELETE FROM sessions WHERE id<>? AND user_id<>?").bind(sessionId, primaryOwnerRow.id)
+              : env.DB.prepare("DELETE FROM sessions WHERE id<>?").bind(sessionId))
+          : (primaryOwnerRow
+              ? env.DB.prepare("DELETE FROM sessions WHERE user_id<>?").bind(primaryOwnerRow.id)
+              : env.DB.prepare("DELETE FROM sessions"))
       ];
       for (const table of [...restoreTables].reverse()) {
         deleteStmts.push(env.DB.prepare(`DELETE FROM ${table}`));
@@ -6547,6 +7973,36 @@ var worker_default = {
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Canonicalize percent-encoded / dot-segment paths that target the owner-only
+    // personal ledger so encoded variants cannot bypass the owner check below.
+    {
+      let decodedPath = url.pathname;
+      for (let i = 0; i < 3; i++) {
+        try {
+          const next = decodeURIComponent(decodedPath);
+          if (next === decodedPath) break;
+          decodedPath = next;
+        } catch {
+          break;
+        }
+      }
+      decodedPath = decodedPath.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
+      const segs = [];
+      for (const seg of decodedPath.split("/")) {
+        if (seg === "." || seg === "") { if (seg === "" && segs.length === 0) segs.push(""); continue; }
+        if (seg === "..") { if (segs.length > 1) segs.pop(); continue; }
+        segs.push(seg);
+      }
+      const canon = segs.join("/") || "/";
+      const lower = canon.toLowerCase();
+      if (lower === "/__personal" || lower.startsWith("/__personal/") || lower === "/api/personal" || lower.startsWith("/api/personal/")) {
+        const target = lower === "/__personal" ? "/__personal/" : lower;
+        if (target !== url.pathname) {
+          url.pathname = target;
+          request = new Request(url.toString(), request);
+        }
+      }
+    }
     if (!url.pathname.startsWith("/api/")) {
       if (url.pathname === "/rasin-saze.apk") {
         const bin = atob(APK_3_3_B64);
@@ -6563,6 +8019,30 @@ var worker_default = {
       // Preview channel files live under /__preview/ and are served ONLY to an
       // admin session that turned the preview channel on; every other request
       // for them is rejected right here by the Worker.
+      // Owner-only personal ledger bundle under /__personal/: served ONLY to the
+      // authenticated primary owner admin session (never preview channel, no badge).
+      if (url.pathname.startsWith(PERSONAL_ASSET_PREFIX)) {
+        let pOwner = null;
+        try {
+          const su = await sessionUser(request, env);
+          if (su && su.user && su.user.role === "admin" && isPrimaryOwner(su.user, env)) pOwner = su.user;
+        } catch {}
+        if (!pOwner) {
+          return json({ error: "فایل حساب شخصی فقط برای مدیر اصلی در دسترس است", code: "PRIMARY_OWNER_ONLY" }, 403, PERSONAL_HEADERS);
+        }
+        const pRes = await env.ASSETS.fetch(request);
+        if (!pRes.ok) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", ...PERSONAL_HEADERS } });
+        const ph = new Headers(pRes.headers);
+        ph.set("cache-control", "private, no-store");
+        ph.set("vary", "Cookie");
+        if (url.pathname.endsWith(".js") || url.pathname.endsWith(".mjs")) ph.set("content-type", "application/javascript; charset=utf-8");
+        else if (url.pathname.endsWith(".css")) ph.set("content-type", "text/css; charset=utf-8");
+        ph.delete("content-length");
+        ph.set("x-content-type-options", "nosniff");
+        ph.set("referrer-policy", "no-referrer");
+        ph.set("content-security-policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none';");
+        return new Response(pRes.body, { status: pRes.status, headers: ph });
+      }
       if (url.pathname.startsWith(PREVIEW_ASSET_PREFIX)) {
         const pv = await previewContext(request, env);
         if (!pv) return json({ error: "فایل آزمایشی فقط برای نشست مدیر با کانال آزمایشی روشن در دسترس است" }, 403, { "cache-control": "private, no-store", "vary": "Cookie", "x-rasin-channel": "preview" });
@@ -6645,7 +8125,7 @@ var worker_default = {
         // on; everyone else always gets the stable version.
         const pv = await previewContext(request, env);
         if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });
-        return json({ version: "81", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });
+        return json({ version: "82", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });
       }
       if (url.pathname === "/api/auth/status" && request.method === "GET") {
         const needsSetup = await setupRequired(env);
@@ -6830,13 +8310,16 @@ var worker_default = {
         }
         await event(env, actor, enabled ? "preview.channel.on" : "preview.channel.off", "").catch(() => {
         });
-        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "81", stableVersion: "80", previewVersion: PREVIEW_VERSION } });
+        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "82", stableVersion: "80", previewVersion: PREVIEW_VERSION } });
       }
       const { user, sessionId } = await sessionUser(request, env);
       const email = user.email;
       if (url.pathname === "/api/state" && request.method === "GET") return json(await getState(env, user, sessionId));
       if (url.pathname === "/api/investments" || url.pathname.startsWith("/api/investments/")) {
         return await handleInvestmentsApi(request, env, url, user);
+      }
+      if (url.pathname === "/api/personal" || url.pathname.startsWith("/api/personal/")) {
+        return await handlePersonalApi(request, env, url, user);
       }
       if (url.pathname === "/api/notifications" && request.method === "GET") {
         requireRole(user, ["admin", "editor", "viewer"]);
@@ -7058,7 +8541,8 @@ var worker_default = {
       }
       const errHeaders = {
         ...(e.code === "AUTH_REQUIRED" ? { "set-cookie": clearSessionCookie() } : {}),
-        ...(url.pathname === "/api/investments" || url.pathname.startsWith("/api/investments/") ? INV_HEADERS : {})
+        ...(url.pathname === "/api/investments" || url.pathname.startsWith("/api/investments/") ? INV_HEADERS : {}),
+        ...(url.pathname === "/api/personal" || url.pathname.startsWith("/api/personal/") ? PERSONAL_HEADERS : {})
       };
       return json({ error: e.message || "\u062E\u0637\u0627\u06CC \u0633\u0631\u0648\u0631", code: e.code || null, ...extra }, errStatus, errHeaders);
     }

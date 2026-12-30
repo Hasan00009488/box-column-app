@@ -1243,6 +1243,7 @@ window.logout=async()=>{
     if(!await showConfirmModal({title:'خروج از حساب',message:parts.join(' و ')+' است. با خروج، این موارد از گوشی پاک می‌شود. خارج می‌شوی؟',confirmText:'خروج',danger:true}))return;
   }
   try{ await authPost('/api/auth/logout',{}); }catch(e){ toast(ONLINE_ONLY_MSG,'error'); return; }
+  try{ if(window.__rasinPersonal&&window.__rasinPersonal.cleanup) window.__rasinPersonal.cleanup(); }catch(e){}
   // Shared-device safety: drop cached data and this user's pending/failed offline items.
   const meEmail=S?.me?.email;
   clearOfflineAuthData();
@@ -4934,7 +4935,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='81';
+const APP_SHELL_VERSION='82';
 // On the preview channel the shell's own version is the preview version the
 // Worker stamped into the HTML; the stable shell keeps APP_SHELL_VERSION.
 const SHELL_VERSION=IS_PREVIEW_SHELL&&PREVIEW_META.version?PREVIEW_META.version:APP_SHELL_VERSION;
@@ -5438,7 +5439,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
   window.__rasinStableV80Loaded=true;
   try{
     var d=document.documentElement;
-    d.setAttribute('data-ui','v81');
+    d.setAttribute('data-ui','v82');
     var pal='';
     try{ pal=localStorage.getItem('rasinPreviewPalette')||''; }catch(e){}
     if(/^(violet|industrial|emerald|ocean|ruby|midnight)$/.test(pal)) d.setAttribute('data-palette',pal);
@@ -6360,7 +6361,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
   // ---------------------------------------------------------------------------
   var PV_FA = '\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9';
   var PV_SEP = '\u066C';
-  var PV_MONEY_IDS = { importNewProjPrice: 1, invTxnAmt: 1, invExpAmt: 1, invSalePrice: 1, invSaleFees: 1, invFormPrice: 1, invFormEstVal: 1, invLedgerAmt: 1, invSettleAmt: 1 };
+  var PV_MONEY_IDS = { importNewProjPrice: 1, invTxnAmt: 1, invExpAmt: 1, invSalePrice: 1, invSaleFees: 1, invFormPrice: 1, invFormEstVal: 1, invLedgerAmt: 1, invSettleAmt: 1, plEntryAmt: 1, plFinAmt: 1, plAccOpen: 1 };
   var PV_MONEY_ACTIONS = { 'expense.create': 1, 'expense.update': 1, 'payment.create': 1, 'payment.update': 1, 'payout.create': 1 };
   var PV_PRICE_ACTIONS = { 'project.create': 1, 'project.update': 1 };
 
@@ -9181,4 +9182,30 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     openDetail: openDetail,
     cleanupOnLogout: cleanupOnLogout
   };
+})();
+
+/* === v82 OWNER-ONLY PERSONAL LEDGER LOADER === */
+(function(){
+  window.__rasinIsPrimaryOwner = function(){
+    try { return !!(S && S.me && S.me.role === 'admin' && Number(S.me.is_primary) === 1); } catch(e){ return false; }
+  };
+  var loaded = false;
+  function maybeLoadPersonal(){
+    if (loaded || !window.__rasinIsPrimaryOwner()) return;
+    loaded = true;
+    var link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = '/__personal/personal.css?v=' + APP_SHELL_VERSION;
+    document.head.appendChild(link);
+    var sc = document.createElement('script');
+    sc.src = '/__personal/personal.js?v=' + APP_SHELL_VERSION;
+    sc.defer = true;
+    document.body.appendChild(sc);
+  }
+  var mo = new MutationObserver(function(){
+    if (window.__rasinIsPrimaryOwner()) maybeLoadPersonal();
+    else if (window.__rasinPersonal && window.__rasinPersonal.cleanup) window.__rasinPersonal.cleanup();
+  });
+  if (document.body) mo.observe(document.body, { childList: true, subtree: true });
+  setTimeout(maybeLoadPersonal, 150);
 })();

@@ -13,13 +13,13 @@ test('investments preview UI: strict preview-only isolation, CSP hygiene, no loc
   const stableCss = await readFile('public/styles.css', 'utf8');
   const workerSrc = await readFile('src/worker.generated.js', 'utf8');
 
-  assert.match(workerSrc, /var PREVIEW_VERSION = "81-preview\.1";/);
+  assert.match(workerSrc, /var PREVIEW_VERSION = "82-preview\.1";/);
   assert.ok(workerSrc.includes('/__preview/investments.css?v='));
   assert.ok(workerSrc.includes('/__preview/investments.js?v='));
 
   assert.ok(!stableHtml.includes('investments.js') && !stableHtml.includes('investments.css'));
   assert.ok(stableApp.includes('/api/investments') && stableApp.includes('isAdminSession()'));
-  assert.ok(stableCss.includes('.inv-asset-card') && stableCss.includes('.inv-shell') && stableHtml.includes('data-ui="v81"'));
+  assert.ok(stableCss.includes('.inv-asset-card') && stableCss.includes('.inv-shell') && stableHtml.includes('data-ui="v82"'));
 
   assert.doesNotMatch(js, /\son(?:click|change|input|submit|keydown|keyup|focus|blur|load|error)\s*=/i);
   assert.doesNotMatch(js, /<script\b/i);

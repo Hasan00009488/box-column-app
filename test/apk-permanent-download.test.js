@@ -41,8 +41,8 @@ test('permanent APK download card + tap feedback in every environment', async ()
   // After the in-place update, WebView users are pointed at the APK install.
   assert.match(app, /برای آیکون و نام تازه، APK ۳\.۳ را از تنظیمات دانلود و نصب کنید/);
   // Shell version bumped everywhere so the update banner fires once more.
-  assert.match(app, /const APP_SHELL_VERSION='81';/);
-  assert.match(sw, /const VERSION = '81';/);
-  assert.match(worker, /version: "81", apkUrl: "\/rasin-saze\.apk", apkVersion: "3\.3"/);
-  assert.ok(!index.includes('?v=62') && index.includes('?v=81'));
+  assert.match(app, /const APP_SHELL_VERSION='82';/);
+  assert.match(sw, /const VERSION = '82';/);
+  assert.match(worker, /version: "82", apkUrl: "\/rasin-saze\.apk", apkVersion: "3\.3"/);
+  assert.ok(!index.includes('?v=62') && index.includes('?v=82'));
 });

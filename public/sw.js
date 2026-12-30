@@ -8,7 +8,7 @@
 // API/financial data is never cached here (offline data is kept explicitly by
 // app.js in IndexedDB and cleared on logout).
 // Bump VERSION with every shell change and keep the ?v= query in index.html in sync.
-const VERSION = '81';
+const VERSION = '82';
 const CACHE = 'box-shell-v' + VERSION;
 const SHELL = [
   '/',
@@ -208,7 +208,7 @@ self.addEventListener('fetch', event => {
   if (url.pathname.endsWith('.apk')) return;
   // Preview assets are session-gated. Never satisfy them from the stable cache,
   // or a 200 cached while preview was on could bypass the later 403.
-  if (url.pathname.startsWith('/__preview/')) return;
+  if (url.pathname.startsWith('/__preview/') || url.pathname.startsWith('/__personal/')) return;
 
   if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(handleNavigation(request));
