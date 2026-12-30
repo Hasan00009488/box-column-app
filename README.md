@@ -1,26 +1,39 @@
 # رصین سازه — Box Column App
 
-این شاخه/نسخه خروجی دقیق (byte-for-byte) از کد **زنده فعلی نسخه v75** است.
+اپ مدیریت رصین سازه روی **Cloudflare Workers** با پایگاه‌داده **D1**، پشتیبان شبانه در **KV** و نسخه اندروید (APK).
 
-- نسخه فعال Cloudflare Workers: `f3e3a8aa-5ac2-425a-b901-ccd86ceabc82`
-- پیام استقرار نسخه زنده: `Deploy v75: stronger premium motion layer; CSS only, preserve app logic, assets and D1.`
+- نسخه فعلی: **v82** (دفتر شخصی مالک، حساب‌های مالی و داشبورد)
 - دامنه: `https://boxcolumnapp.dpdns.org`
+- استقرار: خودکار با Cloudflare Workers Builds پس از هر push به `main`
 
-## بازکردن سورس کامل از خروجی زنده
+## ساختار پروژه
 
-فایل‌های متنی بزرگ (`public/app.js`، `public/styles.css`، `public/index.html`، `public/sw.js` و باندل دقیق Worker یعنی `src/worker.generated.js`) به‌صورت آرشیو بی‌اتلاف Brotli/Base64 در `snapshots/live-v75/` نگهداری می‌شوند. بقیه ۱۰ فایل ایستا (آیکون‌ها، فونت، مانیفست و APK) بدون تغییر در `public/` موجود هستند.
+| مسیر | توضیح |
+| --- | --- |
+| `src/worker.js` | نقطه ورود Worker؛ به `src/worker.generated.js` اشاره می‌کند |
+| `src/*.js` | ماژول‌های سمت سرور (احراز هویت، تخصیص مالی، دفتر شخصی) |
+| `public/` | فرانت‌اند PWA، Service Worker و فایل‌های ایستا |
+| `public/__preview/` و `public/__personal/` | ماژول‌های پیش‌نمایش سرمایه‌گذاری و دفتر شخصی |
+| `migrations/` | تغییرات schema دیتابیس D1 (۰۰۰۱ تا ۰۰۰۹) |
+| `snapshots/live-v75/` | آرشیو بی‌اتلاف Brotli/Base64 فایل‌های متنی بزرگ (نام پوشه از نسخه v75 مانده، ولی محتوا همیشه آخرین نسخه است) |
+| `android/` | پوسته اندروید و ساخت APK |
+| `backup/` | ورک‌فلو پشتیبان D1 به KV (هر شب ساعت ۰۰:۱۵ به وقت تهران) |
+| `test/` | تست‌های خودکار (`node --test`) |
+
+## بازکردن سورس و ساخت
+
+فایل‌های متنی بزرگ (`public/app.js`، `public/styles.css`، `public/index.html`، `public/sw.js` و `src/worker.generated.js`) در `snapshots/live-v75/` نگهداری می‌شوند.
 
 ```bash
 npm install
-npm run unpack:live   # استخراج ۵ فایل متنی دقیق نسخه زنده
-npm run verify:live   # استخراج + بررسی SHA-256 هر ۱۵ فایل public و Worker
+npm run unpack:live   # استخراج فایل‌های متنی از snapshot
+npm run verify:live   # استخراج + بررسی SHA-256 فایل‌های public و Worker
 npm run build         # verify + typecheck + test
 ```
-
-نقطه ورود Worker در `src/worker.js` به `src/worker.generated.js` اشاره می‌کند. باندل `worker.generated.js` دقیقاً همان کدی است که Cloudflare در حال اجراست.
 
 ## توسعه و استقرار
 
 - اجرای محلی: `npm run dev`
-- برای استقرار فقط از `npm run deploy` استفاده کنید تا قبل از deploy حتماً سورس از snapshot زنده استخراج و hash آن راستی‌آزمایی شود. اجرای مستقیم `wrangler deploy` بدون استخراج snapshot توصیه نمی‌شود.
-- تغییرات schema در پوشه `migrations/` (از جمله ۰۰۰۴ و ۰۰۰۵) حفظ شده است.
+- بعد از هر push به `main` که `public/`، `src/`، `test/` یا `scripts/` را تغییر دهد، GitHub Action به نام `refresh-live` snapshot و hashهای `release-manifest.json` را به‌روز می‌کند، build کامل را اجرا می‌کند و نتیجه را commit می‌کند. سپس Cloudflare Workers Builds نسخه جدید را مستقر می‌کند.
+- استقرار دستی فقط با `npm run deploy` (نه `wrangler deploy` مستقیم) تا snapshot استخراج و راستی‌آزمایی شود.
+- تغییرات schema در پوشه `migrations/` نگهداری می‌شود.
