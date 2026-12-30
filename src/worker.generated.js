@@ -73,7 +73,7 @@ var SESSION_TOUCH_MS = 5 * 60 * 1e3;
 var SESSION_COOKIE = "__Host-box-session";
 // Preview channel: a server-side, per-session beta shell for the admin only.
 // The stable shell stays at version "79"; the preview overlay has its own version.
-var PREVIEW_VERSION = "80-preview.1";
+var PREVIEW_VERSION = "81-preview.1";
 var PREVIEW_ASSET_PREFIX = "/__preview/";
 var enc = new TextEncoder();
 function bytesToBase64Url(bytes) {
@@ -263,7 +263,7 @@ var json = /* @__PURE__ */ __name((data, status = 200, extraHeaders = {}) => new
 var now = /* @__PURE__ */ __name(() => Date.now(), "now");
 var uid = /* @__PURE__ */ __name(() => crypto.randomUUID(), "uid");
 var TABLES = ["users", "projects", "phases", "priorities", "box_columns", "company_payments", "partner_payouts", "expenses", "attendance", "daily_notes", "invoices", "invoice_columns"];
-var OPTIONAL_BACKUP_TABLES = ["support_tickets", "project_parts", "investment_assets", "investment_asset_partner_txns", "investment_asset_expenses"];
+var OPTIONAL_BACKUP_TABLES = ["support_tickets", "project_parts", "investment_assets", "investment_asset_partner_txns", "investment_asset_expenses", "investment_partners", "investment_contribution_ledger", "investment_settlement_payments"];
 var AUTO_BACKUP_THROTTLE_MS = 5 * 60 * 1e3;
 var RESTORE_CHUNK_SIZE = 50;
 // v40: stay safely below D1's 2,000,000-byte maximum row size for backups.payload.
@@ -530,8 +530,52 @@ async function ensureInvestmentAssetTables(env) {
       created_by TEXT
     )`),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_photos_asset ON investment_asset_photos(asset_id, sort_order, created_at)"),
-    env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS uq_inv_photos_cover ON investment_asset_photos(asset_id) WHERE is_cover=1")
+    env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS uq_inv_photos_cover ON investment_asset_photos(asset_id) WHERE is_cover=1"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS investment_partners (
+      id TEXT PRIMARY KEY,
+      partner_slot INTEGER NOT NULL UNIQUE CHECK(partner_slot IN (1,2,3)),
+      display_name TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS investment_contribution_ledger (
+      id TEXT PRIMARY KEY,
+      partner_id TEXT NOT NULL REFERENCES investment_partners(id),
+      partner_slot INTEGER NOT NULL CHECK(partner_slot IN (1,2,3)),
+      entry_type TEXT NOT NULL CHECK(entry_type IN ('contribution','withdrawal','reimbursable_expense','reimbursable_repayment','reversal')),
+      amount INTEGER NOT NULL CHECK(amount > 0),
+      signed_amount INTEGER NOT NULL,
+      effective_date TEXT NOT NULL,
+      effective_at INTEGER NOT NULL,
+      asset_id TEXT,
+      reverses_entry_id TEXT,
+      idempotency_key TEXT UNIQUE,
+      note TEXT NOT NULL DEFAULT '',
+      created_by TEXT,
+      created_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_ledger_partner ON investment_contribution_ledger(partner_slot, effective_at)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_ledger_date ON investment_contribution_ledger(effective_date)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_ledger_reverses ON investment_contribution_ledger(reverses_entry_id)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS investment_settlement_payments (
+      id TEXT PRIMARY KEY,
+      partner_id TEXT NOT NULL REFERENCES investment_partners(id),
+      partner_slot INTEGER NOT NULL CHECK(partner_slot IN (1,2,3)),
+      direction TEXT NOT NULL CHECK(direction IN ('to_partner','from_partner')),
+      amount INTEGER NOT NULL CHECK(amount > 0),
+      payment_date TEXT NOT NULL,
+      effective_at INTEGER NOT NULL,
+      asset_id TEXT,
+      idempotency_key TEXT UNIQUE,
+      note TEXT NOT NULL DEFAULT '',
+      created_by TEXT,
+      created_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_settle_partner ON investment_settlement_payments(partner_slot, effective_at)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_inv_settle_date ON investment_settlement_payments(payment_date)")
   ]);
+  await ensureInvestmentPartnersAndMigrate(env);
   investmentAssetTablesReady.add(env.DB);
 }
 __name(ensureInvestmentAssetTables, "ensureInvestmentAssetTables");
@@ -612,6 +656,7 @@ function invSanitizeMeta(assetType, rawMeta) {
     throw httpError("ساختار مشخصات اختصاصی باید یک شیء معتبر باشد", 400);
   }
   const allowed = new Set(INV_META_ALLOWLIST[assetType] || INV_META_ALLOWLIST.other);
+  allowed.add("estimated_value");
   const clean = {};
   for (const key of allowed) {
     if (!Object.prototype.hasOwnProperty.call(obj, key)) continue;
@@ -627,6 +672,9 @@ function invSanitizeMeta(assetType, rawMeta) {
       const km = Number(invNormalizeDigits(String(val)).replace(/[\s,\u066C]/g, "").trim());
       if (!Number.isInteger(km) || km < 0 || km > 10000000) throw httpError("کارکرد خودرو معتبر نیست", 400);
       clean.mileage = km;
+    } else if (key === "estimated_value") {
+      const ev = invIntAmount(val, "ارزش تخمینی فعلی", { allowZero: true, allowNull: true });
+      if (ev !== null) clean.estimated_value = ev;
     } else if (key === "area_sqm") {
       const area = Number(invNormalizeDigits(String(val)).replace(/[\s,\u066C]/g, "").trim());
       if (!Number.isFinite(area) || area <= 0 || area > 100000000) throw httpError("متراژ زمین معتبر نیست", 400);
@@ -944,6 +992,609 @@ async function loadAllInvestmentAssets(env) {
 }
 __name(loadAllInvestmentAssets, "loadAllInvestmentAssets");
 
+
+// ---------------------------------------------------------------------------
+// Central Partner-Fund Engine (v81) — mirrors src/finance-allocation.js
+// ---------------------------------------------------------------------------
+var INV_LEDGER_TYPES = new Set(["contribution", "withdrawal", "reimbursable_expense", "reimbursable_repayment", "reversal"]);
+
+function invToBigInt(v) {
+  if (typeof v === "bigint") return v;
+  const n = Number(v ?? 0);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) throw httpError("مبلغ باید عدد صحیح باشد", 400);
+  return BigInt(n);
+}
+__name(invToBigInt, "invToBigInt");
+
+function invFromBigInt(b) {
+  return Number(typeof b === "bigint" ? b : BigInt(b));
+}
+__name(invFromBigInt, "invFromBigInt");
+
+function invPartnerId(slot) {
+  return "partner_" + Number(slot);
+}
+__name(invPartnerId, "invPartnerId");
+
+function summarizePartnerCapital(ledgerEntries, asOfTimestamp = Infinity, partnerSlots = [1, 2, 3]) {
+  const entries = Array.isArray(ledgerEntries) ? ledgerEntries : [];
+  const cutoff = asOfTimestamp == null ? Infinity : Number(asOfTimestamp);
+  const byId = new Map();
+  for (const e of entries) if (e && e.id) byId.set(String(e.id), e);
+
+  const buckets = new Map();
+  for (const slot of partnerSlots) {
+    buckets.set(Number(slot), {
+      partner_slot: Number(slot),
+      partner_id: invPartnerId(slot),
+      total_contributions: 0n,
+      total_withdrawals: 0n,
+      reimbursable_expenses: 0n,
+      reimbursable_repaid: 0n
+    });
+  }
+  const apply = (slot, entryType, delta) => {
+    const b = buckets.get(Number(slot));
+    if (!b) return;
+    if (entryType === "contribution") b.total_contributions += delta;
+    else if (entryType === "withdrawal") b.total_withdrawals += delta;
+    else if (entryType === "reimbursable_expense") b.reimbursable_expenses += delta;
+    else if (entryType === "reimbursable_repayment") b.reimbursable_repaid += delta;
+  };
+  for (const e of entries) {
+    if (!e) continue;
+    const effAt = Number(e.effective_at ?? e.created_at ?? 0);
+    if (effAt > cutoff) continue;
+    const slot = Number(e.partner_slot);
+    if (!buckets.has(slot)) continue;
+    const amt = invToBigInt(e.amount ?? 0);
+    if (amt <= 0n) continue;
+    if (e.entry_type === "reversal") {
+      const orig = e.reverses_entry_id ? byId.get(String(e.reverses_entry_id)) : null;
+      const origType = orig ? orig.entry_type : null;
+      if (origType) apply(slot, origType, -amt);
+    } else {
+      apply(slot, e.entry_type, amt);
+    }
+  }
+  let totalNet = 0n, totalContrib = 0n, totalWith = 0n, totalReimb = 0n, totalPos = 0n;
+  const raw = partnerSlots.map((slot) => {
+    const b = buckets.get(Number(slot));
+    const net = b.total_contributions - b.total_withdrawals;
+    const reimb = b.reimbursable_expenses - b.reimbursable_repaid;
+    totalContrib += b.total_contributions;
+    totalWith += b.total_withdrawals;
+    totalNet += net;
+    totalReimb += reimb;
+    if (net > 0n) totalPos += net;
+    return {
+      partner_slot: b.partner_slot,
+      partner_id: b.partner_id,
+      total_contributions: invFromBigInt(b.total_contributions),
+      total_withdrawals: invFromBigInt(b.total_withdrawals),
+      net_contribution: invFromBigInt(net),
+      reimbursable_expenses: invFromBigInt(b.reimbursable_expenses),
+      reimbursable_repaid: invFromBigInt(b.reimbursable_repaid),
+      reimbursable_owed: invFromBigInt(reimb),
+      _net: net
+    };
+  });
+  const partners = raw.map((p) => {
+    const share_pct = totalPos > 0n && p._net > 0n ? Number((p._net * 10000n) / totalPos) / 100 : 0;
+    const { _net, ...rest } = p;
+    return { ...rest, share_pct };
+  });
+  return {
+    as_of: cutoff,
+    partners,
+    total_contributions: invFromBigInt(totalContrib),
+    total_withdrawals: invFromBigInt(totalWith),
+    total_net_capital: invFromBigInt(totalNet),
+    total_positive_capital: invFromBigInt(totalPos),
+    total_reimbursable_owed: invFromBigInt(totalReimb)
+  };
+}
+__name(summarizePartnerCapital, "summarizePartnerCapital");
+
+function allocateByCapital(totalAmount, partnerBalances) {
+  const total = invToBigInt(totalAmount);
+  const items = (Array.isArray(partnerBalances) ? partnerBalances : []).map((entry, idx) => {
+    if (entry && typeof entry === "object") {
+      const bal = invToBigInt(entry.balance ?? entry.net_contribution ?? 0);
+      return { partner_slot: Number(entry.partner_slot ?? idx + 1), balance: bal > 0n ? bal : 0n };
+    }
+    const bal = invToBigInt(entry ?? 0);
+    return { partner_slot: idx + 1, balance: bal > 0n ? bal : 0n };
+  });
+  const totalWeight = items.reduce((s, it) => s + it.balance, 0n);
+  if (totalWeight <= 0n || total === 0n) {
+    return {
+      total: invFromBigInt(total),
+      total_weight: invFromBigInt(totalWeight),
+      unallocated: totalWeight <= 0n ? invFromBigInt(total) : 0,
+      shares: items.map((it) => ({ partner_slot: it.partner_slot, balance: invFromBigInt(it.balance), share_pct: 0, amount: 0 }))
+    };
+  }
+  const sign = total < 0n ? -1n : 1n;
+  const absTotal = total < 0n ? -total : total;
+  const work = items.map((it, idx) => {
+    const num = absTotal * it.balance;
+    return { idx, partner_slot: it.partner_slot, balance: it.balance, base: num / totalWeight, rem: num % totalWeight };
+  });
+  let leftover = absTotal - work.reduce((s, w) => s + w.base, 0n);
+  const order = work.filter((w) => w.balance > 0n).slice().sort((a, b) => {
+    if (a.rem !== b.rem) return a.rem > b.rem ? -1 : 1;
+    if (a.balance !== b.balance) return a.balance > b.balance ? -1 : 1;
+    return a.partner_slot - b.partner_slot;
+  });
+  for (let i = 0; leftover > 0n && i < order.length; i++) {
+    order[i].base += 1n;
+    leftover -= 1n;
+  }
+  return {
+    total: invFromBigInt(total),
+    total_weight: invFromBigInt(totalWeight),
+    unallocated: 0,
+    shares: work.map((w) => ({
+      partner_slot: w.partner_slot,
+      balance: invFromBigInt(w.balance),
+      share_pct: w.balance > 0n ? Number((w.balance * 10000n) / totalWeight) / 100 : 0,
+      amount: invFromBigInt(w.base === 0n ? 0n : sign * w.base)
+    }))
+  };
+}
+__name(allocateByCapital, "allocateByCapital");
+
+function calculateSettlement({ ledgerEntries = [], realizedDeals = [], settlementPayments = [], unrealizedTotal = 0, partnerSlots = [1, 2, 3] } = {}) {
+  const currentSummary = summarizePartnerCapital(ledgerEntries, Infinity, partnerSlots);
+  const perPartner = new Map();
+  for (const p of currentSummary.partners) {
+    perPartner.set(p.partner_slot, {
+      ...p,
+      allocated_realized_pl: 0n,
+      allocated_unrealized_pl: 0n,
+      settled_to_partner: 0n,
+      settled_from_partner: 0n,
+      per_deal_allocations: []
+    });
+  }
+  const dealAllocations = [];
+  for (const deal of realizedDeals || []) {
+    if (!deal) continue;
+    const finalizedAt = Number(deal.finalized_at ?? deal.updated_at ?? Infinity);
+    const snapAtDeal = summarizePartnerCapital(ledgerEntries, finalizedAt, partnerSlots);
+    let basis = snapAtDeal.partners.map((p) => ({ partner_slot: p.partner_slot, balance: p.net_contribution }));
+    let basisSource = "fund_ledger";
+    if (snapAtDeal.total_positive_capital <= 0 && Array.isArray(deal.fallback_capitals)) {
+      basis = partnerSlots.map((slot, i) => ({ partner_slot: slot, balance: Number(deal.fallback_capitals[i]) || 0 }));
+      basisSource = "asset_capital";
+    }
+    const alloc = allocateByCapital(deal.net_profit ?? 0, basis);
+    dealAllocations.push({
+      deal_id: deal.id || null,
+      title: deal.title || "",
+      sale_date: deal.sale_date || null,
+      finalized_at: finalizedAt,
+      net_profit: invFromBigInt(invToBigInt(deal.net_profit ?? 0)),
+      basis_source: basisSource,
+      shares: alloc.shares
+    });
+    for (const sh of alloc.shares) {
+      const rec = perPartner.get(sh.partner_slot);
+      if (!rec) continue;
+      rec.allocated_realized_pl += invToBigInt(sh.amount);
+      rec.per_deal_allocations.push({
+        deal_id: deal.id || null,
+        title: deal.title || "",
+        sale_date: deal.sale_date || null,
+        finalized_at: finalizedAt,
+        deal_net_profit: invFromBigInt(invToBigInt(deal.net_profit ?? 0)),
+        balance_at_finalization: sh.balance,
+        share_pct: sh.share_pct,
+        allocated_pl: sh.amount
+      });
+    }
+  }
+  const unrealAlloc = allocateByCapital(
+    unrealizedTotal ?? 0,
+    currentSummary.partners.map((p) => ({ partner_slot: p.partner_slot, balance: p.net_contribution }))
+  );
+  for (const sh of unrealAlloc.shares) {
+    const rec = perPartner.get(sh.partner_slot);
+    if (rec) rec.allocated_unrealized_pl = invToBigInt(sh.amount);
+  }
+  for (const pay of settlementPayments || []) {
+    if (!pay) continue;
+    const rec = perPartner.get(Number(pay.partner_slot));
+    if (!rec) continue;
+    const amt = invToBigInt(pay.amount ?? 0);
+    if (amt <= 0n) continue;
+    if (pay.direction === "from_partner") rec.settled_from_partner += amt;
+    else rec.settled_to_partner += amt;
+  }
+  let totalRealized = 0n, totalTo = 0n, totalFrom = 0n, totalBal = 0n;
+  const partners = partnerSlots.map((slot) => {
+    const rec = perPartner.get(Number(slot));
+    const gross = invToBigInt(rec.net_contribution) + invToBigInt(rec.reimbursable_owed) + rec.allocated_realized_pl;
+    const netSettled = rec.settled_to_partner - rec.settled_from_partner;
+    const bal = gross - netSettled;
+    totalRealized += rec.allocated_realized_pl;
+    totalTo += rec.settled_to_partner;
+    totalFrom += rec.settled_from_partner;
+    totalBal += bal;
+    return {
+      partner_slot: rec.partner_slot,
+      partner_id: rec.partner_id,
+      total_contributions: rec.total_contributions,
+      total_withdrawals: rec.total_withdrawals,
+      net_contribution: rec.net_contribution,
+      reimbursable_expenses: rec.reimbursable_expenses,
+      reimbursable_repaid: rec.reimbursable_repaid,
+      reimbursable_owed: rec.reimbursable_owed,
+      share_pct: rec.share_pct,
+      allocated_realized_pl: invFromBigInt(rec.allocated_realized_pl),
+      allocated_unrealized_pl: invFromBigInt(rec.allocated_unrealized_pl),
+      gross_entitlement: invFromBigInt(gross),
+      settled_to_partner: invFromBigInt(rec.settled_to_partner),
+      settled_from_partner: invFromBigInt(rec.settled_from_partner),
+      net_settled: invFromBigInt(netSettled),
+      settlement_balance: invFromBigInt(bal),
+      per_deal_allocations: rec.per_deal_allocations
+    };
+  });
+  return {
+    capital_summary: currentSummary,
+    partners,
+    deal_allocations: dealAllocations,
+    totals: {
+      total_net_capital: currentSummary.total_net_capital,
+      total_reimbursable_owed: currentSummary.total_reimbursable_owed,
+      total_realized_pl: invFromBigInt(totalRealized),
+      total_unrealized_pl: invFromBigInt(invToBigInt(unrealizedTotal ?? 0)),
+      total_settled_to_partner: invFromBigInt(totalTo),
+      total_settled_from_partner: invFromBigInt(totalFrom),
+      total_settlement_balance: invFromBigInt(totalBal)
+    }
+  };
+}
+__name(calculateSettlement, "calculateSettlement");
+
+function computeFundCashBalance({ capitalSummary, activeAssets = [], soldAssets = [], settlementPayments = [] } = {}) {
+  let cash = invToBigInt(capitalSummary?.total_net_capital ?? 0);
+  for (const p of capitalSummary?.partners || []) cash -= invToBigInt(p.reimbursable_repaid ?? 0);
+  for (const a of activeAssets || []) {
+    const purchase = invToBigInt(a.purchase_price ?? a.summary?.total_capital ?? 0);
+    const poolExp = invToBigInt(a.summary?.pool_expenses ?? 0);
+    cash -= purchase + poolExp;
+  }
+  for (const a of soldAssets || []) {
+    const salePrice = invToBigInt(a.sale_price ?? a.summary?.sale_summary?.sale_price ?? 0);
+    const saleFees = invToBigInt(a.sale_fees ?? a.summary?.sale_summary?.sale_fees ?? 0);
+    const purchase = invToBigInt(a.purchase_price ?? a.summary?.total_capital ?? 0);
+    const poolExp = invToBigInt(a.summary?.pool_expenses ?? 0);
+    cash += (salePrice - saleFees) - (purchase + poolExp);
+  }
+  for (const pay of settlementPayments || []) {
+    const amt = invToBigInt(pay.amount ?? 0);
+    if (pay.direction === "from_partner") cash += amt;
+    else cash -= amt;
+  }
+  return invFromBigInt(cash);
+}
+__name(computeFundCashBalance, "computeFundCashBalance");
+
+function buildPartnerCapitalHistory(ledgerEntries, partnerSlot) {
+  const slot = Number(partnerSlot);
+  const byId = new Map();
+  for (const e of ledgerEntries || []) if (e && e.id) byId.set(String(e.id), e);
+  const relevant = (ledgerEntries || [])
+    .filter((e) => e && Number(e.partner_slot) === slot)
+    .slice()
+    .sort((a, b) => Number(a.effective_at || 0) - Number(b.effective_at || 0) || Number(a.created_at || 0) - Number(b.created_at || 0));
+  let running = 0n;
+  const points = [];
+  for (const e of relevant) {
+    const amt = invToBigInt(e.amount ?? 0);
+    let delta = 0n;
+    if (e.entry_type === "contribution") delta = amt;
+    else if (e.entry_type === "withdrawal") delta = -amt;
+    else if (e.entry_type === "reversal") {
+      const orig = e.reverses_entry_id ? byId.get(String(e.reverses_entry_id)) : null;
+      if (orig?.entry_type === "contribution") delta = -amt;
+      else if (orig?.entry_type === "withdrawal") delta = amt;
+    } else continue;
+    running += delta;
+    points.push({
+      id: e.id || null,
+      date: e.effective_date || "",
+      effective_at: Number(e.effective_at || 0),
+      entry_type: e.entry_type,
+      delta: invFromBigInt(delta),
+      balance: invFromBigInt(running),
+      note: e.note || ""
+    });
+  }
+  return points;
+}
+__name(buildPartnerCapitalHistory, "buildPartnerCapitalHistory");
+
+function buildFundTrendSeries({ ledgerEntries = [], assets = [], settlementPayments = [] } = {}) {
+  const dateSet = new Set();
+  for (const e of ledgerEntries) if (e?.effective_date) dateSet.add(String(e.effective_date));
+  for (const a of assets) {
+    if (a?.purchase_date) dateSet.add(String(a.purchase_date));
+    if (a?.sale_date) dateSet.add(String(a.sale_date));
+  }
+  for (const p of settlementPayments) if (p?.payment_date) dateSet.add(String(p.payment_date));
+  const dates = Array.from(dateSet).sort();
+  if (!dates.length) return [];
+  return dates.map((d) => {
+    const le = ledgerEntries.filter((e) => String(e.effective_date || "") <= d);
+    const cap = summarizePartnerCapital(le, Infinity);
+    const activeAtDate = [];
+    const soldAtDate = [];
+    let assetsValue = 0n;
+    for (const a of assets) {
+      const pDate = String(a.purchase_date || "");
+      if (pDate && pDate > d) continue;
+      if (a.status === "sold" && a.sale_date && String(a.sale_date) <= d) {
+        soldAtDate.push(a);
+      } else if (a.status !== "archived") {
+        activeAtDate.push(a);
+        const estVal = a.meta?.estimated_value != null ? a.meta.estimated_value : (a.purchase_price ?? a.summary?.cost_basis ?? 0);
+        assetsValue += invToBigInt(estVal);
+      }
+    }
+    const pays = settlementPayments.filter((p) => String(p.payment_date || "") <= d);
+    const fundCash = computeFundCashBalance({ capitalSummary: cap, activeAssets: activeAtDate, soldAssets: soldAtDate, settlementPayments: pays });
+    return { date: d, net_capital: cap.total_net_capital, assets_value: invFromBigInt(assetsValue), fund_cash: fundCash };
+  });
+}
+__name(buildFundTrendSeries, "buildFundTrendSeries");
+
+async function ensureInvestmentPartnersAndMigrate(env) {
+  const names = await loadInvestmentPartnerNames(env);
+  const ts = now();
+  for (const slot of [1, 2, 3]) {
+    const pid = invPartnerId(slot);
+    const displayName = names[slot] || ("شریک " + slot);
+    const existing = await env.DB.prepare("SELECT id, display_name FROM investment_partners WHERE partner_slot=?").bind(slot).first();
+    if (!existing) {
+      await env.DB.prepare(
+        "INSERT INTO investment_partners(id,partner_slot,display_name,is_active,created_at,updated_at) VALUES(?,?,?,1,?,?)"
+      ).bind(pid, slot, displayName, ts, ts).run();
+    } else if (existing.display_name !== displayName) {
+      await env.DB.prepare("UPDATE investment_partners SET display_name=?, updated_at=? WHERE id=?").bind(displayName, ts, existing.id).run();
+    }
+  }
+  // Idempotent migration of active (non-deleted) legacy asset partner txns into immutable ledger
+  const liveAssets = await all(env, "SELECT id FROM investment_assets WHERE deleted_at IS NULL");
+  const liveAssetIds = new Set(liveAssets.map((a) => a.id));
+  if (!liveAssetIds.size) return;
+
+  const existingKeysRows = await all(env, "SELECT idempotency_key FROM investment_contribution_ledger WHERE idempotency_key IS NOT NULL");
+  const existingKeys = new Set(existingKeysRows.map((r) => String(r.idempotency_key)));
+
+  const legacyTxns = await all(env, "SELECT * FROM investment_asset_partner_txns WHERE deleted_at IS NULL ORDER BY created_at ASC");
+  for (const t of legacyTxns) {
+    if (!liveAssetIds.has(t.asset_id)) continue;
+    const key = "legacy-txn:" + t.id;
+    if (existingKeys.has(key)) continue;
+    const slot = Number(t.partner_slot);
+    if (![1, 2, 3].includes(slot)) continue;
+    const entryType = t.kind === "withdrawal" ? "withdrawal" : "contribution";
+    const amt = Number(t.amount) || 0;
+    if (amt <= 0) continue;
+    const signed = entryType === "withdrawal" ? -amt : amt;
+    await env.DB.prepare(
+      `INSERT INTO investment_contribution_ledger(id,partner_id,partner_slot,entry_type,amount,signed_amount,effective_date,effective_at,asset_id,reverses_entry_id,idempotency_key,note,created_by,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)`
+    ).bind(
+      uid(), invPartnerId(slot), slot, entryType, amt, signed,
+      t.txn_date || "1405-01-01", Number(t.created_at) || ts, t.asset_id,
+      key, t.note || "انتقال خودکار از ثبت دارایی", t.created_by || "system", Number(t.created_at) || ts
+    ).run();
+    existingKeys.add(key);
+  }
+
+  const legacyExps = await all(env, "SELECT * FROM investment_asset_expenses WHERE deleted_at IS NULL ORDER BY created_at ASC");
+  for (const ex of legacyExps) {
+    if (!liveAssetIds.has(ex.asset_id)) continue;
+    const m = /^partner([123])$/.exec(String(ex.payer || ""));
+    if (!m) continue;
+    const key = "legacy-exp:" + ex.id;
+    if (existingKeys.has(key)) continue;
+    const slot = Number(m[1]);
+    const amt = Number(ex.amount) || 0;
+    if (amt <= 0) continue;
+    await env.DB.prepare(
+      `INSERT INTO investment_contribution_ledger(id,partner_id,partner_slot,entry_type,amount,signed_amount,effective_date,effective_at,asset_id,reverses_entry_id,idempotency_key,note,created_by,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)`
+    ).bind(
+      uid(), invPartnerId(slot), slot, "reimbursable_expense", amt, amt,
+      ex.exp_date || "1405-01-01", Number(ex.created_at) || ts, ex.asset_id,
+      key, ex.description || ex.category || "هزینه قابل بازپرداخت منتقل‌شده", ex.created_by || "system", Number(ex.created_at) || ts
+    ).run();
+    existingKeys.add(key);
+  }
+}
+__name(ensureInvestmentPartnersAndMigrate, "ensureInvestmentPartnersAndMigrate");
+
+async function loadInvestmentFundData(env) {
+  await ensureInvestmentAssetTables(env);
+  const [assetsBundle, partnersRows, ledgerRows, settlementRows] = await Promise.all([
+    loadAllInvestmentAssets(env),
+    all(env, "SELECT * FROM investment_partners ORDER BY partner_slot ASC"),
+    all(env, "SELECT * FROM investment_contribution_ledger ORDER BY effective_at ASC, created_at ASC"),
+    all(env, "SELECT * FROM investment_settlement_payments ORDER BY effective_at ASC, created_at ASC")
+  ]);
+
+  const partnerNameMap = { ...assetsBundle.partner_names };
+  for (const pr of partnersRows) {
+    if (pr.display_name) partnerNameMap[Number(pr.partner_slot)] = pr.display_name;
+  }
+
+  const assetsById = new Map();
+  const activeAssets = [];
+  const soldAssets = [];
+  let activeAssetsValue = 0n;
+  let activeAssetsCost = 0n;
+  let unrealizedPl = 0n;
+
+  for (const a of assetsBundle.assets) {
+    assetsById.set(a.id, a);
+    if (a.status === "active") {
+      activeAssets.push(a);
+      const cost = invToBigInt(a.purchase_price != null ? a.purchase_price + (a.summary?.pool_expenses || 0) : (a.summary?.cost_basis || 0));
+      const est = invToBigInt(a.meta?.estimated_value != null ? a.meta.estimated_value : invFromBigInt(cost));
+      activeAssetsCost += cost;
+      activeAssetsValue += est;
+      unrealizedPl += (est - cost);
+    } else if (a.status === "sold") {
+      soldAssets.push(a);
+    }
+  }
+
+  const realizedDeals = soldAssets.map((a) => {
+    const ss = a.summary?.sale_summary;
+    const netProfit = ss ? ss.net_profit : ((Number(a.sale_price) || 0) - (Number(a.sale_fees) || 0) - (Number(a.purchase_price) || 0) - (a.summary?.pool_expenses || 0));
+    return {
+      id: a.id,
+      title: a.title,
+      sale_date: a.sale_date,
+      finalized_at: Number(a.updated_at || a.created_at || 0),
+      net_profit: netProfit,
+      fallback_capitals: a.summary?.capitals || [0, 0, 0]
+    };
+  });
+
+  const settlement = calculateSettlement({
+    ledgerEntries: ledgerRows,
+    realizedDeals,
+    settlementPayments: settlementRows,
+    unrealizedTotal: invFromBigInt(unrealizedPl)
+  });
+
+  const fundCash = computeFundCashBalance({
+    capitalSummary: settlement.capital_summary,
+    activeAssets,
+    soldAssets,
+    settlementPayments: settlementRows
+  });
+
+  const partners = settlement.partners.map((p) => ({
+    ...p,
+    display_name: partnerNameMap[p.partner_slot] || ("شریک " + p.partner_slot)
+  }));
+
+  const reversedIds = new Set();
+  for (const e of ledgerRows) if (e.entry_type === "reversal" && e.reverses_entry_id) reversedIds.add(String(e.reverses_entry_id));
+
+  const enrichedLedger = ledgerRows.slice().reverse().map((e) => ({
+    ...e,
+    partner_name: partnerNameMap[Number(e.partner_slot)] || ("شریک " + e.partner_slot),
+    asset_title: e.asset_id ? (assetsById.get(e.asset_id)?.title || null) : null,
+    is_reversed: reversedIds.has(String(e.id))
+  }));
+
+  const enrichedSettlements = settlementRows.slice().reverse().map((p) => ({
+    ...p,
+    partner_name: partnerNameMap[Number(p.partner_slot)] || ("شریک " + p.partner_slot),
+    asset_title: p.asset_id ? (assetsById.get(p.asset_id)?.title || null) : null
+  }));
+
+  // Combined recent transactions feed
+  const recentTxns = [];
+  for (const e of enrichedLedger) {
+    recentTxns.push({
+      id: e.id,
+      source: "ledger",
+      kind: e.entry_type,
+      partner_slot: Number(e.partner_slot),
+      partner_name: e.partner_name,
+      amount: Number(e.amount),
+      signed_amount: Number(e.signed_amount),
+      date: e.effective_date,
+      effective_at: Number(e.effective_at),
+      asset_id: e.asset_id || null,
+      asset_title: e.asset_title,
+      note: e.note || "",
+      is_reversed: e.is_reversed
+    });
+  }
+  for (const p of enrichedSettlements) {
+    recentTxns.push({
+      id: p.id,
+      source: "settlement",
+      kind: p.direction === "from_partner" ? "settlement_from_partner" : "settlement_to_partner",
+      partner_slot: Number(p.partner_slot),
+      partner_name: p.partner_name,
+      amount: Number(p.amount),
+      signed_amount: p.direction === "from_partner" ? Number(p.amount) : -Number(p.amount),
+      date: p.payment_date,
+      effective_at: Number(p.effective_at),
+      asset_id: p.asset_id || null,
+      asset_title: p.asset_title,
+      note: p.note || "",
+      is_reversed: false
+    });
+  }
+  for (const a of soldAssets) {
+    const ss = a.summary?.sale_summary;
+    recentTxns.push({
+      id: "sale:" + a.id,
+      source: "asset_sale",
+      kind: "asset_sale",
+      partner_slot: null,
+      partner_name: "صندوق مشترک",
+      amount: Number(a.sale_price || 0),
+      signed_amount: ss ? Number(ss.net_profit) : 0,
+      date: a.sale_date || "",
+      effective_at: Number(a.updated_at || a.created_at || 0),
+      asset_id: a.id,
+      asset_title: a.title,
+      note: "فروش دارایی" + (a.buyer ? " — " + a.buyer : ""),
+      is_reversed: false
+    });
+  }
+  recentTxns.sort((a, b) => Number(b.effective_at || 0) - Number(a.effective_at || 0));
+
+  const trend = buildFundTrendSeries({
+    ledgerEntries: ledgerRows,
+    assets: assetsBundle.assets,
+    settlementPayments: settlementRows
+  });
+
+  return {
+    partner_names: partnerNameMap,
+    partners,
+    summary: {
+      fund_cash: fundCash,
+      realized_pl: settlement.totals.total_realized_pl,
+      unrealized_pl: invFromBigInt(unrealizedPl),
+      active_assets_value: invFromBigInt(activeAssetsValue),
+      active_assets_cost: invFromBigInt(activeAssetsCost),
+      total_contributed: settlement.capital_summary.total_contributions,
+      total_withdrawn: settlement.capital_summary.total_withdrawals,
+      total_net_capital: settlement.capital_summary.total_net_capital,
+      total_reimbursable_owed: settlement.capital_summary.total_reimbursable_owed,
+      total_settled_to_partner: settlement.totals.total_settled_to_partner,
+      total_settled_from_partner: settlement.totals.total_settled_from_partner,
+      total_settlement_balance: settlement.totals.total_settlement_balance,
+      active_count: activeAssets.length,
+      sold_count: soldAssets.length
+    },
+    trend,
+    ledger: enrichedLedger,
+    settlements: enrichedSettlements,
+    recent_transactions: recentTxns.slice(0, 50),
+    finalized_deals: settlement.deal_allocations,
+    assets: assetsBundle.assets,
+    dashboard: assetsBundle.dashboard
+  };
+}
+__name(loadInvestmentFundData, "loadInvestmentFundData");
+
 async function handleInvestmentsApi(request, env, url, user) {
   if (user.role !== "admin") {
     throw httpError("بخش مدیریت دارایی‌های سرمایه‌گذاری فعلاً فقط برای مدیر در دسترس است", 403, "ADMIN_ONLY");
@@ -959,6 +1610,172 @@ async function handleInvestmentsApi(request, env, url, user) {
     const data = await loadAllInvestmentAssets(env);
     return invJson({ ok: true, ...data });
   }
+
+  // GET /api/investments/fund
+  if (url.pathname === "/api/investments/fund" && request.method === "GET") {
+    const data = await loadInvestmentFundData(env);
+    return invJson({ ok: true, ...data });
+  }
+
+  // GET /api/investments/report
+  if (url.pathname === "/api/investments/report" && request.method === "GET") {
+    const data = await loadInvestmentFundData(env);
+    return invJson({
+      ok: true,
+      generated_at: now(),
+      summary: data.summary,
+      partners: data.partners,
+      finalized_deals: data.finalized_deals,
+      ledger_count: data.ledger.length,
+      settlements_count: data.settlements.length
+    });
+  }
+
+  // GET /api/investments/partners/:slot
+  const mPartner = /^\/api\/investments\/partners\/([123])$/.exec(url.pathname);
+  if (mPartner && request.method === "GET") {
+    const slot = Number(mPartner[1]);
+    const data = await loadInvestmentFundData(env);
+    const partner = data.partners.find((p) => p.partner_slot === slot);
+    if (!partner) throw httpError("شریک پیدا نشد", 404);
+    const rawLedgerAsc = data.ledger.slice().reverse();
+    const capitalHistory = buildPartnerCapitalHistory(rawLedgerAsc, slot);
+    const partnerLedger = data.ledger.filter((e) => Number(e.partner_slot) === slot);
+    const partnerSettlements = data.settlements.filter((s) => Number(s.partner_slot) === slot);
+    const activeAssetShares = data.assets
+      .filter((a) => a.status === "active")
+      .map((a) => {
+        const cost = Number(a.purchase_price != null ? a.purchase_price + (a.summary?.pool_expenses || 0) : (a.summary?.cost_basis || 0));
+        const est = Number(a.meta?.estimated_value != null ? a.meta.estimated_value : cost);
+        const assetUnreal = est - cost;
+        const alloc = allocateByCapital(assetUnreal, data.partners.map((p) => ({ partner_slot: p.partner_slot, balance: p.net_contribution })));
+        const myShare = alloc.shares.find((sh) => sh.partner_slot === slot) || { share_pct: 0, amount: 0 };
+        return {
+          asset_id: a.id,
+          title: a.title,
+          asset_type: a.asset_type,
+          cost_basis: cost,
+          estimated_value: est,
+          unrealized_pl: assetUnreal,
+          partner_share_pct: myShare.share_pct,
+          partner_unrealized_pl: myShare.amount
+        };
+      });
+    return invJson({
+      ok: true,
+      partner,
+      all_partners: data.partners.map((p) => ({ partner_slot: p.partner_slot, display_name: p.display_name, share_pct: p.share_pct })),
+      capital_history: capitalHistory,
+      ledger: partnerLedger,
+      deal_allocations: partner.per_deal_allocations,
+      active_asset_shares: activeAssetShares,
+      settlement_payments: partnerSettlements,
+      fund_summary: data.summary
+    });
+  }
+
+  // POST /api/investments/ledger (append-only; corrections via reversal only)
+  if (url.pathname === "/api/investments/ledger" && request.method === "POST") {
+    const body = await readJson(request);
+    const entryType = String(body.entry_type || "").trim();
+    if (!INV_LEDGER_TYPES.has(entryType)) throw httpError("نوع تراکنش دفترکل معتبر نیست", 400);
+
+    const idemKey = body.idempotency_key ? String(body.idempotency_key).trim().slice(0, 120) : null;
+    if (idemKey) {
+      const existing = await env.DB.prepare("SELECT * FROM investment_contribution_ledger WHERE idempotency_key=?").bind(idemKey).first();
+      if (existing) return invJson({ ok: true, idempotent: true, entry: existing });
+    }
+
+    const allLedger = await all(env, "SELECT * FROM investment_contribution_ledger ORDER BY effective_at ASC, created_at ASC");
+    const capNow = summarizePartnerCapital(allLedger, Infinity);
+
+    let slot, amount, signedAmount, reversesId = null, assetId = null;
+    const effectiveDate = invDate(body.effective_date, "تاریخ تراکنش", { required: true });
+    const note = invText(body.note, 500, "توضیحات");
+    const ts = now();
+    const effectiveAt = body.effective_at != null && Number.isFinite(Number(body.effective_at)) ? Math.floor(Number(body.effective_at)) : ts;
+
+    if (entryType === "reversal") {
+      reversesId = String(body.reverses_entry_id || "").trim();
+      if (!reversesId) throw httpError("شناسه سند مرجع برای برگشت الزامی است", 400);
+      const orig = allLedger.find((e) => e.id === reversesId);
+      if (!orig) throw httpError("سند مرجع پیدا نشد", 404);
+      if (orig.entry_type === "reversal") throw httpError("سند برگشتی را نمی‌توان دوباره برگشت زد", 400, "ALREADY_REVERSAL");
+      const alreadyRev = allLedger.find((e) => e.entry_type === "reversal" && e.reverses_entry_id === reversesId);
+      if (alreadyRev) throw httpError("این سند قبلاً برگشت خورده است", 409, "ALREADY_REVERSED");
+      slot = Number(orig.partner_slot);
+      amount = Number(orig.amount);
+      signedAmount = -Number(orig.signed_amount);
+      assetId = orig.asset_id || null;
+      // Validate reversal doesn't produce negative net capital
+      const pCap = capNow.partners.find((p) => p.partner_slot === slot);
+      if (orig.entry_type === "contribution" && pCap && (pCap.net_contribution - amount) < 0) {
+        throw httpError("برگشت این آورده باعث منفی شدن مانده خالص شریک می‌شود", 400, "NEGATIVE_BALANCE");
+      }
+    } else {
+      slot = invSlot(body.partner_slot);
+      amount = invIntAmount(body.amount, "مبلغ تراکنش", { allowZero: false });
+      assetId = body.asset_id ? String(body.asset_id).trim() : null;
+      const pCap = capNow.partners.find((p) => p.partner_slot === slot);
+      if (entryType === "withdrawal") {
+        if (!pCap || (pCap.net_contribution - amount) < 0) {
+          throw httpError("مبلغ برداشت از مانده خالص آورده شریک بیشتر است", 400, "NEGATIVE_BALANCE");
+        }
+        signedAmount = -amount;
+      } else if (entryType === "reimbursable_repayment") {
+        if (!pCap || (pCap.reimbursable_owed - amount) < 0) {
+          throw httpError("مبلغ بازپرداخت از مانده هزینه قابل بازپرداخت شریک بیشتر است", 400, "EXCESS_REPAYMENT");
+        }
+        signedAmount = -amount;
+      } else {
+        signedAmount = amount;
+      }
+    }
+
+    const id = uid();
+    await env.DB.prepare(
+      `INSERT INTO investment_contribution_ledger(id,partner_id,partner_slot,entry_type,amount,signed_amount,effective_date,effective_at,asset_id,reverses_entry_id,idempotency_key,note,created_by,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(
+      id, invPartnerId(slot), slot, entryType, amount, signedAmount,
+      effectiveDate, effectiveAt, assetId, reversesId, idemKey, note, user.email, ts
+    ).run();
+    await event(env, user, "investment.ledger." + entryType, slot + ":" + amount).catch(() => {});
+    const created = await env.DB.prepare("SELECT * FROM investment_contribution_ledger WHERE id=?").bind(id).first();
+    return invJson({ ok: true, entry: created }, 201);
+  }
+
+  // POST /api/investments/settlements
+  if (url.pathname === "/api/investments/settlements" && request.method === "POST") {
+    const body = await readJson(request);
+    const slot = invSlot(body.partner_slot);
+    const direction = String(body.direction || "to_partner").trim();
+    if (direction !== "to_partner" && direction !== "from_partner") {
+      throw httpError("جهت تسویه باید پرداخت به شریک یا دریافت از شریک باشد", 400);
+    }
+    const amount = invIntAmount(body.amount, "مبلغ تسویه", { allowZero: false });
+    const paymentDate = invDate(body.payment_date, "تاریخ تسویه", { required: true });
+    const note = invText(body.note, 500, "توضیحات تسویه");
+    const assetId = body.asset_id ? String(body.asset_id).trim() : null;
+    const idemKey = body.idempotency_key ? String(body.idempotency_key).trim().slice(0, 120) : null;
+    if (idemKey) {
+      const existing = await env.DB.prepare("SELECT * FROM investment_settlement_payments WHERE idempotency_key=?").bind(idemKey).first();
+      if (existing) return invJson({ ok: true, idempotent: true, payment: existing });
+    }
+    const ts = now();
+    const effectiveAt = body.effective_at != null && Number.isFinite(Number(body.effective_at)) ? Math.floor(Number(body.effective_at)) : ts;
+    const id = uid();
+    await env.DB.prepare(
+      `INSERT INTO investment_settlement_payments(id,partner_id,partner_slot,direction,amount,payment_date,effective_at,asset_id,idempotency_key,note,created_by,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(
+      id, invPartnerId(slot), slot, direction, amount, paymentDate, effectiveAt, assetId, idemKey, note, user.email, ts
+    ).run();
+    await event(env, user, "investment.settlement." + direction, slot + ":" + amount).catch(() => {});
+    const created = await env.DB.prepare("SELECT * FROM investment_settlement_payments WHERE id=?").bind(id).first();
+    return invJson({ ok: true, payment: created }, 201);
+  }
+
 
   // POST /api/investments
   if (url.pathname === "/api/investments" && request.method === "POST") {
@@ -1462,7 +2279,7 @@ async function previewStateFor(env, user, sessionId) {
       enabled = false;
     }
   }
-  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "80", stableVersion: "80", previewVersion: PREVIEW_VERSION };
+  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "81", stableVersion: "80", previewVersion: PREVIEW_VERSION };
 }
 __name(previewStateFor, "previewStateFor");
 // Injected only into HTML served to an admin preview session: the preview
@@ -1471,7 +2288,7 @@ __name(previewStateFor, "previewStateFor");
 // requested with the preview version too so every preview deploy reaches the
 // admin session fresh without changing the stable shell for anyone else.
 function injectPreviewShell(html) {
-  let out = String(html).replace(/\?v=80\b/g, "?v=" + PREVIEW_VERSION);
+  let out = String(html).replace(/\?v=81\b/g, "?v=" + PREVIEW_VERSION);
   // Inline guard: if a cached preview shell is shown after this session left the
   // preview channel, /__preview/preview.js is 403 and cannot recover the page.
   // This inline check asks the server and, when the session is back on stable,
@@ -5828,7 +6645,7 @@ var worker_default = {
         // on; everyone else always gets the stable version.
         const pv = await previewContext(request, env);
         if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });
-        return json({ version: "80", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });
+        return json({ version: "81", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });
       }
       if (url.pathname === "/api/auth/status" && request.method === "GET") {
         const needsSetup = await setupRequired(env);
@@ -6013,7 +6830,7 @@ var worker_default = {
         }
         await event(env, actor, enabled ? "preview.channel.on" : "preview.channel.off", "").catch(() => {
         });
-        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "80", stableVersion: "80", previewVersion: PREVIEW_VERSION } });
+        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "81", stableVersion: "80", previewVersion: PREVIEW_VERSION } });
       }
       const { user, sessionId } = await sessionUser(request, env);
       const email = user.email;

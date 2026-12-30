@@ -4934,7 +4934,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='80';
+const APP_SHELL_VERSION='81';
 // On the preview channel the shell's own version is the preview version the
 // Worker stamped into the HTML; the stable shell keeps APP_SHELL_VERSION.
 const SHELL_VERSION=IS_PREVIEW_SHELL&&PREVIEW_META.version?PREVIEW_META.version:APP_SHELL_VERSION;
@@ -5438,7 +5438,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
   window.__rasinStableV80Loaded=true;
   try{
     var d=document.documentElement;
-    d.setAttribute('data-ui','v80');
+    d.setAttribute('data-ui','v81');
     var pal='';
     try{ pal=localStorage.getItem('rasinPreviewPalette')||''; }catch(e){}
     if(/^(violet|industrial|emerald|ocean|ruby|midnight)$/.test(pal)) d.setAttribute('data-palette',pal);
@@ -6360,7 +6360,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
   // ---------------------------------------------------------------------------
   var PV_FA = '\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9';
   var PV_SEP = '\u066C';
-  var PV_MONEY_IDS = { importNewProjPrice: 1, invTxnAmt: 1, invExpAmt: 1, invSalePrice: 1, invSaleFees: 1, invFormPrice: 1 };
+  var PV_MONEY_IDS = { importNewProjPrice: 1, invTxnAmt: 1, invExpAmt: 1, invSalePrice: 1, invSaleFees: 1, invFormPrice: 1, invFormEstVal: 1, invLedgerAmt: 1, invSettleAmt: 1 };
   var PV_MONEY_ACTIONS = { 'expense.create': 1, 'expense.update': 1, 'payment.create': 1, 'payment.update': 1, 'payout.create': 1 };
   var PV_PRICE_ACTIONS = { 'project.create': 1, 'project.update': 1 };
 
@@ -6831,13 +6831,16 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
   var formSeq = 0;
   var st = {
     open: false,
-    view: 'list', // 'list' | 'detail'
+    view: 'list', // 'list' | 'detail' | 'partner'
     activeId: null,
+    activePartnerSlot: null,
     activeTab: 'partners', // 'partners' | 'expenses' | 'photos' | 'sale'
     loading: false,
     loadedOnce: false,
     assets: [],
     dashboard: null,
+    fund: null,
+    partnerDetail: null,
     partnerNames: { 1: 'شریک ۱', 2: 'شریک ۲', 3: 'شریک ۳' },
     filters: { q: '', type: 'all', status: 'all', partner: 'all' },
     modal: null, // null | { kind: 'asset-form', editAsset } | { kind: 'confirm', title, message, confirmLabel, danger, onConfirm }
@@ -6873,10 +6876,15 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     if (!isAdminSession()) return;
     if (!silent) { st.loading = true; renderView(); }
     try {
-      var data = await api('/api/investments');
+      var data = await api('/api/investments/fund');
+      st.fund = data;
       st.assets = Array.isArray(data.assets) ? data.assets : [];
       st.dashboard = data.dashboard || null;
-      if (data.partnerNames) st.partnerNames = data.partnerNames;
+      if (data.partner_names) st.partnerNames = data.partner_names;
+      else if (data.partnerNames) st.partnerNames = data.partnerNames;
+      if (st.view === 'partner' && st.activePartnerSlot) {
+        try { st.partnerDetail = await api('/api/investments/partners/' + st.activePartnerSlot); } catch (e2) {}
+      }
       st.loadedOnce = true;
       updateHomeCardSubtitle();
     } catch (err) {
@@ -7096,6 +7104,386 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     return html + '</div>';
   }
 
+
+  var PARTNER_COLORS = {
+    1: 'var(--accent)',
+    2: 'var(--info-text)',
+    3: 'var(--ok-text)'
+  };
+  var LEDGER_KIND_META = {
+    contribution: { label: 'آورده سرمایه', badge: 'inv-badge-ok', sign: '+' },
+    withdrawal: { label: 'برداشت سرمایه', badge: 'inv-badge-danger', sign: '-' },
+    reimbursable_expense: { label: 'هزینه قابل بازپرداخت', badge: 'inv-badge-warn', sign: '+' },
+    reimbursable_repayment: { label: 'بازپرداخت هزینه', badge: 'inv-badge-info', sign: '-' },
+    reversal: { label: 'سند برگشتی', badge: 'inv-badge-accent', sign: '' },
+    settlement_to_partner: { label: 'تسویه به شریک', badge: 'inv-badge-info', sign: '-' },
+    settlement_from_partner: { label: 'دریافت تسویه از شریک', badge: 'inv-badge-ok', sign: '+' },
+    asset_sale: { label: 'فروش دارایی', badge: 'inv-badge-ok', sign: '+' }
+  };
+
+  function fmtCompact(n) {
+    var v = Number(n || 0);
+    var neg = v < 0 ? '−' : '';
+    var abs = Math.abs(v);
+    if (abs >= 1e9) return neg + toFa((abs / 1e9).toFixed(1).replace(/\.0$/, '')) + ' م.د';
+    if (abs >= 1e6) return neg + toFa((abs / 1e6).toFixed(1).replace(/\.0$/, '')) + ' م';
+    if (abs >= 1e3) return neg + toFa((abs / 1e3).toFixed(0)) + ' ه';
+    return neg + toFa(String(abs));
+  }
+
+  function renderTrendSvg(points, seriesDefs, emptyMsg) {
+    if (!points || !points.length) {
+      return '<div class="inv-empty-state" style="padding:20px;margin:0"><p style="margin:0;color:var(--muted);font-size:12.5px">' + esc(emptyMsg || 'هنوز داده‌ای برای نمایش نمودار روند ثبت نشده است.') + '</p></div>';
+    }
+    var W = 520, H = 190, padL = 52, padR = 16, padT = 16, padB = 30;
+    var plotW = W - padL - padR, plotH = H - padT - padB;
+    var allVals = [0];
+    for (var i = 0; i < points.length; i++) {
+      for (var j = 0; j < seriesDefs.length; j++) {
+        allVals.push(Number(points[i][seriesDefs[j].key] || 0));
+      }
+    }
+    var minV = Math.min.apply(null, allVals);
+    var maxV = Math.max.apply(null, allVals);
+    if (maxV === minV) { maxV = minV + 1; }
+    var xOf = function (idx) {
+      if (points.length === 1) return padL + plotW / 2;
+      return padL + (idx / (points.length - 1)) * plotW;
+    };
+    var yOf = function (val) {
+      return padT + plotH - ((val - minV) / (maxV - minV)) * plotH;
+    };
+    var gridHtml = '';
+    for (var g = 0; g <= 3; g++) {
+      var gv = minV + ((maxV - minV) * g) / 3;
+      var gy = yOf(gv);
+      gridHtml += '<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + gy.toFixed(1) + '" stroke="var(--chart-grid)" stroke-width="1" stroke-dasharray="3 3"/>' +
+        '<text x="' + (padL - 6) + '" y="' + (gy + 4).toFixed(1) + '" text-anchor="end" font-size="10" fill="var(--muted)">' + esc(fmtCompact(Math.round(gv))) + '</text>';
+    }
+    var pathsHtml = '';
+    for (var s = 0; s < seriesDefs.length; s++) {
+      var sd = seriesDefs[s];
+      var dStr = '';
+      var dots = '';
+      for (var k = 0; k < points.length; k++) {
+        var px = xOf(k), py = yOf(Number(points[k][sd.key] || 0));
+        dStr += (k === 0 ? 'M' : 'L') + px.toFixed(1) + ' ' + py.toFixed(1) + ' ';
+        dots += '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="3.2" fill="' + sd.color + '"/>';
+      }
+      if (points.length > 1) {
+        pathsHtml += '<path d="' + dStr + '" fill="none" stroke="' + sd.color + '" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+      }
+      pathsHtml += dots;
+    }
+    var xLabels = '';
+    var step = Math.max(1, Math.ceil(points.length / 5));
+    for (var xi = 0; xi < points.length; xi += step) {
+      var lx = xOf(xi);
+      var lbl = String(points[xi].date || '').slice(5) || String(points[xi].date || '');
+      xLabels += '<text x="' + lx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="10" fill="var(--muted)">' + esc(toFa(lbl)) + '</text>';
+    }
+    return '<div class="inv-svg-wrap"><svg class="inv-svg-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="نمودار روند">' + gridHtml + pathsHtml + xLabels + '</svg></div>';
+  }
+
+  function renderPartnerDonutHtml(partners, totalCapital) {
+    var r = 62, cx = 82, cy = 82, circ = 2 * Math.PI * r;
+    var offset = 0;
+    var slices = '';
+    var totalPos = 0;
+    for (var i = 0; i < partners.length; i++) if (partners[i].net_contribution > 0) totalPos += partners[i].net_contribution;
+    if (totalPos <= 0) {
+      slices = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="var(--chart-track)" stroke-width="20"/>';
+    } else {
+      for (var j = 0; j < partners.length; j++) {
+        var p = partners[j];
+        var val = Math.max(0, Number(p.net_contribution || 0));
+        if (val <= 0) continue;
+        var frac = val / totalPos;
+        var dash = frac * circ;
+        var color = PARTNER_COLORS[p.partner_slot] || 'var(--accent)';
+        slices += '<circle class="inv-donut-slice" data-inv-partner="' + p.partner_slot + '" cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="20" stroke-dasharray="' + dash.toFixed(2) + ' ' + (circ - dash).toFixed(2) + '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cy + ')"><title>' + esc(p.display_name) + ': ' + esc(fmtPct(p.share_pct)) + '</title></circle>';
+        offset += dash;
+      }
+    }
+    var legend = partners.map(function (p) {
+      var color = PARTNER_COLORS[p.partner_slot] || 'var(--accent)';
+      return '<button type="button" class="inv-donut-btn" data-inv-partner="' + p.partner_slot + '">' +
+        '<span class="inv-donut-btn-l"><span class="inv-legend-dot" style="background:' + color + '"></span><span>' + esc(p.display_name) + '</span></span>' +
+        '<span class="inv-donut-btn-r"><b>' + esc(fmtPct(p.share_pct)) + '</b><small>' + esc(fmtInt(p.net_contribution)) + ' تومان</small></span>' +
+      '</button>';
+    }).join('');
+
+    return '<div class="inv-donut-wrap">' +
+      '<svg class="inv-donut-svg" viewBox="0 0 164 164" role="img" aria-label="نمودار دایره‌ای ترکیب شرکا">' +
+        '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="var(--chart-track)" stroke-width="20"/>' +
+        slices +
+        '<text x="' + cx + '" y="' + (cy - 4) + '" text-anchor="middle" font-size="11" fill="var(--muted)">کل سرمایه</text>' +
+        '<text x="' + cx + '" y="' + (cy + 14) + '" text-anchor="middle" font-size="13" font-weight="800" fill="var(--text)">' + esc(fmtCompact(totalCapital)) + '</text>' +
+      '</svg>' +
+      '<div class="inv-donut-legend">' + legend + '</div>' +
+    '</div>';
+  }
+
+  function renderLedgerItemRow(tx, allowReverse) {
+    var km = LEDGER_KIND_META[tx.kind || tx.entry_type] || { label: tx.kind || tx.entry_type, badge: 'inv-badge-info', sign: '' };
+    var signed = Number(tx.signed_amount != null ? tx.signed_amount : tx.amount || 0);
+    var amtCls = signed > 0 ? 'is-pos' : (signed < 0 ? 'is-neg' : '');
+    var canRev = allowReverse && tx.source !== 'settlement' && tx.source !== 'asset_sale' && (tx.kind || tx.entry_type) !== 'reversal' && !tx.is_reversed;
+    return '<div class="inv-txn-row' + (tx.is_reversed ? ' is-reversed' : '') + '">' +
+      '<div class="inv-txn-main">' +
+        '<div class="inv-txn-top">' +
+          '<span class="inv-badge ' + km.badge + '">' + esc(km.label) + '</span>' +
+          '<span>' + esc(tx.partner_name || pName(tx.partner_slot)) + '</span>' +
+          (tx.asset_title ? '<span class="inv-txn-sub">• ' + esc(tx.asset_title) + '</span>' : '') +
+          (tx.is_reversed ? '<span class="inv-badge inv-badge-warn">برگشت‌خورده</span>' : '') +
+        '</div>' +
+        '<div class="inv-txn-sub"><bdi dir="ltr">' + esc(toFa(tx.date || tx.effective_date || tx.payment_date || '—')) + '</bdi>' + (tx.note ? ' — ' + esc(tx.note) : '') + '</div>' +
+      '</div>' +
+      '<div class="inv-txn-right">' +
+        '<span class="inv-txn-amt ' + amtCls + '"><bdi dir="ltr">' + esc(fmtInt(tx.amount || 0)) + '</bdi> <small>تومان</small></span>' +
+        (canRev ? '<button type="button" class="inv-btn inv-btn-ghost inv-btn-sm" data-inv-reverse="' + esc(tx.id) + '" title="ثبت سند برگشتی">برگشت</button>' : '') +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderFundDashboardSection() {
+    var f = st.fund;
+    if (!f || !f.summary) return '';
+    var sum = f.summary;
+    var partners = f.partners || [];
+    var trend = f.trend || [];
+    var recent = f.recent_transactions || [];
+
+    var kpis = '<section class="inv-kpi-grid" aria-label="کارت‌های خلاصه صندوق">' +
+      '<div class="inv-kpi-card is-hero">' +
+        '<span class="inv-kpi-title">مانده صندوق (نقدینگی)</span>' +
+        '<b class="inv-kpi-val"><bdi dir="ltr">' + esc(fmtInt(sum.fund_cash)) + '</bdi> <small>تومان</small></b>' +
+        '<span class="inv-kpi-meta">مجموع نقدینگی در دسترس صندوق</span>' +
+      '</div>' +
+      '<div class="inv-kpi-card">' +
+        '<span class="inv-kpi-title">سود و زیان تحقق‌یافته</span>' +
+        '<b class="inv-kpi-val ' + (sum.realized_pl > 0 ? 'is-pos' : (sum.realized_pl < 0 ? 'is-neg' : '')) + '"><bdi dir="ltr">' + esc(fmtSigned(sum.realized_pl)) + '</bdi> <small>تومان</small></b>' +
+        '<span class="inv-kpi-meta">' + esc(toFa(sum.sold_count || 0)) + ' معامله نهایی‌شده</span>' +
+      '</div>' +
+      '<div class="inv-kpi-card">' +
+        '<span class="inv-kpi-title">ارزش دارایی‌های فعال</span>' +
+        '<b class="inv-kpi-val">' + esc(fmtInt(sum.active_assets_value)) + ' <small>تومان</small></b>' +
+        '<span class="inv-kpi-meta"><span>' + esc(toFa(sum.active_count || 0)) + ' دارایی</span>' +
+          '<span class="inv-unreal-badge">تحقق‌نیافته: <bdi dir="ltr">' + esc(fmtSigned(sum.unrealized_pl || 0)) + '</bdi></span>' +
+        '</span>' +
+      '</div>' +
+      '<div class="inv-kpi-card">' +
+        '<span class="inv-kpi-title">کل سرمایه واردشده (خالص)</span>' +
+        '<b class="inv-kpi-val">' + esc(fmtInt(sum.total_net_capital)) + ' <small>تومان</small></b>' +
+        '<span class="inv-kpi-meta">آورده: ' + esc(fmtCompact(sum.total_contributed)) + ' • برداشت: ' + esc(fmtCompact(sum.total_withdrawn)) + '</span>' +
+      '</div>' +
+    '</section>';
+
+    var charts = '<section class="inv-charts-grid" aria-label="نمودارهای صندوق">' +
+      '<div class="inv-chart-card">' +
+        '<div class="inv-chart-head">' +
+          '<h2 class="inv-chart-title">روند سرمایه و ارزش دارایی‌ها</h2>' +
+          '<div class="inv-chart-legend">' +
+            '<span class="inv-legend-item"><span class="inv-legend-dot" style="background:var(--accent)"></span>سرمایه خالص</span>' +
+            '<span class="inv-legend-item"><span class="inv-legend-dot" style="background:var(--info-text)"></span>ارزش دارایی‌ها</span>' +
+            '<span class="inv-legend-item"><span class="inv-legend-dot" style="background:var(--ok-text)"></span>مانده صندوق</span>' +
+          '</div>' +
+        '</div>' +
+        renderTrendSvg(trend, [
+          { key: 'net_capital', color: 'var(--accent)' },
+          { key: 'assets_value', color: 'var(--info-text)' },
+          { key: 'fund_cash', color: 'var(--ok-text)' }
+        ], 'با ثبت اولین آورده یا دارایی، نمودار روند سرمایه نمایش داده می‌شود.') +
+      '</div>' +
+      '<div class="inv-chart-card">' +
+        '<div class="inv-chart-head">' +
+          '<h2 class="inv-chart-title">ترکیب سهم شرکا</h2>' +
+          '<span class="inv-kpi-meta">برای صفحه هر شریک کلیک کنید</span>' +
+        '</div>' +
+        renderPartnerDonutHtml(partners, sum.total_net_capital) +
+      '</div>' +
+    '</section>';
+
+    var partnerRowsHtml = partners.map(function (p) {
+      var plCls = p.allocated_realized_pl > 0 ? 'is-pos' : (p.allocated_realized_pl < 0 ? 'is-neg' : '');
+      var setCls = p.settlement_balance > 0 ? 'is-pos' : (p.settlement_balance < 0 ? 'is-neg' : '');
+      return '<tr data-inv-partner="' + p.partner_slot + '">' +
+        '<td><button type="button" class="inv-partner-link-btn" data-inv-partner="' + p.partner_slot + '"><span class="inv-legend-dot" style="background:' + (PARTNER_COLORS[p.partner_slot] || 'var(--accent)') + '"></span>' + esc(p.display_name) + '</button></td>' +
+        '<td class="num"><b>' + esc(fmtInt(p.net_contribution)) + '</b></td>' +
+        '<td class="num">' + esc(fmtInt(p.reimbursable_owed)) + '</td>' +
+        '<td class="num">' + esc(fmtInt(p.total_withdrawals)) + '</td>' +
+        '<td class="num"><span class="' + plCls + '"><bdi dir="ltr">' + esc(fmtSigned(p.allocated_realized_pl)) + '</bdi></span></td>' +
+        '<td class="num"><b>' + esc(fmtPct(p.share_pct)) + '</b></td>' +
+        '<td class="num"><b class="' + setCls + '"><bdi dir="ltr">' + esc(fmtSigned(p.settlement_balance)) + '</bdi></b></td>' +
+      '</tr>';
+    }).join('');
+
+    var partnerTable = '<section class="inv-section-card" aria-label="جدول خلاصه وضعیت شرکا">' +
+      '<div class="inv-section-head">' +
+        '<h2>خلاصه وضعیت شرکا (تومان)</h2>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+          '<button type="button" class="inv-btn inv-btn-primary inv-btn-sm" data-inv-action="open-ledger">' + svg('plus') + ' ثبت آورده / هزینه / برداشت</button>' +
+          '<button type="button" class="inv-btn inv-btn-ghost inv-btn-sm" data-inv-action="open-settlement">ثبت پرداخت تسویه</button>' +
+          '<button type="button" class="inv-btn inv-btn-ghost inv-btn-sm" data-inv-action="open-report">گزارش صندوق مرکزی</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="inv-table-scroll"><table class="inv-status-table">' +
+        '<thead><tr>' +
+          '<th>شریک</th><th class="num">مانده خالص آورده</th><th class="num">هزینه قابل بازپرداخت</th><th class="num">برداشت</th><th class="num">سود/زیان تحقق‌یافته</th><th class="num">سهم فعلی</th><th class="num">مانده تسویه</th>' +
+        '</tr></thead>' +
+        '<tbody>' + partnerRowsHtml + '</tbody>' +
+      '</table></div>' +
+    '</section>';
+
+    var recentHtml = '<section class="inv-section-card" aria-label="آخرین معاملات و تراکنش‌ها">' +
+      '<div class="inv-section-head">' +
+        '<h2>آخرین معاملات و دفترکل صندوق</h2>' +
+        '<span class="inv-kpi-meta">دفترکل تغییرناپذیر (اصلاح فقط با سند برگشتی)</span>' +
+      '</div>' +
+      (recent.length
+        ? '<div class="inv-txn-list">' + recent.slice(0, 12).map(function (tx) { return renderLedgerItemRow(tx, true); }).join('') + '</div>'
+        : '<p class="inv-hint" style="margin:0">هنوز تراکنشی در دفترکل صندوق ثبت نشده است.</p>') +
+    '</section>';
+
+    return kpis + charts + partnerTable + recentHtml;
+  }
+
+  function renderPartnerView() {
+    var slot = Number(st.activePartnerSlot || 1);
+    var pd = st.partnerDetail;
+    var p = pd && pd.partner ? pd.partner : null;
+    if (!p && st.fund && st.fund.partners) {
+      for (var i = 0; i < st.fund.partners.length; i++) {
+        if (st.fund.partners[i].partner_slot === slot) p = st.fund.partners[i];
+      }
+    }
+    var allPartners = (pd && pd.all_partners) || (st.fund && st.fund.partners) || [1, 2, 3].map(function (s) {
+      return { partner_slot: s, display_name: pName(s), share_pct: 0 };
+    });
+
+    var switcher = '<div class="inv-partner-switcher" role="tablist" aria-label="انتخاب شریک">' +
+      allPartners.map(function (item) {
+        var active = Number(item.partner_slot) === slot;
+        return '<button type="button" role="tab" aria-selected="' + active + '" class="inv-partner-tab' + (active ? ' is-active' : '') + '" data-inv-partner="' + item.partner_slot + '">' +
+          esc(item.display_name) + ' <small>(' + esc(fmtPct(item.share_pct)) + ')</small>' +
+        '</button>';
+      }).join('') +
+    '</div>';
+
+    if (!p) {
+      return '<div class="inv-shell">' +
+        '<div class="inv-page-header"><div class="inv-header-start">' +
+          '<button type="button" class="inv-btn inv-btn-back inv-btn-ghost" data-inv-action="back-list">' + svg('back') + '<span>بازگشت به داشبورد</span></button>' +
+          '<div class="inv-header-title-wrap"><h1 class="inv-page-title">در حال بارگذاری صفحه شریک...</h1></div>' +
+        '</div></div>' + switcher + '</div>';
+    }
+
+    var settleLabel = p.settlement_balance > 0 ? 'طلب شریک از صندوق' : (p.settlement_balance < 0 ? 'بدهی شریک به صندوق' : 'تسویه‌شده');
+    var settleCls = p.settlement_balance > 0 ? 'is-pos' : (p.settlement_balance < 0 ? 'is-neg' : '');
+    var capHist = (pd && pd.capital_history) || [];
+    var deals = (pd && pd.deal_allocations) || p.per_deal_allocations || [];
+    var activeShares = (pd && pd.active_asset_shares) || [];
+    var pLedger = (pd && pd.ledger) || [];
+    var pPays = (pd && pd.settlement_payments) || [];
+
+    return '<div class="inv-shell">' +
+      '<div class="inv-page-header">' +
+        '<div class="inv-header-start">' +
+          '<button type="button" class="inv-btn inv-btn-back inv-btn-ghost" data-inv-action="back-list">' + svg('back') + '<span>بازگشت به داشبورد</span></button>' +
+          '<div class="inv-header-title-wrap">' +
+            '<h1 class="inv-page-title">صفحه اختصاصی ' + esc(p.display_name) + '</h1>' +
+            '<span class="inv-page-sub">سهم فعلی در صندوق: ' + esc(fmtPct(p.share_pct)) + ' • وضعیت تسویه: ' + esc(settleLabel) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="inv-header-actions">' +
+          '<button type="button" class="inv-btn inv-btn-primary inv-btn-sm" data-inv-action="open-ledger-partner" data-slot="' + slot + '">' + svg('plus') + ' ثبت تراکنش</button>' +
+          '<button type="button" class="inv-btn inv-btn-ghost inv-btn-sm" data-inv-action="open-settlement-partner" data-slot="' + slot + '">ثبت تسویه</button>' +
+        '</div>' +
+      '</div>' +
+
+      switcher +
+
+      '<section class="inv-kpi-grid" aria-label="خلاصه وضعیت شریک">' +
+        '<div class="inv-kpi-card is-hero">' +
+          '<span class="inv-kpi-title">مانده خالص آورده</span>' +
+          '<b class="inv-kpi-val">' + esc(fmtInt(p.net_contribution)) + ' <small>تومان</small></b>' +
+          '<span class="inv-kpi-meta">آورده کل: ' + esc(fmtInt(p.total_contributions)) + ' • برداشت: ' + esc(fmtInt(p.total_withdrawals)) + '</span>' +
+        '</div>' +
+        '<div class="inv-kpi-card">' +
+          '<span class="inv-kpi-title">هزینه قابل بازپرداخت</span>' +
+          '<b class="inv-kpi-val">' + esc(fmtInt(p.reimbursable_owed)) + ' <small>تومان</small></b>' +
+          '<span class="inv-kpi-meta">پرداختی: ' + esc(fmtInt(p.reimbursable_expenses)) + ' • بازپرداخت‌شده: ' + esc(fmtInt(p.reimbursable_repaid)) + '</span>' +
+        '</div>' +
+        '<div class="inv-kpi-card">' +
+          '<span class="inv-kpi-title">سود و زیان تحقق‌یافته</span>' +
+          '<b class="inv-kpi-val ' + (p.allocated_realized_pl > 0 ? 'is-pos' : (p.allocated_realized_pl < 0 ? 'is-neg' : '')) + '"><bdi dir="ltr">' + esc(fmtSigned(p.allocated_realized_pl)) + '</bdi> <small>تومان</small></b>' +
+          '<span class="inv-kpi-meta"><span class="inv-unreal-badge">سهم تحقق‌نیافته: <bdi dir="ltr">' + esc(fmtSigned(p.allocated_unrealized_pl || 0)) + '</bdi></span></span>' +
+        '</div>' +
+        '<div class="inv-kpi-card">' +
+          '<span class="inv-kpi-title">مانده تسویه (' + esc(settleLabel) + ')</span>' +
+          '<b class="inv-kpi-val ' + settleCls + '"><bdi dir="ltr">' + esc(fmtSigned(p.settlement_balance)) + '</bdi> <small>تومان</small></b>' +
+          '<span class="inv-kpi-meta">پرداخت‌شده به شریک: ' + esc(fmtInt(p.settled_to_partner)) + '</span>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="inv-section-card" aria-label="روند مانده آورده شریک">' +
+        '<div class="inv-section-head"><h2>تاریخچه و روند مانده خالص آورده</h2></div>' +
+        renderTrendSvg(capHist, [{ key: 'balance', color: PARTNER_COLORS[slot] || 'var(--accent)' }], 'هنوز آورده یا برداشتی برای این شریک ثبت نشده است.') +
+      '</section>' +
+
+      '<section class="inv-section-card" aria-label="سهم سود و زیان معاملات">' +
+        '<div class="inv-section-head"><h2>سهم سود و زیان در معاملات نهایی‌شده</h2></div>' +
+        (deals.length
+          ? '<div class="inv-table-scroll"><table class="inv-status-table"><thead><tr><th>معامله</th><th>تاریخ فروش</th><th class="num">مانده زمان فروش</th><th class="num">درصد سهم</th><th class="num">سود/زیان شریک</th></tr></thead><tbody>' +
+            deals.map(function (d) {
+              return '<tr><td><b>' + esc(d.title) + '</b></td><td><bdi dir="ltr">' + esc(toFa(d.sale_date || '—')) + '</bdi></td><td class="num">' + esc(fmtInt(d.balance_at_finalization)) + '</td><td class="num">' + esc(fmtPct(d.share_pct)) + '</td><td class="num"><b class="' + (d.allocated_pl > 0 ? 'is-pos' : (d.allocated_pl < 0 ? 'is-neg' : '')) + '"><bdi dir="ltr">' + esc(fmtSigned(d.allocated_pl)) + '</bdi></b></td></tr>';
+            }).join('') + '</tbody></table></div>'
+          : '<p class="inv-hint" style="margin:0">هنوز معامله نهایی‌شده‌ای ثبت نشده است.</p>') +
+        (activeShares.length
+          ? '<div class="inv-section-head" style="margin-top:16px"><h2>سهم تحقق‌نیافته در دارایی‌های فعال (جدا از سود تحقق‌یافته)</h2></div>' +
+            '<div class="inv-table-scroll"><table class="inv-status-table"><thead><tr><th>دارایی فعال</th><th class="num">بهای تمام‌شده</th><th class="num">ارزش تخمینی</th><th class="num">سهم فعلی</th><th class="num">سود/زیان تحقق‌نیافته شریک</th></tr></thead><tbody>' +
+            activeShares.map(function (a) {
+              return '<tr><td><b>' + esc(a.title) + '</b></td><td class="num">' + esc(fmtInt(a.cost_basis)) + '</td><td class="num">' + esc(fmtInt(a.estimated_value)) + '</td><td class="num">' + esc(fmtPct(a.partner_share_pct)) + '</td><td class="num"><bdi dir="ltr">' + esc(fmtSigned(a.partner_unrealized_pl)) + '</bdi></td></tr>';
+            }).join('') + '</tbody></table></div>'
+          : '') +
+      '</section>' +
+
+      '<section class="inv-section-card" aria-label="وضعیت و پرداخت‌های تسویه">' +
+        '<div class="inv-section-head"><h2>جزئیات تسویه حساب شریک</h2><button type="button" class="inv-btn inv-btn-ghost inv-btn-sm" data-inv-action="open-settlement-partner" data-slot="' + slot + '">ثبت پرداخت تسویه</button></div>' +
+        '<div class="inv-formula-box">' +
+          '<div class="inv-formula-item"><span>آورده خالص</span><b>' + esc(fmtInt(p.net_contribution)) + '</b></div>' +
+          '<div class="inv-formula-item"><span>+ هزینه قابل بازپرداخت</span><b>' + esc(fmtInt(p.reimbursable_owed)) + '</b></div>' +
+          '<div class="inv-formula-item"><span>+ سود/زیان تحقق‌یافته</span><b><bdi dir="ltr">' + esc(fmtSigned(p.allocated_realized_pl)) + '</bdi></b></div>' +
+          '<div class="inv-formula-item"><span>= حق‌السهم ناخالص</span><b>' + esc(fmtInt(p.gross_entitlement)) + '</b></div>' +
+          '<div class="inv-formula-item"><span>− خالص تسویه‌شده</span><b>' + esc(fmtInt(p.net_settled)) + '</b></div>' +
+          '<div class="inv-formula-item"><span>= مانده تسویه</span><b class="' + settleCls + '"><bdi dir="ltr">' + esc(fmtSigned(p.settlement_balance)) + '</bdi></b></div>' +
+        '</div>' +
+        (pPays.length
+          ? '<div class="inv-txn-list">' + pPays.map(function (pay) {
+              return renderLedgerItemRow({
+                id: pay.id,
+                source: 'settlement',
+                kind: pay.direction === 'from_partner' ? 'settlement_from_partner' : 'settlement_to_partner',
+                partner_slot: pay.partner_slot,
+                partner_name: p.display_name,
+                amount: pay.amount,
+                signed_amount: pay.direction === 'from_partner' ? pay.amount : -pay.amount,
+                date: pay.payment_date,
+                note: pay.note
+              }, false);
+            }).join('') + '</div>'
+          : '<p class="inv-hint" style="margin:0">هنوز پرداخت تسویه‌ای برای این شریک ثبت نشده است.</p>') +
+      '</section>' +
+
+      '<section class="inv-section-card" aria-label="دفترکل تراکنش‌های شریک">' +
+        '<div class="inv-section-head"><h2>دفترکل تراکنش‌های ' + esc(p.display_name) + '</h2><button type="button" class="inv-btn inv-btn-primary inv-btn-sm" data-inv-action="open-ledger-partner" data-slot="' + slot + '">' + svg('plus') + ' ثبت تراکنش جدید</button></div>' +
+        (pLedger.length
+          ? '<div class="inv-txn-list">' + pLedger.map(function (e) { return renderLedgerItemRow(e, true); }).join('') + '</div>'
+          : '<p class="inv-hint" style="margin:0">تراکنشی برای این شریک در دفترکل ثبت نشده است.</p>') +
+      '</section>' +
+    '</div>';
+  }
+
   function renderListView() {
     var d = st.dashboard || { engaged_capital: 0, realized_profit: 0, active_count: 0, sold_count: 0, per_partner: [] };
     var totalSoldCost = st.assets.reduce(function (acc, a) {
@@ -7192,35 +7580,17 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
         '<div class="inv-header-start">' +
           '<button type="button" class="inv-btn inv-btn-back inv-btn-ghost" data-inv-action="exit-home" aria-label="بازگشت به خانه">' + svg('back') + '<span>بازگشت</span></button>' +
           '<div class="inv-header-title-wrap">' +
-            '<h1 class="inv-page-title">دارایی‌های سرمایه‌گذاری</h1>' +
-            '<span class="inv-page-sub">مدیریت ماشین، زمین، سرمایه شرکا و تسویه سود/زیان</span>' +
+            '<h1 class="inv-page-title">صندوق سرمایه‌گذاری و دارایی‌ها</h1>' +
+            '<span class="inv-page-sub">داشبورد شرکا، دفترکل تغییرناپذیر، تسویه و مدیریت دارایی‌ها</span>' +
           '</div>' +
         '</div>' +
         '<div class="inv-header-actions">' +
+          '<button type="button" class="inv-btn inv-btn-ghost" data-inv-action="open-ledger">' + svg('plus') + ' تراکنش صندوق</button>' +
           '<button type="button" class="inv-btn inv-btn-primary" data-inv-action="open-create">' + svg('plus') + ' دارایی جدید</button>' +
         '</div>' +
       '</div>' +
 
-      '<section class="inv-summary" aria-label="خلاصه سرمایه‌گذاری">' +
-        '<div class="inv-summary-card ' + profitCls + '">' +
-          '<span class="inv-summary-label">سرمایه درگیر فعلی</span>' +
-          '<b class="inv-summary-engaged">' + esc(fmtInt(d.engaged_capital)) + ' <small>تومان</small></b>' +
-          '<span class="inv-summary-sub">' + esc(toFa(d.active_count)) + ' دارایی فعال</span>' +
-          '<div class="inv-summary-profit">' +
-            '<span class="inv-summary-label">سود / زیان محقق‌شده</span>' +
-            '<b class="inv-summary-profit-val ' + (d.realized_profit > 0 ? 'is-profit' : (d.realized_profit < 0 ? 'is-loss' : '')) + '"><bdi dir="ltr">' + esc(fmtSigned(d.realized_profit)) + '</bdi> <small>تومان</small></b>' +
-            '<span class="inv-summary-sub">بازده کل: ' + esc(fmtPct(overallRoi)) + ' (' + esc(toFa(d.sold_count)) + ' فروش)</span>' +
-          '</div>' +
-        '</div>' +
-        '<div class="inv-card inv-kpi-partners">' +
-          '<span class="inv-kpi-label">وضعیت تفکیک‌شده شرکا (تومان)</span>' +
-          '<div class="inv-table-scroll inv-partner-table"><table class="inv-mini-table">' +
-            '<thead><tr><th>شریک</th><th class="num">سرمایه درگیر</th><th class="num">سود / زیان</th><th class="num">سهم تسویه</th></tr></thead>' +
-            '<tbody>' + partnerRows + '</tbody>' +
-          '</table></div>' +
-          partnerBlocksDashboard(d) +
-        '</div>' +
-      '</section>' +
+      renderFundDashboardSection() +
 
       '<section class="inv-toolbar" aria-label="جستجو و فیلتر دارایی‌ها">' +
         '<input type="search" class="inv-input" id="invSearchInput" value="' + esc(st.filters.q) + '" placeholder="جستجوی نام، مدل، پلاک، موقعیت، فروشنده یا یادداشت...">' +
@@ -7738,6 +8108,77 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
       return;
     }
 
+    if (st.modal.kind === 'ledger-form') {
+      var defSlot = Number(st.modal.partnerSlot || 1);
+      host.innerHTML = '<form class="inv-modal" data-inv-form="ledger" id="invLedgerForm_' + (++formSeq) + '" role="dialog" aria-modal="true">' +
+        '<div class="inv-modal-head"><h2>ثبت تراکنش در دفترکل صندوق</h2><button type="button" class="inv-btn inv-btn-icon inv-btn-ghost" data-inv-action="close-modal" aria-label="بستن">' + svg('close') + '</button></div>' +
+        '<div class="inv-modal-body"><div class="inv-form-grid">' +
+          '<div class="inv-field"><label class="inv-label" for="invLedgerSlot">شریک *</label><select class="inv-select" id="invLedgerSlot" name="partner_slot">' +
+            [1, 2, 3].map(function (s) { return '<option value="' + s + '"' + (s === defSlot ? ' selected' : '') + '>' + esc(pName(s)) + '</option>'; }).join('') +
+          '</select></div>' +
+          '<div class="inv-field"><label class="inv-label" for="invLedgerType">نوع تراکنش *</label><select class="inv-select" id="invLedgerType" name="entry_type">' +
+            '<option value="contribution">آورده سرمایه (افزایش سهم)</option>' +
+            '<option value="reimbursable_expense">هزینه قابل بازپرداخت (جدا از سرمایه)</option>' +
+            '<option value="reimbursable_repayment">بازپرداخت هزینه به شریک</option>' +
+            '<option value="withdrawal">برداشت سرمایه (کاهش سهم)</option>' +
+          '</select></div>' +
+          '<div class="inv-field"><label class="inv-label" for="invLedgerAmt">مبلغ (تومان) *</label><input type="text" inputmode="numeric" class="inv-input" id="invLedgerAmt" name="amount" required placeholder="مثلاً ۱۵۰٬۰۰۰٬۰۰۰"></div>' +
+          '<div class="inv-field"><label class="inv-label" for="invLedgerDate">تاریخ (شمسی) *</label><input type="text" dir="ltr" class="inv-input" id="invLedgerDate" name="effective_date" required value="' + esc(getTodayJalali()) + '"></div>' +
+          '<div class="inv-field inv-field-full"><label class="inv-label" for="invLedgerNote">توضیحات</label><input type="text" class="inv-input" id="invLedgerNote" name="note" placeholder="مثلاً واریز مرحله دوم یا هزینه بیمه"></div>' +
+        '</div></div>' +
+        '<div class="inv-modal-foot"><button type="button" class="inv-btn inv-btn-ghost" data-inv-action="close-modal">انصراف</button><button type="submit" class="inv-btn inv-btn-primary">ثبت در دفترکل</button></div>' +
+      '</form>';
+      document.body.appendChild(host);
+      return;
+    }
+    if (st.modal.kind === 'settlement-form') {
+      var defSlotS = Number(st.modal.partnerSlot || 1);
+      host.innerHTML = '<form class="inv-modal" data-inv-form="settlement" id="invSettleForm_' + (++formSeq) + '" role="dialog" aria-modal="true">' +
+        '<div class="inv-modal-head"><h2>ثبت پرداخت تسویه حساب</h2><button type="button" class="inv-btn inv-btn-icon inv-btn-ghost" data-inv-action="close-modal" aria-label="بستن">' + svg('close') + '</button></div>' +
+        '<div class="inv-modal-body"><div class="inv-form-grid">' +
+          '<div class="inv-field"><label class="inv-label" for="invSettleSlot">شریک *</label><select class="inv-select" id="invSettleSlot" name="partner_slot">' +
+            [1, 2, 3].map(function (s) { return '<option value="' + s + '"' + (s === defSlotS ? ' selected' : '') + '>' + esc(pName(s)) + '</option>'; }).join('') +
+          '</select></div>' +
+          '<div class="inv-field"><label class="inv-label" for="invSettleDir">جهت پرداخت *</label><select class="inv-select" id="invSettleDir" name="direction">' +
+            '<option value="to_partner">پرداخت از صندوق به شریک</option>' +
+            '<option value="from_partner">دریافت از شریک به صندوق</option>' +
+          '</select></div>' +
+          '<div class="inv-field"><label class="inv-label" for="invSettleAmt">مبلغ تسویه (تومان) *</label><input type="text" inputmode="numeric" class="inv-input" id="invSettleAmt" name="amount" required placeholder="مثلاً ۵۰٬۰۰۰٬۰۰۰"></div>' +
+          '<div class="inv-field"><label class="inv-label" for="invSettleDate">تاریخ پرداخت (شمسی) *</label><input type="text" dir="ltr" class="inv-input" id="invSettleDate" name="payment_date" required value="' + esc(getTodayJalali()) + '"></div>' +
+          '<div class="inv-field inv-field-full"><label class="inv-label" for="invSettleNote">توضیحات</label><input type="text" class="inv-input" id="invSettleNote" name="note" placeholder="مثلاً تسویه سود فروش خودرو"></div>' +
+        '</div></div>' +
+        '<div class="inv-modal-foot"><button type="button" class="inv-btn inv-btn-ghost" data-inv-action="close-modal">انصراف</button><button type="submit" class="inv-btn inv-btn-primary">ثبت پرداخت تسویه</button></div>' +
+      '</form>';
+      document.body.appendChild(host);
+      return;
+    }
+    if (st.modal.kind === 'fund-report') {
+      var rf = st.fund || {};
+      var rs = rf.summary || {};
+      var rps = rf.partners || [];
+      host.innerHTML = '<div class="inv-modal" role="dialog" aria-modal="true">' +
+        '<div class="inv-modal-head"><h2>گزارش صندوق مرکزی سرمایه‌گذاری</h2><button type="button" class="inv-btn inv-btn-icon inv-btn-ghost" data-inv-action="close-modal" aria-label="بستن">' + svg('close') + '</button></div>' +
+        '<div class="inv-modal-body">' +
+          '<div class="inv-formula-box">' +
+            '<div class="inv-formula-item"><span>مانده نقدی صندوق</span><b>' + esc(fmtInt(rs.fund_cash || 0)) + ' تومان</b></div>' +
+            '<div class="inv-formula-item"><span>کل سرمایه خالص</span><b>' + esc(fmtInt(rs.total_net_capital || 0)) + ' تومان</b></div>' +
+            '<div class="inv-formula-item"><span>ارزش دارایی‌های فعال</span><b>' + esc(fmtInt(rs.active_assets_value || 0)) + ' تومان</b></div>' +
+            '<div class="inv-formula-item"><span>سود/زیان تحقق‌یافته</span><b><bdi dir="ltr">' + esc(fmtSigned(rs.realized_pl || 0)) + '</bdi> تومان</b></div>' +
+            '<div class="inv-formula-item"><span>سود/زیان تحقق‌نیافته</span><b><bdi dir="ltr">' + esc(fmtSigned(rs.unrealized_pl || 0)) + '</bdi> تومان</b></div>' +
+            '<div class="inv-formula-item"><span>کل هزینه‌های قابل بازپرداخت</span><b>' + esc(fmtInt(rs.total_reimbursable_owed || 0)) + ' تومان</b></div>' +
+          '</div>' +
+          '<div class="inv-table-scroll"><table class="inv-status-table"><thead><tr><th>شریک</th><th class="num">آورده خالص</th><th class="num">قابل بازپرداخت</th><th class="num">سود تحقق‌یافته</th><th class="num">تسویه‌شده</th><th class="num">مانده تسویه</th></tr></thead><tbody>' +
+            rps.map(function (p) {
+              return '<tr><td><b>' + esc(p.display_name) + '</b> (' + esc(fmtPct(p.share_pct)) + ')</td><td class="num">' + esc(fmtInt(p.net_contribution)) + '</td><td class="num">' + esc(fmtInt(p.reimbursable_owed)) + '</td><td class="num"><bdi dir="ltr">' + esc(fmtSigned(p.allocated_realized_pl)) + '</bdi></td><td class="num">' + esc(fmtInt(p.net_settled)) + '</td><td class="num"><b><bdi dir="ltr">' + esc(fmtSigned(p.settlement_balance)) + '</bdi></b></td></tr>';
+            }).join('') +
+          '</tbody></table></div>' +
+        '</div>' +
+        '<div class="inv-modal-foot"><button type="button" class="inv-btn inv-btn-ghost" data-inv-action="print">' + svg('printer') + ' چاپ گزارش</button><button type="button" class="inv-btn inv-btn-primary" data-inv-action="close-modal">بستن</button></div>' +
+      '</div>';
+      document.body.appendChild(host);
+      return;
+    }
+
     var edit = st.modal.editAsset || null;
     var chosenType = st.modal.assetType || (edit ? edit.asset_type : 'car');
     var pickerHtml = ASSET_TYPES.map(function (t) {
@@ -7770,6 +8211,8 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
             '<input type="text" class="inv-input" id="invFormTitle" name="title" required value="' + esc(edit ? edit.title : '') + '" placeholder="مثلاً پژو ۲۰۷ پانوراما ۱۴۰۲ یا زمین ۵۰۰ متری"></div>' +
           '<div class="inv-field"><label class="inv-label" for="invFormPrice">قیمت خرید (تومان)</label>' +
             '<input type="text" inputmode="numeric" class="inv-input" id="invFormPrice" name="purchase_price" value="' + esc(edit && edit.purchase_price != null ? edit.purchase_price : '') + '" placeholder="مثلاً ۱٬۰۰۰٬۰۰۰٬۰۰۰"></div>' +
+          '<div class="inv-field"><label class="inv-label" for="invFormEstVal">ارزش تخمینی فعلی (تومان — اختیاری)</label>' +
+            '<input type="text" inputmode="numeric" class="inv-input" id="invFormEstVal" name="estimated_value" value="' + esc(edit && edit.meta && edit.meta.estimated_value != null ? edit.meta.estimated_value : '') + '" placeholder="برای محاسبه سود تحقق‌نیافته"></div>' +
           '<div class="inv-field"><label class="inv-label" for="invFormDate">تاریخ خرید (شمسی)</label>' +
             '<input type="text" dir="ltr" class="inv-input" id="invFormDate" name="purchase_date" value="' + esc(edit && edit.purchase_date ? edit.purchase_date : getTodayJalali()) + '"></div>' +
           '<div class="inv-field"><label class="inv-label" for="invFormSeller">فروشنده (اختیاری)</label>' +
@@ -7813,7 +8256,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     if (!st.open) return;
     var app = document.getElementById('app');
     if (!app) return;
-    app.innerHTML = st.view === 'detail' ? renderDetailView() : renderListView();
+    app.innerHTML = st.view === 'partner' ? renderPartnerView() : (st.view === 'detail' ? renderDetailView() : renderListView());
     renderModalOverlay();
     renderLightboxOverlay();
     ensureHomeCard();
@@ -7895,6 +8338,31 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     if (!st.loadedOnce) refreshAll(false);
   }
 
+  function openPartner(slot, pushHash) {
+    if (!isAdminSession()) return;
+    var s = Number(slot);
+    if (s !== 1 && s !== 2 && s !== 3) return;
+    st.open = true;
+    st.view = 'partner';
+    st.activePartnerSlot = s;
+    st.activeId = null;
+    st.partnerDetail = null;
+    var targetHash = '#investments/partner/' + s;
+    if (pushHash !== false && location.hash !== targetHash) {
+      try { history.pushState(null, '', targetHash); } catch (e) { location.hash = targetHash; }
+    }
+    renderView();
+    (async function () {
+      try {
+        if (!st.loadedOnce) await refreshAll(true);
+        st.partnerDetail = await api('/api/investments/partners/' + s);
+        if (st.open && st.view === 'partner' && st.activePartnerSlot === s) renderView();
+      } catch (err) {
+        notify(err.message || 'خطا در دریافت اطلاعات شریک', 'error');
+      }
+    })();
+  }
+
   function openDetail(assetId, pushHash) {
     if (!isAdminSession()) return;
     st.open = true;
@@ -7928,6 +8396,8 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     var h = location.hash || '';
     if (h === '#investments') {
       openList(false);
+    } else if (/^#investments\/partner\/([123])$/.test(h)) {
+      openPartner(Number(h.slice(-1)), false);
     } else if (h.indexOf('#investment/') === 0) {
       var id = decodeURIComponent(h.slice('#investment/'.length));
       if (id) openDetail(id, false);
@@ -7967,6 +8437,9 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     st.activeId = null;
     st.assets = [];
     st.dashboard = null;
+    st.fund = null;
+    st.partnerDetail = null;
+    st.activePartnerSlot = null;
     st.loadedOnce = false;
     st._prefetched = false;
     st.modal = null;
@@ -8171,6 +8644,45 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
       return;
     }
 
+    // Open dedicated partner page from donut slice, legend button, table row, or switcher
+    var partnerTrigger = target.closest('[data-inv-partner]');
+    if (partnerTrigger && st.open) {
+      var pSlot = Number(partnerTrigger.getAttribute('data-inv-partner'));
+      if (pSlot === 1 || pSlot === 2 || pSlot === 3) {
+        openPartner(pSlot, true);
+        return;
+      }
+    }
+
+    // Reversal entry in immutable ledger
+    var revBtn = target.closest('[data-inv-reverse]');
+    if (revBtn && st.open) {
+      var revId = revBtn.getAttribute('data-inv-reverse');
+      st.modal = {
+        kind: 'confirm',
+        title: 'ثبت سند برگشتی',
+        message: 'دفترکل تغییرناپذیر است و اسناد حذف نمی‌شوند. با تأیید، یک سند برگشتی معکوس ثبت می‌شود.',
+        confirmLabel: 'ثبت سند برگشتی',
+        danger: true,
+        onConfirm: async function () {
+          await api('/api/investments/ledger', {
+            method: 'POST',
+            body: {
+              entry_type: 'reversal',
+              reverses_entry_id: revId,
+              effective_date: getTodayJalali(),
+              note: 'سند برگشتی از داشبورد'
+            }
+          });
+          await refreshAll(true);
+          notify('سند برگشتی با موفقیت ثبت شد', 'ok');
+          renderView();
+        }
+      };
+      renderModalOverlay();
+      return;
+    }
+
     // Named actions
     var actEl = target.closest('[data-inv-action]');
     if (!actEl) return;
@@ -8179,6 +8691,11 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     else if (act === 'back-list') { openList(true); }
     else if (act === 'clear-filters') { st.filters = { q: '', type: 'all', status: 'all', partner: 'all' }; renderView(); }
     else if (act === 'open-create') { st.modal = { kind: 'asset-form', editAsset: null, assetType: 'car' }; renderModalOverlay(); }
+    else if (act === 'open-ledger') { st.modal = { kind: 'ledger-form', partnerSlot: 1 }; renderModalOverlay(); }
+    else if (act === 'open-ledger-partner') { st.modal = { kind: 'ledger-form', partnerSlot: Number(actEl.getAttribute('data-slot') || 1) }; renderModalOverlay(); }
+    else if (act === 'open-settlement') { st.modal = { kind: 'settlement-form', partnerSlot: 1 }; renderModalOverlay(); }
+    else if (act === 'open-settlement-partner') { st.modal = { kind: 'settlement-form', partnerSlot: Number(actEl.getAttribute('data-slot') || 1) }; renderModalOverlay(); }
+    else if (act === 'open-report') { st.modal = { kind: 'fund-report' }; renderModalOverlay(); }
     else if (act === 'open-edit') {
       var ea = getActiveAsset();
       if (ea && ea.status !== 'sold') { st.modal = { kind: 'asset-form', editAsset: ea, assetType: ea.asset_type }; renderModalOverlay(); }
@@ -8322,6 +8839,74 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     var fKind = form.getAttribute('data-inv-form');
     if (!fKind) return;
 
+    // 0a. Ledger Entry Submit
+    if (fKind === 'ledger') {
+      e.preventDefault();
+      var btnL = form.querySelector('button[type="submit"]');
+      if (btnL) btnL.disabled = true;
+      (async function () {
+        try {
+          var fdL = new FormData(form);
+          var amtL = parseAmountInput(fdL.get('amount'));
+          if (!Number.isFinite(amtL) || amtL <= 0) throw new Error('مبلغ تراکنش معتبر نیست');
+          await api('/api/investments/ledger', {
+            method: 'POST',
+            body: {
+              partner_slot: Number(fdL.get('partner_slot') || 1),
+              entry_type: String(fdL.get('entry_type') || 'contribution'),
+              amount: amtL,
+              effective_date: toEn(String(fdL.get('effective_date') || '').trim()) || getTodayJalali(),
+              note: String(fdL.get('note') || '').trim(),
+              idempotency_key: 'ui-ledger-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+            }
+          });
+          st.modal = null;
+          await refreshAll(true);
+          notify('تراکنش در دفترکل ثبت شد', 'ok');
+          renderView();
+        } catch (err) {
+          notify(err.message || 'خطا در ثبت تراکنش', 'error');
+        } finally {
+          if (btnL) btnL.disabled = false;
+        }
+      })();
+      return;
+    }
+
+    // 0b. Settlement Payment Submit
+    if (fKind === 'settlement') {
+      e.preventDefault();
+      var btnS = form.querySelector('button[type="submit"]');
+      if (btnS) btnS.disabled = true;
+      (async function () {
+        try {
+          var fdS = new FormData(form);
+          var amtS = parseAmountInput(fdS.get('amount'));
+          if (!Number.isFinite(amtS) || amtS <= 0) throw new Error('مبلغ تسویه معتبر نیست');
+          await api('/api/investments/settlements', {
+            method: 'POST',
+            body: {
+              partner_slot: Number(fdS.get('partner_slot') || 1),
+              direction: String(fdS.get('direction') || 'to_partner'),
+              amount: amtS,
+              payment_date: toEn(String(fdS.get('payment_date') || '').trim()) || getTodayJalali(),
+              note: String(fdS.get('note') || '').trim(),
+              idempotency_key: 'ui-settle-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+            }
+          });
+          st.modal = null;
+          await refreshAll(true);
+          notify('پرداخت تسویه ثبت شد', 'ok');
+          renderView();
+        } catch (err) {
+          notify(err.message || 'خطا در ثبت تسویه', 'error');
+        } finally {
+          if (btnS) btnS.disabled = false;
+        }
+      })();
+      return;
+    }
+
     // 1. Create / Edit Asset
     if (fKind === 'asset') {
       e.preventDefault();
@@ -8345,6 +8930,12 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
           }
           if (cfs.length) meta.custom_fields = cfs;
 
+          var rawEst = String(fd.get('estimated_value') || '').trim();
+          if (rawEst !== '') {
+            var estVal = parseAmountInput(rawEst);
+            if (!Number.isFinite(estVal) || estVal < 0) throw new Error('ارزش تخمینی فعلی معتبر نیست');
+            meta.estimated_value = estVal;
+          }
           var rawPrice = String(fd.get('purchase_price') || '').trim();
           var purchasePrice = rawPrice === '' ? null : parseAmountInput(rawPrice);
           if (rawPrice !== '' && !Number.isFinite(purchasePrice)) throw new Error('قیمت خرید معتبر نیست');

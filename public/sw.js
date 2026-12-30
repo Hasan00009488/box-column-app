@@ -8,7 +8,7 @@
 // API/financial data is never cached here (offline data is kept explicitly by
 // app.js in IndexedDB and cleared on logout).
 // Bump VERSION with every shell change and keep the ?v= query in index.html in sync.
-const VERSION = '80';
+const VERSION = '81';
 const CACHE = 'box-shell-v' + VERSION;
 const SHELL = [
   '/',
