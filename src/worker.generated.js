@@ -73,7 +73,7 @@ var SESSION_TOUCH_MS = 5 * 60 * 1e3;
 var SESSION_COOKIE = "__Host-box-session";
 // Preview channel: a server-side, per-session beta shell for the admin only.
 // The stable shell stays at version "79"; the preview overlay has its own version.
-var PREVIEW_VERSION = "79-preview.13";
+var PREVIEW_VERSION = "80-preview.1";
 var PREVIEW_ASSET_PREFIX = "/__preview/";
 var enc = new TextEncoder();
 function bytesToBase64Url(bytes) {
@@ -948,10 +948,7 @@ async function handleInvestmentsApi(request, env, url, user) {
   if (user.role !== "admin") {
     throw httpError("بخش مدیریت دارایی‌های سرمایه‌گذاری فعلاً فقط برای مدیر در دسترس است", 403, "ADMIN_ONLY");
   }
-  const pv = await previewContext(request, env);
-  if (!pv) {
-    throw httpError("بخش مدیریت دارایی‌های سرمایه‌گذاری فعلاً فقط در کانال نسخه آزمایشی فعال است", 403, "PREVIEW_REQUIRED");
-  }
+  // Promoted to stable in v80: admin-only, no preview channel required.
   if (request.method !== "GET" && request.method !== "HEAD") {
     requireSameOrigin(request, url, env);
   }
@@ -1461,7 +1458,7 @@ async function previewStateFor(env, user, sessionId) {
       enabled = false;
     }
   }
-  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "79", stableVersion: "79", previewVersion: PREVIEW_VERSION };
+  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "80", stableVersion: "80", previewVersion: PREVIEW_VERSION };
 }
 __name(previewStateFor, "previewStateFor");
 // Injected only into HTML served to an admin preview session: the preview
@@ -1470,7 +1467,7 @@ __name(previewStateFor, "previewStateFor");
 // requested with the preview version too so every preview deploy reaches the
 // admin session fresh without changing the stable shell for anyone else.
 function injectPreviewShell(html) {
-  let out = String(html).replace(/\?v=79\b/g, "?v=" + PREVIEW_VERSION);
+  let out = String(html).replace(/\?v=80\b/g, "?v=" + PREVIEW_VERSION);
   // Inline guard: if a cached preview shell is shown after this session left the
   // preview channel, /__preview/preview.js is 403 and cannot recover the page.
   // This inline check asks the server and, when the session is back on stable,
@@ -5827,7 +5824,7 @@ var worker_default = {
         // on; everyone else always gets the stable version.
         const pv = await previewContext(request, env);
         if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });
-        return json({ version: "79", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });
+        return json({ version: "80", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });
       }
       if (url.pathname === "/api/auth/status" && request.method === "GET") {
         const needsSetup = await setupRequired(env);
@@ -6012,7 +6009,7 @@ var worker_default = {
         }
         await event(env, actor, enabled ? "preview.channel.on" : "preview.channel.off", "").catch(() => {
         });
-        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "79", stableVersion: "79", previewVersion: PREVIEW_VERSION } });
+        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "80", stableVersion: "80", previewVersion: PREVIEW_VERSION } });
       }
       const { user, sessionId } = await sessionUser(request, env);
       const email = user.email;

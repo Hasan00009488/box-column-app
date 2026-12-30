@@ -3,6 +3,7 @@
 // memory-only state, BigInt Largest Remainder math matching backend.
 (function () {
   'use strict';
+  if (window.__rasinInvestments) return;
 
   if (typeof document === 'undefined' || !document.documentElement) return;
   if (document.documentElement.getAttribute('data-channel') !== 'preview') return;

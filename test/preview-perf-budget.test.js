@@ -210,7 +210,7 @@ test('performance budget: progressive rendering bounds 500-row list and loads ba
 
 test('app.js preview-only hooks keep stable channel untouched while bounding preview expenses list', async () => {
   const app = await readFile('public/app.js', 'utf8');
-  assert.ok(app.includes('IS_PREVIEW_SHELL?(window.__pvExpenseLimit||30):fullList.length'));
-  assert.ok(app.includes('IS_PREVIEW_SHELL&&window.__pvHooks&&window.__pvHooks.tryPartialRender'));
+  assert.ok(app.includes('const expLim=(window.__pvExpenseLimit||30);'));
+  assert.ok(app.includes('window.__pvHooks&&window.__pvHooks.tryPartialRender'));
   assert.ok(app.includes('data-pv-more="expenses"'));
 });

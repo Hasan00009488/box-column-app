@@ -243,5 +243,5 @@ test('Scenario 5: Service Worker controllerchange reloads at most once and safeR
 
 test('Scenario 6: /api/app-version uses fetchTimeout in preview mode without altering stable mode', async () => {
   const app = await readFile('public/app.js', 'utf8');
-  assert.ok(app.includes("IS_PREVIEW_SHELL?await fetchTimeout('/api/app-version',{cache:'no-store',headers:{'x-box-app':'1'}},8000):await fetch('/api/app-version'"));
+  assert.ok(app.includes("await fetchTimeout('/api/app-version',{cache:'no-store',headers:{'x-box-app':'1'}},8000)"));
 });

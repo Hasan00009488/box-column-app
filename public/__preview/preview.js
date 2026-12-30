@@ -10,6 +10,7 @@
 //           double-submit prevention, safe storage fallback, SW conflict guard.
 (function(){
   'use strict';
+  if(window.__rasinStableV80Loaded) return;
 
   try{
     var meta=document.querySelector('meta[name="rasin-preview-version"]');

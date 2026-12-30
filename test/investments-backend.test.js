@@ -106,11 +106,11 @@ test('A1-A3: strict admin + preview gate, headers, CSRF, stable /api/state & sw.
     assert.match(r.headers.get('vary') || '', /cookie/i);
   }
 
-  // Admin WITHOUT preview channel -> 403 PREVIEW_REQUIRED
+  // Admin WITHOUT preview channel -> 200 on stable (promoted in v80, admin-only with private no-store)
   const adminNoPv = await call(worker, env, '/api/investments', { cookie: adminCookie });
-  assert.equal(adminNoPv.status, 403);
+  assert.equal(adminNoPv.status, 200);
   const noPvBody = await adminNoPv.json();
-  assert.equal(noPvBody.code, 'PREVIEW_REQUIRED');
+  assert.equal(noPvBody.ok, true);
   assert.match(adminNoPv.headers.get('cache-control') || '', /private.*no-store/i);
 
   // Enable preview channel -> 200

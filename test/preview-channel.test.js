@@ -16,7 +16,7 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
   const previewCss = await readFile('public/__preview/preview.css', 'utf8');
 
   // Server-side state: one row per preview session, only valid for an active admin session.
-  assert.match(worker, /var PREVIEW_VERSION = "79-preview\.\d+";/);
+  assert.match(worker, /var PREVIEW_VERSION = "80-preview\.\d+";/);
   assert.match(worker, /var PREVIEW_ASSET_PREFIX = "\/__preview\/";/);
   assert.match(worker, /CREATE TABLE IF NOT EXISTS preview_sessions \(session_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, enabled_at INTEGER NOT NULL\)/);
   assert.match(worker, /async function previewContext\(request, env\)/);
@@ -43,7 +43,7 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
   // Version endpoint: preview version ONLY for the preview admin session; the
   // stable version (and channel "stable") for everyone else, always.
   assert.ok(worker.includes('if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });'));
-  assert.ok(worker.includes('return json({ version: "79", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });'));
+  assert.ok(worker.includes('return json({ version: "80", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });'));
 
   // State tells admins whether the channel is available/enabled; non-admins
   // only ever hear "stable" (no preview version leaks to them).
@@ -86,7 +86,7 @@ test('stable shell version stays in sync and preview overlay uses its own versio
   const index = await readFile('public/index.html', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const v = sw.match(/const VERSION = '(\d+)'/)[1];
-  assert.equal(v, '79');
+  assert.equal(v, '80');
   assert.match(app, new RegExp(`APP_SHELL_VERSION='${v}'`));
   assert.ok(index.includes(`app.js?v=${v}`));
   assert.ok(index.includes(`styles.css?v=${v}`));
