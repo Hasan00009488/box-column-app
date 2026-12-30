@@ -21,7 +21,7 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
   assert.match(worker, /CREATE TABLE IF NOT EXISTS preview_sessions \(session_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, enabled_at INTEGER NOT NULL\)/);
   assert.match(worker, /async function previewContext\(request, env\)/);
   assert.ok(worker.includes('FROM preview_sessions p JOIN sessions s ON s.id=p.session_id JOIN users u ON u.id=s.user_id'));
-  assert.ok(worker.includes('if (!row || !row.is_active || row.role !== "admin" || row.must_change_password || row.expires_at <= t || (t - row.last_seen_at) > SESSION_IDLE_MS) return null;'));
+  assert.ok(worker.includes('if (!row || !(Number(row.preview_enabled_at) > PREVIEW_V80_CUTOFF) || !row.is_active || row.role !== "admin" || row.must_change_password || row.expires_at <= t || (t - row.last_seen_at) > SESSION_IDLE_MS) return null;'));
 
   // Preview files under /__preview/ are refused (403) unless the request carries
   // the admin session that turned the preview channel on.

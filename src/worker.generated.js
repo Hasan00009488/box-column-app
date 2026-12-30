@@ -1418,6 +1418,9 @@ __name(touchUserLastSeen, "touchUserLastSeen");
 // Preview channel storage: one row per session that turned the preview channel on.
 // A row only counts while that session is an active admin session, so a
 // non-admin account can never reach the preview shell or its files.
+// Preview opt-ins from before stable v80 no longer apply. Keep the old rows
+// without deleting data; an admin can still explicitly enable future previews.
+var PREVIEW_V80_CUTOFF = 1798600033623;
 let previewTableReady = false;
 async function ensurePreviewSessionsTable(env) {
   if (previewTableReady) return;
@@ -1434,11 +1437,11 @@ async function previewContext(request, env) {
     if (!token) return null;
     await ensurePreviewSessionsTable(env);
     const sessionId = await sha256Base64Url(token);
-    const row = await env.DB.prepare(`SELECT p.session_id AS preview_session, u.id AS user_id, u.role, u.is_active, u.must_change_password, s.expires_at, s.last_seen_at
+    const row = await env.DB.prepare(`SELECT p.session_id AS preview_session, p.enabled_at AS preview_enabled_at, u.id AS user_id, u.role, u.is_active, u.must_change_password, s.expires_at, s.last_seen_at
       FROM preview_sessions p JOIN sessions s ON s.id=p.session_id JOIN users u ON u.id=s.user_id
       WHERE p.session_id=?`).bind(sessionId).first();
     const t = now();
-    if (!row || !row.is_active || row.role !== "admin" || row.must_change_password || row.expires_at <= t || (t - row.last_seen_at) > SESSION_IDLE_MS) return null;
+    if (!row || !(Number(row.preview_enabled_at) > PREVIEW_V80_CUTOFF) || !row.is_active || row.role !== "admin" || row.must_change_password || row.expires_at <= t || (t - row.last_seen_at) > SESSION_IDLE_MS) return null;
     return { userId: row.user_id, sessionId };
   } catch {
     return null;
@@ -1453,7 +1456,8 @@ async function previewStateFor(env, user, sessionId) {
   if (sessionId) {
     try {
       await ensurePreviewSessionsTable(env);
-      enabled = !!(await env.DB.prepare("SELECT session_id FROM preview_sessions WHERE session_id=?").bind(sessionId).first());
+      const previewRow = await env.DB.prepare("SELECT session_id, enabled_at FROM preview_sessions WHERE session_id=?").bind(sessionId).first();
+      enabled = !!(previewRow && Number(previewRow.enabled_at) > PREVIEW_V80_CUTOFF);
     } catch {
       enabled = false;
     }

@@ -157,6 +157,40 @@ test('preview channel runtime: sessions, 403s, headers and toggle', async () => 
   const editorDuringState = await (await call(worker, env, '/api/state', { cookie: editorCookie })).json();
   assert.equal(editorDuringState.previewChannel.channel, 'stable');
 
+  // A preview opt-in left over from before the v80 promotion returns to stable.
+  const workerSource = await readFile(path.join(root, 'src', 'worker.generated.js'), 'utf8');
+  const cutoff = Number(workerSource.match(/var PREVIEW_V80_CUTOFF = (\d+);/)[1]);
+  assert.ok(cutoff > 0);
+  db.prepare('UPDATE preview_sessions SET enabled_at=?').run(cutoff - 1);
+  for (const pathname of ['/', '/index.html']) {
+    const legacyHome = await call(worker, env, pathname, { cookie: adminCookie });
+    assert.equal(legacyHome.status, 200);
+    assert.notEqual(legacyHome.headers.get('x-rasin-channel'), 'preview');
+    const legacyHtml = await legacyHome.text();
+    assert.match(legacyHtml, /data-ui="v80"/);
+    assert.equal(legacyHtml.includes('/__preview/'), false);
+    assert.equal(legacyHtml.includes('rasin-channel'), false);
+  }
+  const legacyVersion = await (await call(worker, env, '/api/app-version', { cookie: adminCookie })).json();
+  assert.equal(legacyVersion.channel, 'stable');
+  assert.equal(legacyVersion.version, '80');
+  const legacyStateRes = await call(worker, env, '/api/state', { cookie: adminCookie });
+  assert.equal(legacyStateRes.status, 200);
+  const legacyState = await legacyStateRes.json();
+  assert.equal(legacyState.previewChannel.enabled, false);
+  assert.equal(legacyState.previewChannel.channel, 'stable');
+  assert.equal(legacyState.previewChannel.available, true);
+  assert.equal((await call(worker, env, '/__preview/preview.js', { cookie: adminCookie })).status, 403);
+  assert.equal((await call(worker, env, '/api/investments', { cookie: adminCookie })).status, 200);
+  assert.equal((await call(worker, env, '/api/investments', { cookie: editorCookie })).status, 403);
+  assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM preview_sessions').get().n), 1, 'old preview rows are retained');
+
+  // The admin can explicitly opt in again for future previews.
+  const again = await call(worker, env, '/api/preview-channel', { method: 'POST', cookie: adminCookie, body: { enabled: true } });
+  assert.equal(again.status, 200, await again.clone().text());
+  const againVersion = await (await call(worker, env, '/api/app-version', { cookie: adminCookie })).json();
+  assert.equal(againVersion.channel, 'preview');
+
   const off = await call(worker, env, '/api/preview-channel', { method: 'POST', cookie: adminCookie, body: { enabled: false } });
   assert.equal(off.status, 200, await off.clone().text());
   const offHome = await call(worker, env, '/', { cookie: adminCookie });
