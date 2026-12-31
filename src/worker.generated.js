@@ -4104,6 +4104,8 @@ async function getExternalBackupStatus(env) {
   return {
     enabled,
     storage: "Workers KV (رایگان، بدون کارت بانکی)",
+    photo_blob_backend: typeof photoBlobBackend === "function" ? photoBlobBackend(env) : "kv",
+    photo_blob_r2_bound: typeof backupBlobR2Bound === "function" ? backupBlobR2Bound(env) : false,
     schedule: "هر شب ساعت ۰۰:۱۵ تهران",
     status: !enabled ? "not_enabled" : (row?.last_status || "never_run"),
     last_run_at: row?.last_run_at ?? null,
@@ -4121,7 +4123,48 @@ async function sha256HexBytes(bytes) {
 }
 __name(sha256HexBytes, "sha256HexBytes");
 var PHOTO_BLOB_PREFIX = "photos/sha256/";
-// External payload v4: photo binaries are stored ONCE in KV as immutable
+// --- Photo-blob storage backend (R2 migration preparation, item 11) ---
+// Default is the current behaviour: blobs live in BACKUP_KV. R2 becomes the
+// write/read backend ONLY when env.PHOTO_BLOB_BACKEND === "r2" AND the
+// BACKUP_PHOTOS_R2 binding is actually bound; a missing binding always
+// falls back to KV, so deploying this code without R2 changes nothing.
+// In "r2" mode reads are dual: R2 first, then the KV copy, for the whole
+// transition window until every KV blob has been copied and verified.
+// See BACKUP_R2_MIGRATION.md. No blob is ever removed by these helpers.
+var PHOTO_BLOB_BACKEND_KV = "kv";
+var PHOTO_BLOB_BACKEND_R2 = "r2";
+function photoBlobBackend(env) {
+  const raw = String((env && env.PHOTO_BLOB_BACKEND) || PHOTO_BLOB_BACKEND_KV).trim().toLowerCase();
+  if (raw !== PHOTO_BLOB_BACKEND_R2) return PHOTO_BLOB_BACKEND_KV;
+  return backupBlobR2Bound(env) ? PHOTO_BLOB_BACKEND_R2 : PHOTO_BLOB_BACKEND_KV;
+}
+__name(photoBlobBackend, "photoBlobBackend");
+function backupBlobR2Bound(env) {
+  return !!(env && env.BACKUP_PHOTOS_R2 && typeof env.BACKUP_PHOTOS_R2.get === "function" && typeof env.BACKUP_PHOTOS_R2.put === "function");
+}
+__name(backupBlobR2Bound, "backupBlobR2Bound");
+async function getPhotoBlobBytes(env, key) {
+  if (photoBlobBackend(env) === PHOTO_BLOB_BACKEND_R2) {
+    const obj = await env.BACKUP_PHOTOS_R2.get(key);
+    if (obj) return new Uint8Array(await obj.arrayBuffer());
+    if (!env.BACKUP_KV) return null;
+    const existing = await env.BACKUP_KV.get(key, { type: "arrayBuffer" });
+    return existing ? new Uint8Array(existing) : null;
+  }
+  if (!env.BACKUP_KV) throw new Error("ذخیره بلاب عکس پشتیبان در دسترس نیست: بایندینگ BACKUP_KV لازم است");
+  const existing = await env.BACKUP_KV.get(key, { type: "arrayBuffer" });
+  return existing ? new Uint8Array(existing) : null;
+}
+__name(getPhotoBlobBytes, "getPhotoBlobBytes");
+async function putPhotoBlobBytes(env, key, bytes) {
+  if (photoBlobBackend(env) === PHOTO_BLOB_BACKEND_R2) {
+    await env.BACKUP_PHOTOS_R2.put(key, bytes);
+    return;
+  }
+  await env.BACKUP_KV.put(key, bytes);
+}
+__name(putPhotoBlobBytes, "putPhotoBlobBytes");
+// External payload v4: photo binaries are stored ONCE in the blob store as immutable
 // content-addressed blobs (photos/sha256/<sha256-of-binary>) and payload rows
 // carry only blob_key/blob_sha256/blob_bytes. Daily (30 retained) and monthly
 // (12 retained) payloads therefore no longer repeat the whole photo corpus.
@@ -4131,7 +4174,7 @@ var PHOTO_BLOB_PREFIX = "photos/sha256/";
 // once. Blobs are never pruned by pruneExternalBackups (different prefix);
 // a blob whose D1 photo row was deleted becomes an orphan until a future GC.
 async function separatePhotoBlobs(env, photoLists) {
-  if (!env.BACKUP_KV) throw new Error("ذخیره بلاب عکس پشتیبان در دسترس نیست: بایندینگ BACKUP_KV لازم است");
+  if (!env.BACKUP_KV && photoBlobBackend(env) !== PHOTO_BLOB_BACKEND_R2) throw new Error("ذخیره بلاب عکس پشتیبان در دسترس نیست: بایندینگ BACKUP_KV لازم است");
   const bySha = new Map();
   let withData = 0, withoutData = 0;
   for (const list of photoLists) {
@@ -4154,8 +4197,8 @@ async function separatePhotoBlobs(env, photoLists) {
   let newBlobs = 0, newBlobBytes = 0;
   for (const [sha, bytes] of bySha) {
     const key = PHOTO_BLOB_PREFIX + sha;
-    const existing = await env.BACKUP_KV.get(key, { type: "arrayBuffer" });
-    if (!existing) { await env.BACKUP_KV.put(key, bytes); newBlobs++; newBlobBytes += bytes.byteLength; }
+    const existing = await getPhotoBlobBytes(env, key);
+    if (!existing) { await putPhotoBlobBytes(env, key, bytes); newBlobs++; newBlobBytes += bytes.byteLength; }
   }
   let blobBytes = 0;
   for (const bytes of bySha.values()) blobBytes += bytes.byteLength;
@@ -4262,9 +4305,8 @@ async function readExternalBackup(env, baseKey) {
       const blobSha = row.blob_sha256;
       delete row.blob_sha256; delete row.blob_key; delete row.blob_bytes;
       if (row.data_base64 || !blobKey) continue;
-      const blob = await env.BACKUP_KV.get(blobKey, { type: "arrayBuffer" });
-      if (!blob) throw new Error("بلاب عکس پشتیبان پیدا نشد: " + blobKey);
-      const bytes = new Uint8Array(blob);
+      const bytes = await getPhotoBlobBytes(env, blobKey);
+      if (!bytes) throw new Error("بلاب عکس پشتیبان پیدا نشد: " + blobKey);
       if (blobSha) {
         const sha = await sha256HexBytes(bytes);
         if (sha !== blobSha) throw new Error("هش بلاب عکس با بار پشتیبان نمی‌خواند: " + blobKey);

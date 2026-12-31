@@ -28,6 +28,17 @@ crons = ["45 20 * * *"] # 00:15 Asia/Tehran every night
 [[kv_namespaces]]
 binding = "BACKUP_KV"
 
+# --- Future R2 migration for backup photo blobs (prepared, NOT active) ---
+# Do NOT uncomment until the user has activated R2 in the Cloudflare
+# dashboard (that step and any payment method are theirs) and every KV
+# blob under photos/sha256/ has been copied to R2 and SHA-256-verified.
+# See BACKUP_R2_MIGRATION.md. While PHOTO_BLOB_BACKEND is absent the
+# Worker keeps storing backup photo blobs in BACKUP_KV exactly as today.
+# [[r2_buckets]]
+# binding = "BACKUP_PHOTOS_R2"
+# bucket_name = "rasin-backup-photos"
+# PHOTO_BLOB_BACKEND = "r2"   (set only at switch-over, after the copy)
+
 [[d1_databases]]
 binding = "DB"
 database_name = "box-column-db"

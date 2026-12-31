@@ -166,7 +166,11 @@ test('wiring: cron + KV binding without id or R2, primary-owner gate, scheduled 
   const wrangler = await readFile('wrangler.toml', 'utf8');
   assert.match(wrangler, /\[triggers\]\s*\ncrons = \["45 20 \* \* \*"\]/);
   assert.match(wrangler, /\[\[kv_namespaces\]\]\s*\nbinding = "BACKUP_KV"/);
-  assert.doesNotMatch(wrangler, /r2_buckets|BACKUP_R2|box-column-backups|ACCOUNT_ID|API_TOKEN/);
+  // No ACTIVE R2 binding may ship (commented future-migration guidance in
+  // wrangler.toml is inert text and stays allowed; see BACKUP_R2_MIGRATION.md).
+  assert.doesNotMatch(wrangler, /^\[\[r2_buckets\]\]/m);
+  assert.doesNotMatch(wrangler, /^binding\s*=\s*"[^"]*_R2"/m);
+  assert.doesNotMatch(wrangler, /box-column-backups|ACCOUNT_ID|API_TOKEN/);
   assert.doesNotMatch(worker, /env\.BACKUP_R2/);
   // Status only for the primary owner in the API payload.
   assert.match(worker, /const externalBackup = isPrimaryOwner\(user, env\) \? await getExternalBackupStatus\(env\) : void 0;/);
