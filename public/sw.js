@@ -1,5 +1,6 @@
 // App-shell service worker (v23): the cached shell is served FIRST for every
 // navigation (instant open, online or offline) and refreshed in the background
+// column-only access shell refresh
 // (stale-while-revalidate). v19 waited up to 6s for the network on every open,
 // which on a slow/flaky mobile connection left the app on a blank/loading screen.
 // Cached navigations are always re-created as plain 200 responses, because

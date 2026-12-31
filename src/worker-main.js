@@ -37,12 +37,80 @@ function publicUser(u, env) {
     role: u.role,
     partner_slot: u.partner_slot,
     is_primary: env && isPrimaryOwner(u, env) ? 1 : 0,
+    // Column-only accounts (ثبت و ویرایش ستون): see column_editor_accounts.
+    column_only: u.column_only ? 1 : 0,
     is_active: u.is_active,
     must_change_password: u.must_change_password ? 1 : 0,
     has_password: u.password_hash ? 1 : 0
   };
 }
 __name(publicUser, "publicUser");
+
+// Column-only access: accounts listed in column_editor_accounts may ONLY
+// register and edit columns (plus the reads the column form/list needs).
+// Stored outside users.role so the users CHECK constraint and the sessions
+// foreign key stay untouched. The primary owner is never restricted.
+var columnEditorTableReady = false;
+async function ensureColumnEditorTable(env) {
+  if (columnEditorTableReady) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS column_editor_accounts (user_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL)").run();
+  columnEditorTableReady = true;
+}
+__name(ensureColumnEditorTable, "ensureColumnEditorTable");
+async function isColumnOnlyUser(env, user) {
+  if (!user || !user.id || isPrimaryOwner(user, env)) return false;
+  try {
+    await ensureColumnEditorTable(env);
+    const row = await env.DB.prepare("SELECT 1 x FROM column_editor_accounts WHERE user_id=?").bind(user.id).first();
+    return !!row;
+  } catch (e) {
+    return false;
+  }
+}
+__name(isColumnOnlyUser, "isColumnOnlyUser");
+async function markColumnOnly(env, user) {
+  if (user) user.column_only = (await isColumnOnlyUser(env, user)) ? 1 : 0;
+  return user;
+}
+__name(markColumnOnly, "markColumnOnly");
+var COLUMN_ONLY_ACTIONS = /* @__PURE__ */ new Set(["column.create", "column.update", "column.status"]);
+function columnOnlyApiAllowed(method, pathname) {
+  const m = String(method || "GET").toUpperCase();
+  const read = m === "GET" || m === "HEAD";
+  if (pathname === "/api/state" && read) return true;
+  if (pathname === "/api/action" && m === "POST") return true; // action type checked in doAction
+  if (pathname === "/api/app-version" && read) return true;
+  if (pathname.startsWith("/api/auth/")) return ["/api/auth/status", "/api/auth/logout", "/api/auth/change-password", "/api/auth/set-pin"].includes(pathname);
+  if (/^\/api\/columns\/[^/]+\/photos$/.test(pathname) && m === "POST") return true;
+  if (/^\/api\/column-photos\/[^/]+$/.test(pathname) && read) return true;
+  if (pathname === "/api/push/status" && read) return true;
+  if (pathname === "/api/push/unsubscribe" && m === "POST") return true;
+  return false;
+}
+__name(columnOnlyApiAllowed, "columnOnlyApiAllowed");
+function restrictStateForColumnOnly(state) {
+  if (!state || typeof state !== "object") return state;
+  for (const k of ["payments", "payouts", "expenses", "attendance", "notes", "invoices", "backups", "events", "archivedProjects", "project_parts"]) {
+    if (k in state) state[k] = [];
+  }
+  if (state.full && typeof state.full === "object") {
+    for (const k of ["archivedProjects", "project_parts", "backups", "events"]) if (k in state.full) state.full[k] = [];
+  }
+  if (state.changed && typeof state.changed === "object") {
+    for (const k of ["payments", "payouts", "expenses", "attendance", "notes", "invoices"]) if (k in state.changed) state.changed[k] = [];
+  }
+  if (state.deleted && typeof state.deleted === "object") {
+    for (const k of ["payments", "payouts", "expenses", "attendance", "notes", "invoices"]) if (k in state.deleted) state.deleted[k] = [];
+  }
+  delete state.externalBackup;
+  delete state.backupHealth;
+  delete state.activeSessions;
+  if (state.summary) state.summary = { totalAmount: 0, totalGrams: 0, shares: [0, 0, 0] };
+  if (Array.isArray(state.users)) state.users = state.users.map((u) => ({ id: u.id, display_name: u.display_name, role: u.role, partner_slot: u.partner_slot, email: "" }));
+  return state;
+}
+__name(restrictStateForColumnOnly, "restrictStateForColumnOnly");
+
 function adminEmail(env) {
   return normalizeUsername(env.ADMIN_EMAIL);
 }
@@ -80,7 +148,7 @@ async function sessionUser(request, env, { allowMustChange = false } = {}) {
         await env.DB.prepare("INSERT INTO users(id,email,display_name,role,partner_slot,is_active,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?)").bind(uid(), dev, env.ADMIN_NAME || "\u0645\u062F\u06CC\u0631", "admin", t, t).run();
         user2 = await env.DB.prepare("SELECT * FROM users WHERE email=?").bind(dev).first();
       }
-      if (user2?.is_active) return { user: user2, sessionId: null, dev: true };
+      if (user2?.is_active) { await markColumnOnly(env, user2); return { user: user2, sessionId: null, dev: true }; }
     }
   }
   const token = parseCookies(request.headers.get("cookie"))[SESSION_COOKIE];
@@ -102,6 +170,7 @@ async function sessionUser(request, env, { allowMustChange = false } = {}) {
     await touchUserLastSeen(env, row.id, t).catch(() => {});
   }
   const { session_id, expires_at, session_last_seen_at, ...user } = row;
+  await markColumnOnly(env, user);
   return { user, sessionId };
 }
 __name(sessionUser, "sessionUser");
@@ -4557,7 +4626,7 @@ function text(v, name) {
   return s;
 }
 __name(text, "text");
-async function getState(env, user, sessionId = null) {
+async function getStateRaw(env, user, sessionId = null) {
   await Promise.all([ensureUsernameColumn(env), ensurePinColumns(env), ensureLastSeenColumn(env), ensureColumnPhotosTable(env), ensureProjectPartsTable(env)]);
   const t = now();
   const [projectParts, users, projects, phases, priorities, columns, payments, payouts, expenses, attendance, notes, invoices, invoiceColumns, backups, events, sessionCounts, columnPhotosRows] = await Promise.all([
@@ -4620,6 +4689,11 @@ async function getState(env, user, sessionId = null) {
     events,
     summary: { totalAmount: total, totalGrams: columns.reduce((s, c) => s + c.weight_grams, 0), shares: splitShares(total) }
   };
+}
+__name(getStateRaw, "getStateRaw");
+async function getState(env, user, sessionId = null) {
+  const state = await getStateRaw(env, user, sessionId);
+  return user && user.column_only ? restrictStateForColumnOnly(state) : state;
 }
 __name(getState, "getState");
 // --- State delta (item 9): opt-in `GET /api/state?delta=1&since=<ms>&limit=<n>`.
@@ -4763,7 +4837,10 @@ function expectedCount(v) {
 }
 async function doAction(env, user, type, p, sessionId = null) {
   const t = now();
-  if (!EDITOR_ACTIONS.has(type)) requireRole(user, ["admin"]);
+  if (user && user.column_only) {
+    if (!COLUMN_ONLY_ACTIONS.has(type)) throw httpError("دسترسی این حساب فقط ثبت و ویرایش ستون است", 403, "COLUMN_ONLY");
+    requireRole(user, ["admin", "editor", "viewer"]);
+  } else if (!EDITOR_ACTIONS.has(type)) requireRole(user, ["admin"]);
   else requireRole(user, ["admin", "editor"]);
   const run = /* @__PURE__ */ __name((sql, ...b) => env.DB.prepare(sql).bind(...b).run(), "run");
   switch (type) {
@@ -5242,7 +5319,12 @@ async function doAction(env, user, type, p, sessionId = null) {
         throw e;
       }
       if (!nextActive) await run("DELETE FROM sessions WHERE user_id=?", p.id);
+      if (nextRole !== target.role) {
+        await ensureColumnEditorTable(env);
+        await run("DELETE FROM column_editor_accounts WHERE user_id=?", p.id);
+      }
       return {};
+
     }
     case "user.resetPassword": {
       const target = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(p.id).first();
@@ -8367,7 +8449,7 @@ var worker_default = {
         await clearLoginFailures(env, key);
         await event(env, user2, "auth.setup", "");
         const token = await createSession(env, user2.id);
-        return json({ ok: true, me: publicUser(user2, env) }, 200, { "set-cookie": sessionCookie(token) });
+        return json({ ok: true, me: publicUser(await markColumnOnly(env, user2), env) }, 200, { "set-cookie": sessionCookie(token) });
       }
       if (url.pathname === "/api/auth/login" && request.method === "POST") {
         requireSameOrigin(request, url, env);
@@ -8388,7 +8470,7 @@ var worker_default = {
         await clearUserLoginFailures(env, user2.id);
         await event(env, user2, "auth.login", "");
         const token = await createSession(env, user2.id);
-        return json({ ok: true, me: publicUser(user2, env) }, 200, { "set-cookie": sessionCookie(token) });
+        return json({ ok: true, me: publicUser(await markColumnOnly(env, user2), env) }, 200, { "set-cookie": sessionCookie(token) });
       }
       
       if (url.pathname === "/api/auth/login-pin" && request.method === "POST") {
@@ -8411,7 +8493,7 @@ var worker_default = {
         await clearPinFailures(env, user2.id);
         await event(env, user2, "auth.loginPin", "");
         const token = await createSession(env, user2.id);
-        return json({ ok: true, me: publicUser(user2, env) }, 200, { "set-cookie": sessionCookie(token) });
+        return json({ ok: true, me: publicUser(await markColumnOnly(env, user2), env) }, 200, { "set-cookie": sessionCookie(token) });
       }
       if (url.pathname === "/api/auth/set-pin" && request.method === "POST") {
         requireSameOrigin(request, url, env);
@@ -8429,13 +8511,14 @@ var worker_default = {
         await clearLoginFailures(env, pwKey);
         await event(env, user2, "auth.pinSet", "");
         const fresh = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(user2.id).first();
-        return json({ ok: true, me: publicUser(fresh, env) });
+        return json({ ok: true, me: publicUser(await markColumnOnly(env, fresh), env) });
       }
       if (url.pathname === "/api/auth/admin-set-pin" && request.method === "POST") {
         requireSameOrigin(request, url, env);
         await ensurePinColumns(env);
         const { user: actor } = await sessionUser(request, env);
         requireRole(actor, ["admin"]);
+        if (actor.column_only) throw httpError("دسترسی این حساب فقط ثبت و ویرایش ستون است", 403, "COLUMN_ONLY");
         const body = await readJson(request);
         const target = await env.DB.prepare("SELECT * FROM users WHERE id=?").bind(String(body.userId || "")).first();
         if (!target) throw httpError("کاربر پیدا نشد", 404);
@@ -8509,9 +8592,13 @@ var worker_default = {
       }
       const { user, sessionId } = await sessionUser(request, env);
       const email = user.email;
+      const columnOnly = !!user.column_only;
+      if (columnOnly && !columnOnlyApiAllowed(request.method, url.pathname)) {
+        throw httpError("دسترسی این حساب فقط ثبت و ویرایش ستون است", 403, "COLUMN_ONLY");
+      }
       if (url.pathname === "/api/state" && request.method === "GET") {
         const deltaState = await tryStateDelta(url, env, user, sessionId);
-        if (deltaState) return json(deltaState);
+        if (deltaState) return json(columnOnly && deltaState.delta ? restrictStateForColumnOnly(deltaState) : deltaState);
       }
       if (url.pathname === "/api/state" && request.method === "GET") return json(await getState(env, user, sessionId));
       if (url.pathname === "/api/investments" || url.pathname.startsWith("/api/investments/")) {
@@ -8553,7 +8640,8 @@ var worker_default = {
       const mColPhotoPost = /^\/api\/columns\/([^/]+)\/photos$/.exec(url.pathname);
       if (mColPhotoPost && request.method === "POST") {
         requireSameOrigin(request, url, env);
-        requireRole(user, ["admin", "editor"]);
+        if (user && user.column_only) requireRole(user, ["admin", "editor", "viewer"]);
+        else requireRole(user, ["admin", "editor"]);
         await ensureColumnPhotosTable(env);
         const columnId = decodeURIComponent(mColPhotoPost[1]);
         const col = await env.DB.prepare("SELECT id FROM box_columns WHERE id=? AND deleted_at IS NULL").bind(columnId).first();

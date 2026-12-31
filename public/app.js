@@ -1196,7 +1196,8 @@ const projectName=id=>findProject(id)?.name||'—';
 const phaseName=id=>S.phases.find(p=>p.id===id)?.name||'بدون فاز';
 const priorityName=id=>S.priorities.find(p=>p.id===id)?.name||'بدون اولویت';
 function payerLabel(p){if(p==='shared')return 'مشترک';if(p==='company')return 'شرکت';const m=/^partner([123])$/.exec(String(p||''));return m?partnerName(Number(m[1])):String(p||'—');}
-const canEdit=()=>['admin','editor'].includes(S.me.role);
+const columnOnly=()=>!!(S&&S.me&&Number(S.me.column_only)===1);
+const canEdit=()=>['admin','editor'].includes(S.me.role)||columnOnly();
 const isAdmin=()=>S.me.role==='admin';
 let toastTimer=null;
 function rsPrefersReducedMotion(){try{return !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch{return false;}}
@@ -1745,6 +1746,21 @@ window.togglePreviewChannel=async()=>{
   }
 };
 function nav(){
+  if(columnOnly()){
+    const el=$('#bottomNav');
+    const items=[['columns','ستون‌ها'],['register','ثبت']];
+    const sig='column-only';
+    if(sig!==_navSig||!el.children.length){
+      _navSig=sig;
+      el.innerHTML=items.map(([id,label])=>`<button data-nav-id="${id}" data-ui="click:go" data-ui-args="${esc(JSON.stringify([id]))}">${svgIcon(id,'nav-ic')}<span>${label}</span></button>`).join('')+`<button data-nav-id="logout" data-ui="click:logout">${svgIcon('xClose','nav-ic')}<span>خروج</span></button>`;
+    }
+    el.querySelectorAll('button[data-nav-id]').forEach(b=>{
+      const on=b.dataset.navId===page;
+      b.classList.toggle('active',on);
+      if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+    });
+    return;
+  }
   const rd=redesignOn();
   const items=rd?[['home','خانه'],['columns','ستون‌ها']]:[['home','خانه']];
   if(canEdit()) items.push(['register','ثبت']);
@@ -1780,6 +1796,7 @@ window.openInvestmentsSection=()=>{
   if(location.hash!=='#investments'){try{history.pushState(null,'','#investments');}catch{} location.hash='#investments';}
 };
 window.go=(p,push=true)=>{
+  if(columnOnly()&&!['columns','register'].includes(p)) p='columns';
   if(p!=='register')pendingColumnPhotos=[];
   page=p;
   if(push&&window.history&&history.pushState&&location.hash!=='#'+p){
@@ -1906,6 +1923,7 @@ function offlineQueueCard(){
 let lastRenderedHtml='',lastRenderedPage='',lastRenderedMain=null;
 function render(){
   syncOwnerLayout();
+  if(S&&columnOnly()&&!['columns','register'].includes(page)) page='columns';
   document.body.classList.toggle('rd',redesignOn());
   nav();
   const pages={home:homePage,register:registerPage,columns:columnsPage,projects:projectsPage,report:reportPage,calendar:calendarPage,expenses:expensesPage,attendance:attendancePage,invoices:invoicesPage,payments:paymentsPage,notes:notesPage,compare:comparePage,settings:settingsPage,support:supportPage};
@@ -2314,8 +2332,8 @@ window.openColsActionsSheet=()=>{
   const partsCount=(S.project_parts||[]).length;
   const item=(icon,label,fn,badge='')=>'<button type="button" class="sheet-item" data-ui="click:colsActionRun" data-ui-args="'+esc(JSON.stringify([fn]))+'">'+svgIcon(icon,'sheet-ic')+'<span>'+label+'</span>'+badge+'</button>';
   let items='';
-  if(canEdit()) items+=item('list','فهرست قطعات پروژه','parts','<span class="sheet-badge">'+fmt(partsCount)+'</span>');
-  if(canEdit()) items+=item('upload','ورود لیست قطعات از فایل','import');
+  if(canEdit()&&!columnOnly()) items+=item('list','فهرست قطعات پروژه','parts','<span class="sheet-badge">'+fmt(partsCount)+'</span>');
+  if(canEdit()&&!columnOnly()) items+=item('upload','ورود لیست قطعات از فایل','import');
   items+=item('download','خروجی CSV (اکسل)','csv');
   if(isAdmin()) items+=item('checkSquare',colSelectMode?'پایان انتخاب گروهی':'انتخاب و حذف گروهی','select');
   if(isAdmin()&&S.columns.some(c=>c.status==='assembled')) items+=item('undo','انتقال ستون‌های مونتاژ به فهرست قطعات','revert');
