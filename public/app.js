@@ -203,6 +203,7 @@ async function queueColumnPhotos(columnId,photos){
   const items=photos.map(ph=>({key:crypto.randomUUID(),columnId,mimeType:ph.mimeType,dataBase64:ph.dataBase64,name:ph.name||'photo.jpg',owner:S.me.email,queuedAt:Date.now()}));
   const q=[...photoQueue(),...items];
   if(!(await writeKVCommitted(PHOTO_QUEUE_KEY,JSON.stringify(q)))) return null;
+  requestBackgroundSync();
   return items;
 }
 let flushingPhotos=false;
@@ -223,6 +224,7 @@ async function flushPhotoQueue(){
     }
   }finally{ flushingPhotos=false; }
   if(uploaded) await load();
+  if(S&&myPhotoQueue().length&&!offlineMode) scheduleSyncRetry();
   return {uploaded,remaining:photoQueue().filter(i=>i.owner===S.me.email).length};
 }
 const myPendingQueue=()=>S?offlineQueue().filter(i=>i.owner===S.me.email):[];
@@ -305,8 +307,10 @@ function notifySwClearUserCaches(){
 }
 function clearOfflineAuthData(){
   // Explicit logout / expired session: remove cached data of this account from the device.
+  // The local-id map is kept while items are still queued: their creates may
+  // already be on the server, and dependents can only resolve after re-login.
   clearCachedState();
-  deleteKV(OFFLINE_IDMAP_KEY);
+  if(!offlineQueue().length) deleteKV(OFFLINE_IDMAP_KEY);
   try{localStorage.removeItem('lastColumn');}catch{}
   notifySwClearUserCaches();
 }
@@ -316,7 +320,26 @@ async function queueOfflineItem(type,payload,key,localId){
   if(localId)item.localId=localId;
   q.push(item);
   if(!(await writeKVCommitted(OFFLINE_QUEUE_KEY,JSON.stringify(q)))) return null;
+  requestBackgroundSync();
   return item;
+}
+// Ask the browser to wake the service worker when connectivity returns, so
+// queued items also sync when the app window is already closed (installed
+// PWA). Feature-detected: Android WebView may have no SyncManager at all, in
+// which case this is a no-op and the page resume triggers remain the path.
+async function requestBackgroundSync(){
+  try{
+    if(!('serviceWorker' in navigator)) return;
+    const reg=await navigator.serviceWorker.getRegistration('/');
+    if(!reg) return;
+    if('sync' in reg){ try{ await reg.sync.register('rasin-offline-sync'); }catch{} }
+    if('periodicSync' in reg){
+      try{
+        const st=navigator.permissions?await navigator.permissions.query({name:'periodic-background-sync'}):null;
+        if(!st||st.state==='granted') await reg.periodicSync.register('rasin-offline-periodic',{minInterval:12*60*60*1000});
+      }catch{}
+    }
+  }catch{}
 }
 function queueColumn(payload){ return queueOfflineItem('column.create',payload); }
 const pendingBadge=x=>x&&x._pending?' <span class="badge badge-pending">⏳ در صف ارسال</span>':'';
@@ -446,6 +469,24 @@ async function syncQueue(){
     catch{ break; } // network error: retryable, keep queued
     if(isRetryableOfflineStatus(r.status)){
       if(r.status===401)needsAuthReload=true;
+      if(r.status>=500){
+        const att=(Number(item._attempts)||0)+1;
+        if(att>=OFFLINE_SERVER_FAIL_LIMIT){
+          let d500={}; try{d500=await r.json();}catch{}
+          q=q.filter(i=>i.key!==item.key);
+          saveOfflineQueue([...offlineQueue().filter(i=>i.owner!==S.me.email),...q]);
+          const failed=offlineFailed();
+          const errMsg=d500?.error||('خطای سرور ('+r.status+')');
+          const {_attempts,...failItem}=item;
+          failed.unshift({...failItem,actionLabel:offlineActionLabel(item.type),summary:offlinePayloadSummary(item),error:errMsg,status:r.status,failedAt:Date.now()});
+          saveOfflineFailed(failed);
+          failedCount++;
+          toast(`${offlineActionLabel(item.type)} ارسال نشد: ${errMsg}`,'error');
+          continue;
+        }
+        item._attempts=att;
+        saveOfflineQueue([...offlineQueue().filter(i=>i.owner!==S.me.email),...q]);
+      }
       break; // transient/auth error: keep in queue for retry
     }
     let d; try{d=await r.json();}catch{ break; } // malformed/non-JSON response: keep queued
@@ -467,8 +508,30 @@ async function syncQueue(){
   }
   }finally{ syncing=false; }
   if(needsAuthReload){ await load(); return; }
-  if(sent){ toast(`${fmt(sent)} تغییر آفلاین همگام‌سازی شد`,'success'); await load(); await flushPhotoQueue(); return; }
+  if(sent){ syncRetryAttempts=0; clearSyncRetry(); toast(`${fmt(sent)} تغییر آفلاین همگام‌سازی شد`,'success'); await load(); await flushPhotoQueue(); return; }
   if(failedCount){ rebuildOfflineView(); render(); }
+  if(myPendingQueue().length) scheduleSyncRetry();
+}
+let syncRetryTimer=null, syncRetryAttempts=0;
+const OFFLINE_SERVER_FAIL_LIMIT=5;
+function clearSyncRetry(){ if(syncRetryTimer!=null){ clearTimeout(syncRetryTimer); syncRetryTimer=null; } }
+// After a retryable failure (network drop, timeout, 5xx) nothing else would
+// re-trigger the queue while the page stays open, so schedule the next
+// attempt with backoff. Resume triggers (visibility/focus/pageshow) cover
+// the case where the page was frozen or closed meanwhile.
+function scheduleSyncRetry(){
+  if(syncRetryTimer!=null||!S) return;
+  if(!myPendingQueue().length&&!myPhotoQueue().length) return;
+  const delay=Math.min(30000*Math.pow(2,syncRetryAttempts),300000);
+  syncRetryAttempts++;
+  syncRetryTimer=setTimeout(()=>{ syncRetryTimer=null; return retryPendingSync(); },delay);
+  requestBackgroundSync();
+}
+async function retryPendingSync(){
+  if(!S||document.hidden||navigator.onLine===false||syncing) return;
+  if(offlineMode){ await load(); }
+  else{ await syncQueue(); if(!offlineMode&&myPhotoQueue().length) await flushPhotoQueue(); }
+  if(myPendingQueue().length||myPhotoQueue().length) scheduleSyncRetry();
 }
 window.retryOfflineSync=async()=>{
   if(syncing)return;
@@ -880,16 +943,17 @@ window.deleteExistingFormPhoto=async(colId,photoId)=>{
 async function handleColumnPhotoFiles(files,editId){
   const list=Array.from(files||[]).filter(f=>f&&(!f.type||f.type.startsWith('image/')));
   if(!list.length)return;
-  if(editId&&(offlineMode||navigator.onLine===false)){
-    toast('آپلود عکس نیاز به اینترنت دارد','error');
-    return;
-  }
   toast(list.length>1?'در حال آماده‌سازی عکس‌ها…':'در حال آماده‌سازی عکس…');
   let uploaded=0;
   for(const f of list){
     try{
       const compressed=await compressColumnPhoto(f);
       if(editId){
+        if(offlineMode||navigator.onLine===false){
+          if(await queueColumnPhotos(editId,[compressed])) toast('عکس در صف ارسال ماند و با اتصال اینترنت خودش ارسال می‌شود');
+          else toast('ذخیره عکس روی گوشی ممکن نشد؛ برنامه را نبندید و دوباره تلاش کنید','error');
+          continue;
+        }
         let saved;
         try{ saved=await uploadColumnPhoto(editId,compressed); }
         catch(e){ if(await queueColumnPhotos(editId,[compressed])) toast('آپلود عکس انجام نشد؛ در صف ارسال ماند و با اتصال اینترنت خودش ارسال می‌شود','error'); else toast(e.message||'خطا در پردازش عکس','error'); continue; }
@@ -920,6 +984,11 @@ async function handleQuickColumnPhotoFiles(target,files){
   for(const f of list){
     try{
       const compressed=await compressColumnPhoto(f);
+      if(offlineMode||navigator.onLine===false){
+        if(await queueColumnPhotos(target,[compressed])) toast('عکس در صف ارسال ماند و با اتصال اینترنت خودش ارسال می‌شود');
+        else toast('ذخیره عکس روی گوشی ممکن نشد؛ برنامه را نبندید و دوباره تلاش کنید','error');
+        continue;
+      }
       let saved;
       try{ saved=await uploadColumnPhoto(target,compressed); }
       catch(e){ if(await queueColumnPhotos(target,[compressed])) toast('آپلود عکس انجام نشد؛ در صف ارسال ماند و با اتصال اینترنت خودش ارسال می‌شود','error'); else toast(e.message||'آپلود عکس ناموفق بود','error'); continue; }
@@ -934,7 +1003,6 @@ async function handleQuickColumnPhotoFiles(target,files){
   }
 }
 window.quickAddColumnPhoto=colId=>{
-  if(offlineMode||navigator.onLine===false){toast('آپلود عکس نیاز به اینترنت دارد','error');return;}
   quickPhotoTargetId=colId;
   const col=S.columns.find(x=>x.id===colId);
   const codeLabel=col?.code?('ستون '+esc(col.code)):'افزودن عکس ستون';
@@ -1247,7 +1315,7 @@ window.logout=async()=>{
   // Shared-device safety: drop cached data and this user's pending/failed offline items.
   const meEmail=S?.me?.email;
   clearOfflineAuthData();
-  if(meEmail){ saveOfflineQueue(offlineQueue().filter(i=>i.owner!==meEmail)); saveOfflineFailed(offlineFailed().filter(i=>i.owner&&i.owner!==meEmail)); savePhotoQueue(photoQueue().filter(i=>i.owner!==meEmail)); }
+  if(meEmail){ saveOfflineQueue(offlineQueue().filter(i=>i.owner!==meEmail)); saveOfflineFailed(offlineFailed().filter(i=>i.owner&&i.owner!==meEmail)); savePhotoQueue(photoQueue().filter(i=>i.owner!==meEmail)); if(!offlineQueue().length) deleteKV(OFFLINE_IDMAP_KEY); }
   offlineMode=false; offlineSavedAt=null;
   supportTicketsList=null; supportTicketsError='';
   if(window.__rasinInvestments&&window.__rasinInvestments.cleanupOnLogout)try{window.__rasinInvestments.cleanupOnLogout();}catch{}
@@ -1685,6 +1753,20 @@ function render(){
   if(window.__pvHooks&&window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,false);}catch{}
 }
 window.addEventListener('online',()=>{ if(offlineMode||offlineQueue().length||photoQueue().length){ toast('اینترنت وصل شد؛ در حال همگام‌سازی…'); load().then(()=>flushPhotoQueue()); } });
+let resumeSyncInFlight=false;
+async function resumePendingSync(){
+  if(resumeSyncInFlight||!S||document.hidden||navigator.onLine===false) return;
+  if(!offlineMode&&!myPendingQueue().length&&!myPhotoQueue().length) return;
+  resumeSyncInFlight=true;
+  try{
+    await load();
+    if(!offlineMode&&myPhotoQueue().length) await flushPhotoQueue();
+    if(myPendingQueue().length||myPhotoQueue().length) scheduleSyncRetry();
+  }finally{ resumeSyncInFlight=false; }
+}
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) resumePendingSync(); });
+window.addEventListener('focus',()=>resumePendingSync());
+window.addEventListener('pageshow',()=>resumePendingSync());
 window.addEventListener('offline',()=>{ if(S&&!offlineMode){ offlineMode=true; render(); } });
 function attendanceTodayCard(){
   const today=todayJalali();
@@ -5100,10 +5182,12 @@ if('serviceWorker' in navigator){
     };
     if(reg.waiting&&navigator.serviceWorker.controller) markUpdateAvailable(null,reg.waiting);
     reg.addEventListener('updatefound',()=>watchWorker(reg.installing));
+    if(offlineQueue().length||photoQueue().length) requestBackgroundSync();
     // Re-check for a new deploy while the app stays open.
     setInterval(()=>{ if(!document.hidden) reg.update().catch(()=>{}); },30*60*1000);
   }).catch(()=>{});
   navigator.serviceWorker.addEventListener('message',e=>{
+    if(e.data&&e.data.type==='RASIN_QUEUE_SYNC'){ resumePendingSync(); }
     if(e.data&&e.data.type==='push-open'&&e.data.url&&S){
       const target=String(e.data.url).split('#')[1];
       if(target)go(target);
