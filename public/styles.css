@@ -4548,3 +4548,70 @@ html[data-owner-layout="bento"] body.rd #bottomNav button[data-nav-id="register"
   html[data-owner-layout="bento"] body header,html[data-owner-layout="bento"] #bottomNav,html[data-owner-layout="bento"] .owner-hero-register{display:none!important}
   html[data-owner-layout="bento"] body .card,html[data-owner-layout="bento"] body .menu-card,html[data-owner-layout="bento"] body .dark-card{background:#fff!important;color:#000!important;border-color:#bbb!important;box-shadow:none!important}
 }
+
+/* Owner-only luxury shell (v87): harmonizes the v86 Bento layout with the
+   approved luxury design. Every rule is scoped under
+   html[data-owner-layout="bento"], which syncOwnerLayout() sets ONLY for the
+   primary owner account; other admins/users never get the attribute and keep
+   the previous shell untouched. Tokens use the `own-` prefix from the spec.
+   The live dot on the real online bar is static (the repo perf guard keeps
+   zero infinite animations); prefers-reduced-motion disables luxe motion. Print/PDF
+   stays white and official (final print block). */
+html[data-owner-layout="bento"]{--own-navy-0:#07111F;--own-navy-1:#0A1626;--own-glass:rgba(255,255,255,.07);--own-glass-edge:rgba(255,255,255,.14);--own-gold-1:#F3C969;--own-gold-2:#B98A2F;--own-teal:#0F766E;--own-teal-bright:#14B8A6;--own-violet:#7C3AED;--own-cyan:#06B6D4;--own-text:#F8FAFC;--own-text-2:#94A3B8}
+html[data-owner-layout="bento"] body{background:
+  radial-gradient(560px 320px at 88% -60px,rgba(243,201,105,.20),transparent 62%),
+  radial-gradient(640px 380px at -12% 14%,rgba(20,184,166,.18),transparent 64%),
+  linear-gradient(180deg,var(--own-navy-0),var(--own-navy-1));color:var(--own-text)}
+html[data-owner-layout="bento"] body header{background:linear-gradient(135deg,#0A1626,#1B2E47)!important;border-bottom:1px solid rgba(243,201,105,.35)!important;box-shadow:0 12px 28px rgba(3,7,17,.45)!important}
+html[data-owner-layout="bento"] body header h1{color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] body header p{color:rgba(248,250,252,.85)!important}
+html[data-owner-layout="bento"] body h2,html[data-owner-layout="bento"] body h3{color:var(--own-text)}
+html[data-owner-layout="bento"] body .muted{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body a{color:#5EEAD4}
+html[data-owner-layout="bento"] body .card,html[data-owner-layout="bento"] body .kpi-card,html[data-owner-layout="bento"] body .menu-card,html[data-owner-layout="bento"] body .dark-card{background:var(--own-glass)!important;border:1px solid var(--own-glass-edge)!important;border-radius:22px;color:var(--own-text);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 10px 26px rgba(3,7,17,.28)}
+html[data-owner-layout="bento"] body .owner-bento-home>.card{border-radius:22px}
+html[data-owner-layout="bento"] body .dark-card{background:radial-gradient(520px 240px at 90% -40px,rgba(243,201,105,.22),transparent 60%),linear-gradient(145deg,#12233B,#0C1B2E)!important;border-radius:24px!important}
+html[data-owner-layout="bento"] body .big,html[data-owner-layout="bento"] body .kpi-value{color:var(--own-gold-1);font-variant-numeric:tabular-nums}
+html[data-owner-layout="bento"] body .kpi-label{color:var(--own-text-2)}
+html[data-owner-layout="bento"] body input,html[data-owner-layout="bento"] body select,html[data-owner-layout="bento"] body textarea{background:rgba(255,255,255,.08)!important;color:var(--own-text)!important;border-color:rgba(255,255,255,.20)!important;border-radius:14px}
+html[data-owner-layout="bento"] body input::placeholder,html[data-owner-layout="bento"] body textarea::placeholder{color:var(--own-text-2)}
+html[data-owner-layout="bento"] body select option{background:#0C1B2E;color:var(--own-text)}
+html[data-owner-layout="bento"] body button.primary{background:linear-gradient(135deg,var(--own-teal),var(--own-teal-bright))!important;color:#fff!important;border-color:transparent!important;border-radius:16px}
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card .menu-ic{background:rgba(20,184,166,.18)!important;color:#5EEAD4!important;border-color:rgba(20,184,166,.35)!important}
+html[data-owner-layout="bento"] body .offline-bar.online-bar{background:rgba(6,78,59,.55)!important;border-color:rgba(52,211,153,.45)!important;color:#D1FAE5!important;border-radius:16px}
+html[data-owner-layout="bento"] body .offline-bar.online-bar b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:#34D399;margin-inline-end:7px}
+/* Two owner-only luxury entries under the dashboard hero. Rendered only for
+   the primary account (ownerBento); the personal entry keeps
+   data-pl-home-card so the anti-flicker node preservation still applies. */
+html[data-owner-layout="bento"] body .owner-lux-actions{order:4;display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+html[data-owner-layout="bento"] body .owner-lux-btn{position:relative;min-height:64px;border-radius:20px;border:1px solid rgba(255,255,255,.22)!important;display:flex;align-items:center;justify-content:center;gap:9px;font-size:18px;font-weight:800;line-height:1.3;padding:16px 12px 12px;cursor:pointer;transition:transform .18s var(--rs-motion,cubic-bezier(0.22,1,0.36,1));animation:ownLuxIn .22s var(--rs-motion,cubic-bezier(0.22,1,0.36,1)) both}
+html[data-owner-layout="bento"] body .owner-lux-btn:active{transform:scale(.97)}
+html[data-owner-layout="bento"] body .owner-lux-btn>svg{width:23px;height:23px;flex:0 0 auto}
+html[data-owner-layout="bento"] body .owner-lux-personal{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;box-shadow:0 12px 26px rgba(185,138,47,.38)!important}
+html[data-owner-layout="bento"] body .owner-lux-invest{background:linear-gradient(135deg,var(--own-violet),var(--own-cyan))!important;color:#fff!important;box-shadow:0 12px 26px rgba(124,58,237,.34)!important}
+html[data-owner-layout="bento"] body .owner-lux-chip{position:absolute;top:-11px;inset-inline-start:12px;display:inline-flex;align-items:center;gap:4px;background:#0A1626;color:var(--own-gold-1);border:1px solid rgba(243,201,105,.55);border-radius:999px;font-size:11px;font-weight:700;line-height:1.4;padding:2px 9px}
+html[data-owner-layout="bento"] body .owner-lux-chip svg{width:11px;height:11px}
+@keyframes ownLuxIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (max-width:360px){html[data-owner-layout="bento"] body .owner-lux-actions{grid-template-columns:1fr}}
+/* Floating glass dock (luxury form of the v86 capsule): same five current
+   destinations, central circular raised register button. overflow stays
+   visible so the raised circle is never clipped (nav-fab guard). */
+html[data-owner-layout="bento"] body #bottomNav{border-radius:26px!important;background:rgba(10,22,38,.84)!important;border:1px solid rgba(255,255,255,.16)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);overflow:visible!important;box-shadow:0 16px 36px rgba(3,7,17,.5)!important}
+html[data-owner-layout="bento"] body #bottomNav button{color:#CBD5E1;overflow:visible!important}
+html[data-owner-layout="bento"] body #bottomNav button.active{color:var(--own-gold-1)}
+html[data-owner-layout="bento"] body #bottomNav button[data-nav-id="register"]{transform:translateY(-14px)}
+html[data-owner-layout="bento"] body #bottomNav button[data-nav-id="register"] .nav-ic{width:56px!important;height:56px!important;border-radius:50%!important;background:linear-gradient(135deg,var(--own-gold-1),var(--own-teal-bright))!important;color:#07111F!important;display:flex;align-items:center;justify-content:center;box-shadow:0 12px 26px rgba(20,184,166,.4)!important}
+html[data-owner-layout="bento"] body #bottomNav button[data-nav-id="register"] span{color:var(--own-text);font-weight:700}
+/* Personal & investments modules only ever load for their allowed accounts;
+   give their cards the same glass surface inside the owner shell. */
+html[data-owner-layout="bento"] body .pl-card,html[data-owner-layout="bento"] body .inv-card,html[data-owner-layout="bento"] body .inv-asset-card{background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:22px;color:var(--own-text)}
+@media (prefers-reduced-motion:reduce){
+  html[data-owner-layout="bento"] body .owner-lux-btn{animation:none!important}
+  html[data-owner-layout="bento"] body .owner-lux-btn{transition:none!important}
+}
+@media print{
+  html[data-owner-layout="bento"] body{background:#fff!important;color:#000!important}
+  html[data-owner-layout="bento"] body header,html[data-owner-layout="bento"] #bottomNav,html[data-owner-layout="bento"] .owner-lux-actions,html[data-owner-layout="bento"] .owner-hero-register{display:none!important}
+  html[data-owner-layout="bento"] body .card,html[data-owner-layout="bento"] body .kpi-card,html[data-owner-layout="bento"] body .menu-card,html[data-owner-layout="bento"] body .dark-card,html[data-owner-layout="bento"] body .pl-card,html[data-owner-layout="bento"] body .inv-card,html[data-owner-layout="bento"] body .inv-asset-card{background:#fff!important;color:#000!important;border-color:#bbb!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  html[data-owner-layout="bento"] body h1,html[data-owner-layout="bento"] body h2,html[data-owner-layout="bento"] body h3,html[data-owner-layout="bento"] body .big,html[data-owner-layout="bento"] body .kpi-value{color:#000!important}
+}

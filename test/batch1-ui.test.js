@@ -26,7 +26,7 @@ test('batch1 home status, PIN reminder, section entries and settings tabs are wi
   // Discoverable section entries: personal primary-only (reuses the
   // injected-card hook), investments admin-only.
   assert.match(app, /data-section-entry="personal"/);
-  assert.match(app, /isPrimaryMe\(\)\?`[^`]*data-pl-home-card="1"/);
+  assert.match(app, /isPrimaryMe\(\)&&!ownerBento\?`[^`]*data-pl-home-card="1"/);
   assert.match(app, /data-section-entry="investments"/);
   assert.match(app, /window\.openPersonalSection=/);
   assert.match(app, /window\.openInvestmentsSection=/);
@@ -78,4 +78,37 @@ test('owner bento layout is primary-only and print-safe', async () => {
   assert.match(css, /html\[data-owner-layout="bento"\][\s\S]*\.owner-hero-register\{order:-1/);
   assert.match(css, /html\[data-owner-layout="bento"\][\s\S]*#bottomNav\{left:14px!important/);
   assert.match(css, /@media print\{\s*html\[data-owner-layout="bento"\] body\{background:#fff!important/);
+});
+
+test('owner luxury shell is primary-only, moves section entries under the dashboard and stays print-safe', async () => {
+  const app = await readFile('public/app.js', 'utf8');
+  const css = await readFile('public/styles.css', 'utf8');
+  const homeStart = app.indexOf('function homePage()');
+  const home = app.slice(homeStart, app.indexOf('function options(', homeStart));
+  assert.match(home, /owner-lux-actions/);
+  assert.match(home, /owner-lux-personal/);
+  assert.match(home, /owner-lux-invest/);
+  assert.match(home, /حساب شخصی من/);
+  assert.match(home, /سرمایه‌گذاری من/);
+  assert.match(home, /فقط مالک/);
+  assert.match(home, /data-pl-home-card="1" data-section-entry="personal"/);
+  // Owner gets the luxury actions instead of the tools-grid entries; every
+  // other account keeps the previous tools-grid entries untouched.
+  assert.match(home, /isPrimaryMe\(\)&&!ownerBento/);
+  assert.match(home, /isAdmin\(\)&&!ownerBento/);
+  // Logic gate, not just a hidden button: personal opens only for primary.
+  assert.match(app, /window\.openPersonalSection=\(\)=>\{\s*if\(!isPrimaryMe\(\)\)return;/);
+  const lux = css.slice(css.indexOf('Owner-only luxury shell'));
+  assert.match(lux, /--own-navy-0:#07111F/);
+  assert.match(lux, /--own-gold-1:#F3C969/);
+  assert.match(lux, /--own-violet:#7C3AED/);
+  assert.match(lux, /owner-lux-personal\{background:linear-gradient\(135deg,var\(--own-gold-1\),var\(--own-gold-2\)\)/);
+  assert.match(lux, /owner-lux-invest\{background:linear-gradient\(135deg,var\(--own-violet\),var\(--own-cyan\)\)/);
+  assert.match(lux, /#bottomNav\{border-radius:26px/);
+  assert.match(lux, /button\[data-nav-id="register"\] \.nav-ic\{width:56px/);
+  assert.match(lux, /@media \(prefers-reduced-motion:reduce\)/);
+  assert.match(lux, /@media print\{[\s\S]*background:#fff!important/);
+  // No unscoped luxury selectors: nothing leaks to non-owner accounts.
+  assert.doesNotMatch(lux, /\n\.owner-lux/);
+  assert.doesNotMatch(lux, /\n\.card\{/);
 });

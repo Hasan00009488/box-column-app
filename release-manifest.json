@@ -4,24 +4,24 @@
   "baseUrl": "https://boxcolumnapp.dpdns.org",
   "assets": {
     "/app.js": {
-      "size": 594512,
-      "hash": "7a065613770e56c2984fd8bf945d5a9a",
-      "sha256File": "42a6e08af525d3e0aec3e3edfb9e074dc8cb7f6c22a2897fc8b2cdd05689f78e"
+      "size": 595443,
+      "hash": "27dc3e2ce6082ee7f201e9019e51b0e1",
+      "sha256File": "0df3309807b4e67054437c0d489f57cc588c9b50ac4652a62e74e912a1c647bf"
     },
     "/styles.css": {
-      "size": 204143,
-      "hash": "d50d42d9945b0f88b1d34d7086859844",
-      "sha256File": "b2564899135f678f953d1295ffbe1dd3567d44e11be19d83f657d6391c61233b"
+      "size": 213163,
+      "hash": "4eafd3a8f02e99b3ab0d1af3bf60cb2b",
+      "sha256File": "e74c1ff4de3825b0370a1dd2e873064c2e3d0fb1aeef1ad79898827f733da395"
     },
     "/index.html": {
       "size": 3150,
-      "hash": "6f49797d30fe38bb47616a93af0caeec",
-      "sha256File": "1ca9a64afb3bee0b50fa9395e8b59b5cc74792f188673419aebe52ab801d21e5"
+      "hash": "2076e5f4b598713e25318e20e43a3004",
+      "sha256File": "8d768d3d3d2c5d8991b0ae527d8ed4544568787135880b34b6b99b6c1aa3a65a"
     },
     "/sw.js": {
       "size": 22129,
-      "hash": "e20c4acfe5736efcdbd8f024faf1f832",
-      "sha256File": "ab7585747f533d65052867040ec89f07797fd7930cde33600e43a9cfb17403e3"
+      "hash": "02acfa9351e59bf28d308d99386343f7",
+      "sha256File": "1947632e7bc0d4171a2570cfbe5735c8f109d903de73f1894ee4eeff050d6f7c"
     },
     "/theme-init.js": {
       "size": 1193,
@@ -79,5 +79,5 @@
       "sha256File": "e655df99466f80b560696802141f56125d4783ebb4a4f5f3b055aef834ef33c9"
     }
   },
-  "workerSha256": "0fac4ea4be4d5f2a655562c156f8b6ba6c1ce443b462264cf5e646061aa2208e"
+  "workerSha256": "47bdd9adf4630d85c0b9c436da1224186bfa4d85f758d6ea8e6d8cbe571b9350"
 }

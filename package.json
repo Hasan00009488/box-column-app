@@ -1,6 +1,6 @@
 {
   "name": "box-column-app",
-  "version": "86.0.0",
+  "version": "87.0.0",
   "private": true,
   "type": "module",
   "scripts": {

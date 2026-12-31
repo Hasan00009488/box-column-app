@@ -1994,14 +1994,14 @@ function homePage(){
   const navIds=new Set(['home','columns','report','payments']); if(canEdit()) navIds.add('register');
   const toolCards=[['calendar','تقویم'],['attendance','حضور و غیاب'],['notes','یادداشت روزانه'],['invoices','صورت‌وضعیت ماهانه'],['expenses','هزینه‌ها'],['projects','پروژه، فاز و اولویت'],['compare','مقایسه پروژه‌ها'],['support','پشتیبانی'],['settings',isAdmin()?'تنظیمات و پشتیبان':'حساب کاربری']].filter(([id])=>!navIds.has(id));
   const renderMenuCard=([id,label])=>`<button class="menu-card" data-ui="click:go" data-ui-args="${esc(JSON.stringify([id]))}"><span class="menu-ic">${svgIcon(id)}</span><span>${label}</span></button>`;
+  const ownerBento=isPrimaryMe();
   const sectionCards=[
-    isPrimaryMe()?`<button class="menu-card pl-home-card" data-pl-home-card="1" data-section-entry="personal" data-ui="click:openPersonalSection" aria-label="حساب شخصی"><span class="menu-ic">${svgIcon('wallet')}</span><span>حساب شخصی</span></button>`:'',
-    isAdmin()?`<button class="menu-card" data-section-entry="investments" data-ui="click:openInvestmentsSection" aria-label="سرمایه‌گذاری"><span class="menu-ic">${svgIcon('trendingUp')}</span><span>سرمایه‌گذاری</span></button>`:''
+    isPrimaryMe()&&!ownerBento?`<button class="menu-card pl-home-card" data-pl-home-card="1" data-section-entry="personal" data-ui="click:openPersonalSection" aria-label="حساب شخصی"><span class="menu-ic">${svgIcon('wallet')}</span><span>حساب شخصی</span></button>`:'',
+    isAdmin()&&!ownerBento?`<button class="menu-card" data-section-entry="investments" data-ui="click:openInvestmentsSection" aria-label="سرمایه‌گذاری"><span class="menu-ic">${svgIcon('trendingUp')}</span><span>سرمایه‌گذاری</span></button>`:''
   ].join('');
 
   const totalAmount=Number(S.summary.totalAmount||0), received=S.payments.reduce((sum,p)=>sum+Number(p.amount||0),0), debt=totalAmount-received;
-  const ownerBento=isPrimaryMe();
-  return header('رصین سازه',ownerBento?'کارگاه، یک نگاه':'مونتاژ باکس ستون')+`<main${ownerBento?' class="owner-bento-home"':''}>
+  return header(ownerBento?'داشبورد مالک':'رصین سازه',ownerBento?'کارگاه ساختمانی':'مونتاژ باکس ستون')+`<main${ownerBento?' class="owner-bento-home"':''}>
     <div class="card row"><div>وارد شده با <b>${esc(S.me.display_name||S.me.username||S.me.email)}</b><br><span class="muted" dir="ltr">${esc(S.me.username&&S.me.username!==S.me.email?S.me.username+' • '+S.me.email:S.me.email)}</span></div><button class="fixed" data-ui="click:logout">خروج</button></div>
     ${homeStatusCard()}
     ${primaryPinReminderCard()}
@@ -2022,6 +2022,10 @@ function homePage(){
       <h3 style="margin:14px 0 6px">سهم هر شریک از کل کار</h3>
       ${S.summary.shares.map((v,i)=>`<div class="dash-row"><span>${esc(partnerName(i+1))}</span><b>${fmt(v)} تومان</b></div>`).join('')}
     </div>
+    ${ownerBento?`<div class="owner-lux-actions" role="group" aria-label="بخش‌های اختصاصی مالک">
+      <button type="button" class="owner-lux-btn owner-lux-personal pl-home-card" data-pl-home-card="1" data-section-entry="personal" data-ui="click:openPersonalSection" aria-label="حساب شخصی من — فقط مالک">${svgIcon('wallet')}<span>حساب شخصی من</span><span class="owner-lux-chip">${svgIcon('lock')}<span>فقط مالک</span></span></button>
+      <button type="button" class="owner-lux-btn owner-lux-invest" data-section-entry="investments" data-ui="click:openInvestmentsSection" aria-label="سرمایه‌گذاری من — فقط مالک">${svgIcon('trendingUp')}<span>سرمایه‌گذاری من</span><span class="owner-lux-chip">${svgIcon('lock')}<span>فقط مالک</span></span></button>
+    </div>`:''}
     <div class="card"><h2 style="margin:0 0 4px">وضعیت ستون‌ها</h2>${renderStatusStackBar(S.columns)}</div>
     ${canEdit()?`<button class="primary${ownerBento?' owner-hero-register':''}" style="width:100%;min-height:64px;font-size:20px;margin-bottom:14px" data-ui="click:go" data-ui-args="[&quot;register&quot;]">ثبت ستون جدید</button>`:''}
     <div class="section-title">ابزارها</div>
@@ -5245,7 +5249,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='86';
+const APP_SHELL_VERSION='87';
 // On the preview channel the shell's own version is the preview version the
 // Worker stamped into the HTML; the stable shell keeps APP_SHELL_VERSION.
 const SHELL_VERSION=IS_PREVIEW_SHELL&&PREVIEW_META.version?PREVIEW_META.version:APP_SHELL_VERSION;
