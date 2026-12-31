@@ -218,7 +218,7 @@
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
     }
   }
-  window.__rasinPersonal = { cleanup: cleanupOnLogout };
+  window.__rasinPersonal = { cleanup: cleanupOnLogout, openMain: openMain };
 
   function ensureHomeCard() {
     syncChrome();

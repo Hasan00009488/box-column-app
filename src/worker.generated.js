@@ -4748,7 +4748,7 @@ async function getState(env, user, sessionId = null) {
     all(env, "SELECT * FROM daily_notes WHERE deleted_at IS NULL ORDER BY note_date DESC,created_at DESC"),
     all(env, "SELECT * FROM invoices WHERE deleted_at IS NULL ORDER BY created_at DESC"),
     all(env, "SELECT ic.* FROM invoice_columns ic JOIN invoices i ON i.id=ic.invoice_id WHERE i.deleted_at IS NULL"),
-    user.role === "admin" ? all(env, "SELECT id,kind,label,created_at,length(payload) AS size FROM backups ORDER BY created_at DESC LIMIT 30") : Promise.resolve([]),
+    isPrimaryOwner(user, env) ? all(env, "SELECT id,kind,label,created_at,length(payload) AS size FROM backups ORDER BY created_at DESC LIMIT 30") : Promise.resolve([]),
     user.role === "admin" ? all(env, "SELECT * FROM events ORDER BY created_at DESC LIMIT 100") : Promise.resolve([]),
     user.role === "admin" ? all(env, "SELECT user_id, COUNT(*) AS cnt FROM sessions WHERE expires_at>? AND last_seen_at>=? GROUP BY user_id", t, t - SESSION_IDLE_MS) : Promise.resolve([]),
     all(env, "SELECT id, column_id, mime_type, size_bytes, created_at FROM column_photos ORDER BY created_at ASC")
@@ -5358,9 +5358,11 @@ async function doAction(env, user, type, p, sessionId = null) {
         : await run("DELETE FROM sessions WHERE 1=1" + keepOwner, ...ownerArgs);
       return { ok: true, revoked: Number(res?.meta?.changes || 0) };
     }
-    case "backup.create":
+    case "backup.create": {
+      if (!isPrimaryOwner(user, env)) throw httpError("فقط مدیر اصلی می‌تواند پشتیبان داخلی بگیرد", 403, "PRIMARY_OWNER_ONLY");
       await snapshot(env, "manual");
       return {};
+    }
     case "backup.externalRun":
     case "backup.r2Run": {
       if (!isPrimaryOwner(user, env)) throw httpError("فقط مدیر اصلی می‌تواند پشتیبان بیرونی را اجرا کند", 403);
@@ -5369,6 +5371,7 @@ async function doAction(env, user, type, p, sessionId = null) {
       return result;
     }
     case "backup.restore": {
+      if (!isPrimaryOwner(user, env)) throw httpError("فقط مدیر اصلی می‌تواند بازیابی کند", 403, "PRIMARY_OWNER_ONLY");
       const b = await env.DB.prepare("SELECT * FROM backups WHERE id=?").bind(p.id).first();
       if (!b) throw Object.assign(new Error("پشتیبان پیدا نشد"), { status: 404 });
       let parsed;
@@ -8405,6 +8408,8 @@ var worker_default = {
         if (!target) throw httpError("کاربر پیدا نشد", 404);
         if (isPrimaryOwner(target, env) && target.id !== actor.id)
           throw httpError("پین مدیر اصلی را فقط خودش می‌تواند تغییر دهد", 403);
+        if (!isPrimaryOwner(actor, env) && target.id !== actor.id)
+          throw httpError("فقط مدیر اصلی می‌تواند برای کاربران دیگر پین تنظیم کند", 403);
         const pin = validatePin(body.pin);
         await setUserPin(env, target.id, pin);
         await event(env, actor, "auth.adminPinSet", target.email);
@@ -8626,6 +8631,7 @@ var worker_default = {
       }
       if (url.pathname.startsWith("/api/backups/") && url.pathname.endsWith("/download")) {
         requireRole(user, ["admin"]);
+        if (!isPrimaryOwner(user, env)) throw httpError("فقط مدیر اصلی می‌تواند پشتیبان داخلی را دانلود کند", 403, "PRIMARY_OWNER_ONLY");
         const id = url.pathname.split("/")[3];
         const b = await env.DB.prepare("SELECT * FROM backups WHERE id=?").bind(id).first();
         if (!b) return json({ error: "\u067E\u0634\u062A\u06CC\u0628\u0627\u0646 \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F" }, 404);

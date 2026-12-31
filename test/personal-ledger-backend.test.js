@@ -132,6 +132,20 @@ test('Security: second admin cannot alter primary owner account (username, PIN, 
   });
   assert.equal(rPin.status, 403);
 
+  // 2b. admin-set-pin on another non-primary user by second admin -> 403; on himself -> 200
+  const rPinOther = await call('/api/auth/admin-set-pin', {
+    method: 'POST',
+    cookie: secondAdminCookie,
+    body: { userId: 'u-viewer', pin: '48291' }
+  });
+  assert.equal(rPinOther.status, 403, 'second admin must not set PIN for another user');
+  const rPinSelf = await call('/api/auth/admin-set-pin', {
+    method: 'POST',
+    cookie: secondAdminCookie,
+    body: { userId: 'u-admin2', pin: '48291' }
+  });
+  assert.equal(rPinSelf.status, 200, 'second admin may still set his own PIN');
+
   // 3. user.resetPassword on primary owner by second admin -> 409
   const rPwd = await call('/api/action', {
     method: 'POST',
@@ -148,13 +162,16 @@ test('Security: second admin cannot alter primary owner account (username, PIN, 
   });
   assert.equal(rRev.status, 403);
 
-  // 5. General backup.restore by second admin does NOT sign out primary owner and does NOT touch personal tables
+  // 5. Internal backup create/restore/download are primary-owner only; second admin is blocked and personal data stays intact
   await call('/api/personal/entries', {
     method: 'POST',
     cookie: ownerCookie,
     body: { person_name: 'مشتری خصوصی', kind: 'receivable', amount: 7_000_000, entry_date: '1405-10-01' }
   });
-  await call('/api/action', { method: 'POST', cookie: secondAdminCookie, body: { type: 'backup.create', payload: {} } });
+  const rCreate2 = await call('/api/action', { method: 'POST', cookie: secondAdminCookie, body: { type: 'backup.create', payload: {} } });
+  assert.equal(rCreate2.status, 403, 'second admin must not create an internal backup');
+  const rCreate = await call('/api/action', { method: 'POST', cookie: ownerCookie, body: { type: 'backup.create', payload: {} } });
+  assert.equal(rCreate.status, 200, 'primary owner creates an internal backup');
   const bRow = await db.prepare('SELECT id, payload FROM backups ORDER BY created_at DESC').first();
   assert.ok(!bRow.payload.includes('personal_people'), 'general backup must NOT contain personal_people');
   assert.ok(!bRow.payload.includes('مشتری خصوصی'), 'general backup must NOT contain personal data');
@@ -164,7 +181,14 @@ test('Security: second admin cannot alter primary owner account (username, PIN, 
     cookie: secondAdminCookie,
     body: { type: 'backup.restore', payload: { id: bRow.id } }
   });
-  assert.equal(rRestore.status, 200);
+  assert.equal(rRestore.status, 403, 'second admin must not restore an internal backup');
+  const state2 = await call('/api/state', { cookie: secondAdminCookie });
+  assert.equal(state2.status, 200);
+  assert.equal((state2.data.backups || []).length, 0, 'second admin must not see internal backups in state');
+  const rDl = await call('/api/backups/' + bRow.id + '/download', { cookie: secondAdminCookie });
+  assert.equal(rDl.status, 403, 'second admin must not download an internal backup');
+  const state1 = await call('/api/state', { cookie: ownerCookie });
+  assert.ok((state1.data.backups || []).length > 0, 'primary owner still sees internal backups');
 
   // Primary owner session is STILL alive and personal ledger data is STILL intact!
   const stillAlive = await call('/api/personal/summary', { cookie: ownerCookie });

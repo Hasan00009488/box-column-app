@@ -4488,3 +4488,17 @@ html[data-ui="v82"] .inv-partner-tab.is-active {
 @media print {
   html[data-ui="v82"] .inv-fab { display: none !important; }
 }
+
+
+/* v82 batch 1: settings tabs, home status, section nav state, desktop clearance */
+.settings-tabs{margin-bottom:14px;flex-wrap:wrap}
+.settings-tabs button{flex:1 1 auto;min-height:44px}
+.home-status-card .dash-row{border-bottom-color:var(--border-subtle,#e2e8f0)}
+.pin-reminder-card{border:1px solid var(--warn-border,var(--border));background:var(--warn-bg,var(--surface-soft))}
+html.pl-section-open #bottomNav button.active,
+html.inv-section-open #bottomNav button.active{background:transparent;color:var(--muted);box-shadow:none}
+@media (min-width:1024px){
+  html[data-ui="v82"] body{padding-bottom:172px!important}
+  html[data-ui="v82"] body main{padding-bottom:36px!important}
+}
+@media print{html[data-ui="v82"] body{padding-bottom:0!important}}

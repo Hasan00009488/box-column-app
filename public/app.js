@@ -1535,7 +1535,7 @@ const SVG_ICONS={
   alert:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><circle cx="12" cy="17" r=".8" fill="currentColor"/>',
   sparkle:'<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/>',
   settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.4 1Z"/>'
-};
+,wallet:'<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 10v8a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V11a1 1 0 0 0-1-1"/><circle cx="16.5" cy="14.5" r="1" fill="currentColor" stroke="none"/>',trendingUp:'<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>'};
 function svgIcon(name,cls=''){return `<svg${cls?` class="${cls}"`:''} viewBox="0 0 24 24" aria-hidden="true">${SVG_ICONS[name]||SVG_ICONS.home}</svg>`;}
 function brandEmblemSvg(){
   return '<img class="inv-logo" src="/icon-192.png" alt="" aria-hidden="true" decoding="async">';
@@ -1613,11 +1613,28 @@ function nav(){
     el.innerHTML=items.map(([id,label])=>`<button data-nav-id="${id}" data-ui="click:go" data-ui-args="${esc(JSON.stringify([id]))}">${svgIcon(id,'nav-ic')}<span>${label}</span></button>`).join('');
   }
   el.querySelectorAll('button[data-nav-id]').forEach(b=>{
-    const on=b.dataset.navId===page;
+    const secOpen=document.documentElement.classList.contains('pl-section-open')||document.documentElement.classList.contains('inv-section-open')||document.body.classList.contains('pl-section-open')||document.body.classList.contains('inv-section-open');
+    const on=!secOpen&&b.dataset.navId===page;
     b.classList.toggle('active',on);
     if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
   });
 }
+let _settingsTab='security';
+window.setSettingsTab=(tab)=>{
+  _settingsTab=tab;
+  document.querySelectorAll('[data-settings-panel]').forEach(p=>{p.hidden=p.dataset.settingsPanel!==tab;});
+  document.querySelectorAll('[data-settings-tab-btn]').forEach(b=>{const on=b.dataset.settingsTabBtn===tab;b.classList.toggle('active',on);b.setAttribute('aria-selected',on?'true':'false');});
+};
+window.openPersonalSection=()=>{
+  if(!isPrimaryMe())return;
+  if(window.__rasinPersonal&&window.__rasinPersonal.openMain){window.__rasinPersonal.openMain(true);return;}
+  if(location.hash!=='#personal'){try{history.pushState(null,'','#personal');}catch{} location.hash='#personal';}
+};
+window.openInvestmentsSection=()=>{
+  if(!isAdmin())return;
+  if(window.__rasinInvestments&&window.__rasinInvestments.openList){window.__rasinInvestments.openList(true);return;}
+  if(location.hash!=='#investments'){try{history.pushState(null,'','#investments');}catch{} location.hash='#investments';}
+};
 window.go=(p,push=true)=>{
   if(p!=='register')pendingColumnPhotos=[];
   page=p;
@@ -1777,6 +1794,30 @@ function attendanceTodayCard(){
     <div class="rd-attendance-row">${rows.map(r=>`<div class="rd-person"><span class="rd-avatar${r.present?' on':''}">${esc(String(r.name).slice(0,1))}</span><b>${esc(r.name)}</b><small class="muted">${esc(r.st)}</small></div>`).join('')}</div>
   </div>`;
 }
+function isPrimaryMe(){try{return !!(S&&S.me&&isAdmin()&&Number(S.me.is_primary)===1);}catch{return false;}}
+function primaryPinReminderCard(){
+  if(!isPrimaryMe()||S.me.has_pin)return '';
+  return `<div class="card pin-reminder-card" data-pin-reminder="1"><h2>پین مدیر اصلی تنظیم نشده است</h2><p class="muted" style="margin:0 0 10px">برای امنیت حسابت یک پین پنج‌رقمی بساز تا ورود با نام کاربری و پین فعال شود.</p><button class="primary" style="width:100%" data-ui="click:go" data-ui-args="${esc(JSON.stringify(['settings']))}">رفتن به تنظیمات و ساخت پین</button></div>`;
+}
+function homeStatusCard(){
+  const pending=myPendingQueue(), failed=myFailedQueue(), photos=myPhotoQueue();
+  const showSync=pending.length>0||photos.length>0||(!offlineMode&&failed.length>0)||(offlineMode&&navigator.onLine!==false);
+  let syncText;
+  if(offlineMode){const when=offlineSavedLabel(); syncText='آفلاین — آخرین داده ذخیره‌شده'+(when?' ('+when+')':'');}
+  else if(pending.length||photos.length) syncText=fmt(pending.length)+' تغییر'+(photos.length?' و '+fmt(photos.length)+' عکس':'')+' در صف همگام‌سازی';
+  else syncText='متصل و همگام';
+  if(failed.length)syncText+=' • '+fmt(failed.length)+' خطای همگام‌سازی';
+  const ext=S.externalBackup, bks=S.backups||[];
+  let backupText='—';
+  if(ext&&ext.last_success_at)backupText='بیرونی موفق: '+dateTimeHtml(new Date(ext.last_success_at))+(ext.last_size?' — '+fmt(ext.last_size)+' بایت':'');
+  else if(bks.length&&bks[0].created_at)backupText='داخلی: '+dateTimeHtml(new Date(bks[0].created_at));
+  else if(isAdmin())backupText='هنوز پشتیبان موفقی ثبت نشده است';
+  return `<div class="card home-status-card" data-home-status="1"><h2>وضعیت برنامه</h2>
+    <div class="dash-row"><span>همگام‌سازی</span><b>${esc(syncText)}</b></div>
+    <div class="dash-row"><span>آخرین پشتیبان</span><b>${backupText}</b></div>
+    ${showSync?`<button class="primary" style="width:100%;margin-top:10px" data-ui="click:retryOfflineSync">همگام‌سازی الان</button>`:''}
+  </div>`;
+}
 function homePage(){
   const today=todayJalali(), tm=thisMonth();
   const d=sums(S.columns.filter(c=>c.work_date===today)), m=sums(S.columns.filter(c=>c.work_month===tm));
@@ -1784,9 +1825,16 @@ function homePage(){
   const navIds=new Set(['home','columns','report','payments']); if(canEdit()) navIds.add('register');
   const toolCards=[['calendar','تقویم'],['attendance','حضور و غیاب'],['notes','یادداشت روزانه'],['invoices','صورت‌وضعیت ماهانه'],['expenses','هزینه‌ها'],['projects','پروژه، فاز و اولویت'],['compare','مقایسه پروژه‌ها'],['support','پشتیبانی'],['settings',isAdmin()?'تنظیمات و پشتیبان':'حساب کاربری']].filter(([id])=>!navIds.has(id));
   const renderMenuCard=([id,label])=>`<button class="menu-card" data-ui="click:go" data-ui-args="${esc(JSON.stringify([id]))}"><span class="menu-ic">${svgIcon(id)}</span><span>${label}</span></button>`;
+  const sectionCards=[
+    isPrimaryMe()?`<button class="menu-card pl-home-card" data-pl-home-card="1" data-section-entry="personal" data-ui="click:openPersonalSection" aria-label="حساب شخصی"><span class="menu-ic">${svgIcon('wallet')}</span><span>حساب شخصی</span></button>`:'',
+    isAdmin()?`<button class="menu-card" data-section-entry="investments" data-ui="click:openInvestmentsSection" aria-label="سرمایه‌گذاری"><span class="menu-ic">${svgIcon('trendingUp')}</span><span>سرمایه‌گذاری</span></button>`:''
+  ].join('');
+
   const totalAmount=Number(S.summary.totalAmount||0), received=S.payments.reduce((sum,p)=>sum+Number(p.amount||0),0), debt=totalAmount-received;
   return header('رصین سازه','مونتاژ باکس ستون')+`<main>
     <div class="card row"><div>وارد شده با <b>${esc(S.me.display_name||S.me.username||S.me.email)}</b><br><span class="muted" dir="ltr">${esc(S.me.username&&S.me.username!==S.me.email?S.me.username+' • '+S.me.email:S.me.email)}</span></div><button class="fixed" data-ui="click:logout">خروج</button></div>
+    ${homeStatusCard()}
+    ${primaryPinReminderCard()}
     ${pwaInstallCard(false)}
     ${pushHomeCard()}
     <div class="grid">
@@ -1807,7 +1855,7 @@ function homePage(){
     <div class="card"><h2 style="margin:0 0 4px">وضعیت ستون‌ها</h2>${renderStatusStackBar(S.columns)}</div>
     ${canEdit()?`<button class="primary" style="width:100%;min-height:64px;font-size:20px;margin-bottom:14px" data-ui="click:go" data-ui-args="[&quot;register&quot;]">ثبت ستون جدید</button>`:''}
     <div class="section-title">ابزارها</div>
-    <div class="home-tools-grid">${toolCards.map(renderMenuCard).join('')}</div>
+    <div class="home-tools-grid">${toolCards.map(renderMenuCard).join('')}${sectionCards}</div>
   </main>`;
 }
 function options(list,value='',label=x=>x.name){return list.map(x=>`<option value="${x.id}" ${x.id===value?'selected':''}>${esc(label(x))}</option>`).join('');}
@@ -4237,8 +4285,13 @@ function bindSupportForm(){
   });
 }
 function settingsPage(){
+  const _tabBtn=(id,label)=>`<button type="button" role="tab" data-settings-tab-btn="${id}" data-ui="click:setSettingsTab" data-ui-args="${esc(JSON.stringify([id]))}" class="${_settingsTab===id?'active':''}" aria-selected="${_settingsTab===id?'true':'false'}">${label}</button>`;
+  const _tabsBar=(tabs)=>`<div class="theme-seg settings-tabs" role="tablist" aria-label="بخش‌های تنظیمات">${tabs.map(([id,l])=>_tabBtn(id,l)).join('')}</div>`;
+  const _panelOpen=(id)=>`<section data-settings-panel="${id}"${_settingsTab===id?'':' hidden'}>`;
+
   const pinCard=`<div class="card"><h2>ورود با نام کاربری و پین</h2>
     <p class="muted">${S.me.has_pin?'برای حسابت پین ثبت شده است. از این‌جا می‌توانی پین را عوض کنی.':'هنوز برای حسابت پین ثبت نشده است. یک پین پنج‌رقمی بساز تا دفعه بعد با نام کاربری و همان پین وارد شوی.'}</p>
+    ${(!S.me.has_pin&&Number(S.me.is_primary)===1)?'<p style="color:var(--warn-text);font-weight:800">یادآوری: برای مدیر اصلی هنوز پین تنظیم نشده است. یک پین پنج‌رقمی بساز.</p>':''}
     <form id="pinForm">
       <label for="ppPin">پین پنج‌رقمی تازه</label>
       <input id="ppPin" name="pin" dir="ltr" type="password" inputmode="numeric" autocomplete="new-password" maxlength="5" placeholder="•••••" required>
@@ -4265,23 +4318,27 @@ function settingsPage(){
   if(!isAdmin()){
     return header('حساب کاربری و تغییر رمز',S.me.display_name||S.me.email)+`<main>
       ${offlineQueueCard()}
+      ${_tabsBar([['security','حساب و امنیت'],['appearance','ظاهر و اعلان‌ها']])}
+      ${_panelOpen('appearance')}
       ${pwaInstallCard(true)}
       ${renderThemeCard()}
       ${redesignCard()}
-      ${pushCardHtml()}
-      ${pinCard}
-      ${pwCard}
+      ${pushCardHtml()}</section>
+      ${_panelOpen('security')}${pinCard}
+      ${pwCard}</section>
       <button style="width:100%" data-ui="click:go" data-ui-args="[&quot;home&quot;]">بازگشت به خانه</button>
     </main>`;
   }
   return header('تنظیمات و دسترسی')+`<main>
   ${offlineQueueCard()}
+  ${_tabsBar([['security','حساب و امنیت'],['access','دسترسی کاربران'],['backup','پشتیبان'],['appearance','ظاهر و اعلان‌ها'],['events','رویدادها']])}
+  ${_panelOpen('appearance')}
   ${pwaInstallCard(true)}
   ${renderThemeCard()}
       ${redesignCard()}
   ${previewChannelCard()}
-  ${pushCardHtml()}
-  <div class="card"><h2>شریک‌ها و دسترسی</h2><p class="muted">برای هر شریک نام کاربری و یک رمز موقت بساز. شریک در اولین ورود مجبور است رمز موقت را عوض کند. قطع دسترسی، نشست او را همان لحظه باطل می‌کند.</p>
+  ${pushCardHtml()}</section>
+  ${_panelOpen('access')}<div class="card"><h2>شریک‌ها و دسترسی</h2><p class="muted">برای هر شریک نام کاربری و یک رمز موقت بساز. شریک در اولین ورود مجبور است رمز موقت را عوض کند. قطع دسترسی، نشست او را همان لحظه باطل می‌کند.</p>
   <p class="muted" style="font-size:13px;margin:6px 0 10px">اعتبار نشست: ۷ روز • انقضای بی‌کاری: ۲۴ ساعت</p>
   <div style="margin:0 0 14px"><button type="button" class="danger" style="width:100%" data-ui="click:uiRevokeAll">خروج همه دستگاه‌ها</button></div>
   ${S.users.map(u=>{const activeCount=Number((S.activeSessions&&S.activeSessions[u.id])??u.active_sessions??0);const primary=!!u.is_primary;const lockRole=primary||u.id===S.me.id;const meIsPrimary=!!(S.users.find(x=>x.id===S.me.id)||{}).is_primary;const lockRevoke=primary&&!meIsPrimary;const revokeNote=u.id===S.me.id?'همه دستگاه‌های دیگر این حساب از برنامه خارج شوند؟ (نشست همین دستگاه فعال می‌ماند)':'همه دستگاه‌های این کاربر از برنامه خارج شوند؟ کاربر باید دوباره با رمز وارد شود.';return `<form data-action="user.update" class="card" style="background:var(--surface-soft)"><input type="hidden" name="id" value="${u.id}">
@@ -4294,24 +4351,24 @@ function settingsPage(){
     ${!primary?`<form data-action="user.resetPassword" data-confirm="رمز این شخص بازنشانی شود؟ رمز قبلی‌اش دیگر کار نمی‌کند و از اپ بیرون می‌افتد." class="row" style="margin:-4px 0 14px"><input type="hidden" name="id" value="${u.id}">
       <input name="password" type="password" dir="ltr" autocomplete="new-password" minlength="8" placeholder="رمز موقت تازه" required>
       <button class="fixed">بازنشانی رمز</button></form>`:''}
-    <form data-pin-user="${u.id}" class="row" style="margin:-4px 0 14px">
+    ${(meIsPrimary||u.id===S.me.id)?`<form data-pin-user="${u.id}" class="row" style="margin:-4px 0 14px">
       <input name="pin" dir="ltr" type="password" inputmode="numeric" autocomplete="new-password" maxlength="5" placeholder="پین پنج‌رقمی تازه" required>
       <button class="fixed">${u.has_pin?'تغییر پین':'ثبت پین'}</button>
-    </form>`;}).join('')}
+    </form>`:''}`;}).join('')}
   <form data-action="user.create"><h3>افزودن شخص</h3><input name="email" dir="ltr" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ایمیل یا نام کاربری (مثل amin)" required>
   <input name="display_name" placeholder="نام"><input name="password" type="password" dir="ltr" autocomplete="new-password" minlength="8" placeholder="رمز موقت (دست‌کم ۸ نویسه)" required><div class="row"><select name="role"><option value="viewer">فقط مشاهده</option><option value="editor">ثبت و ویرایش</option><option value="admin">مدیر</option></select>
   <select name="partner_slot"><option value="">بدون جای شریک</option>${[1,2,3].map(i=>`<option value="${i}">شریک ${i}</option>`).join('')}</select></div>
-  <button class="primary">افزودن دسترسی</button></form></div>
-  ${pinCard}
-  ${pwCard}
-  <div class="card"><h2>پشتیبان</h2><p>پشتیبان خودکار حداکثر هر ۵ دقیقه (پس از تغییرات) ساخته و ۲۰ نسخه آخر نگه داشته می‌شود. عکس‌ها فقط در پشتیبان دستی و در صورت جا شدن در محدودیت حجم ذخیره می‌شوند.</p>
+  <button class="primary">افزودن دسترسی</button></form></div></section>
+  ${_panelOpen('security')}${pinCard}
+  ${pwCard}</section>
+  ${_panelOpen('backup')}<div class="card"><h2>پشتیبان</h2><p>پشتیبان خودکار حداکثر هر ۵ دقیقه (پس از تغییرات) ساخته و ۲۰ نسخه آخر نگه داشته می‌شود. عکس‌ها فقط در پشتیبان دستی و در صورت جا شدن در محدودیت حجم ذخیره می‌شوند.</p>
   ${S.backupHealth&&S.backupHealth.last_status&&S.backupHealth.last_status!=='ok'?`<div style="border:1px solid var(--danger,#c00);border-radius:12px;padding:12px;margin:0 0 12px"><h3 style="margin:0 0 6px">هشدار پشتیبان داخلی</h3><p style="margin:0 0 6px;color:var(--danger,#c00)">${esc(S.backupHealth.last_error||S.backupHealth.last_status)}</p><p class="muted" style="margin:0">پشتیبان بیرونی KV را بررسی کنید و همین حالا یک نسخه بیرونی بگیرید.</p></div>`:''}
   ${S.externalBackup?`<div style="border:1px solid var(--border,#ddd);border-radius:12px;padding:12px;margin:0 0 12px"><h3 style="margin:0 0 6px">پشتیبان بیرونی رایگان (Workers KV)</h3>${S.externalBackup.enabled?`<p class="muted" style="margin:0 0 6px">وضعیت: فعال — هر شب ساعت ۰۰:۱۵ تهران، نسخه روزانه تا ۳۰ روز و ماهانه تا ۱۲ ماه نگه داشته می‌شود؛ عکس‌ها فقط یک‌بار در KV ذخیره می‌شوند و بین نسخه‌ها تکرار نمی‌شوند.</p>${S.externalBackup.last_success_at?`<p style="margin:0 0 6px">آخرین پشتیبان موفق: ${dateTimeHtml(new Date(S.externalBackup.last_success_at))}${S.externalBackup.last_size?' — '+fmt(S.externalBackup.last_size)+' بایت':''}</p>`:'<p class="muted" style="margin:0 0 6px">هنوز پشتیبان موفقی ثبت نشده است.</p>'}${S.externalBackup.last_key?`<p class="muted" style="margin:0 0 6px" dir="ltr">${esc(S.externalBackup.last_key)}</p>`:''}`:'<p style="margin:0 0 6px">وضعیت: <b>فعال نشده</b> — فضای رایگان Workers KV هنوز به برنامه وصل نشده است؛ با دیپلوی بعدی خودش ساخته می‌شود و کارت بانکی لازم ندارد. پشتیبان‌های داخل برنامه سر جایشان هستند.</p>'}${S.externalBackup.last_error?`<p style="margin:0 0 6px;color:var(--danger,#c00)">${esc(S.externalBackup.last_error)}</p>`:''}${S.externalBackup.last_run_at?`<p class="muted" style="margin:0 0 10px">آخرین اجرا: ${dateTimeHtml(new Date(S.externalBackup.last_run_at))}</p>`:''}<button class="primary" data-ui="click:uiBackupR2Run">پشتیبان بیرونی همین حالا</button> <a class="btn" href="/api/backups/external/download">دانلود آخرین پشتیبان بیرونی</a></div>`:''}
-  <button class="primary" data-ui="click:uiBackupCreate">پشتیبان دستی</button>
+  ${Number(S.me.is_primary)===1?`<button class="primary" data-ui="click:uiBackupCreate">پشتیبان دستی</button>
   ${S.backups.map(b=>`<p>${esc(b.kind)} — ${dateTimeHtml(new Date(b.created_at))} — ${fmt(b.size)} بایت
     <a class="btn" href="/api/backups/${b.id}/download">دانلود</a>
-    <button class="danger" data-ui="click:uiRestoreBackup" data-ui-args="${esc(JSON.stringify([b.id]))}">بازیابی</button></p>`).join('')}</div>
-  <div class="card"><h2>رویدادهای اخیر</h2>${S.events.map(e=>`<p>${dateTimeHtml(new Date(e.created_at))} — ${esc(e.actor_email||'')} — ${esc(e.action)}</p>`).join('')||'—'}</div>
+    <button class="danger" data-ui="click:uiRestoreBackup" data-ui-args="${esc(JSON.stringify([b.id]))}">بازیابی</button></p>`).join('')}`:''}</div></section>
+  ${_panelOpen('events')}<div class="card"><h2>رویدادهای اخیر</h2>${S.events.map(e=>`<p>${dateTimeHtml(new Date(e.created_at))} — ${esc(e.actor_email||'')} — ${esc(e.action)}</p>`).join('')||'—'}</div></section>
   <button style="width:100%" data-ui="click:go" data-ui-args="[&quot;home&quot;]">بازگشت به خانه</button>
   </main>`;
 }
