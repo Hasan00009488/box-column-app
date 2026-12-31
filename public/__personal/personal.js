@@ -230,7 +230,12 @@
       return;
     }
     if (existing.length === 1 && existing[0].parentNode === grid) return;
-    for (var j = 0; j < existing.length; j++) existing[j].remove();
+    if (existing.length) {
+      var keepCard = existing[0];
+      for (var j = 1; j < existing.length; j++) existing[j].remove();
+      grid.appendChild(keepCard); // move the existing node; never swap its style/identity
+      return;
+    }
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'pl-home-card';

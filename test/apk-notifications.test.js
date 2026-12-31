@@ -20,7 +20,7 @@ test('server records notification events and serves them to the APK', async () =
   assert.match(worker, /audience='primary' AND \? = 1/);
   // First poll only sets the baseline; old events are not replayed.
   assert.match(worker, /if \(!Number\.isFinite\(afterId\) \|\| afterId <= 0\) return \{ events: \[\], latestId \}/);
-  assert.match(worker, /version: "83", apkUrl: "\/rasin-saze\.apk", apkVersion: "3\.4"/);
+  assert.match(worker, /version: "84", apkUrl: "\/rasin-saze\.apk", apkVersion: "3\.4"/);
 });
 
 test('web settings card uses the native bridge inside the APK', async () => {
@@ -33,7 +33,7 @@ test('web settings card uses the native bridge inside the APK', async () => {
   assert.match(app, /uiDisableNativeNotify/);
   assert.match(app, /اعلان روی این گوشی فعال است/);
   assert.match(app, /حدود هر ۱۵ دقیقه/);
-  assert.match(app, /const APP_SHELL_VERSION='83';/);
+  assert.match(app, /const APP_SHELL_VERSION='84';/);
 });
 
 test('android shell polls in background and shows native notifications', async () => {

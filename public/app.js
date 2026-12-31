@@ -1899,12 +1899,33 @@ function offlineQueueCard(){
     ${failedItemsHtml(failed)}
   </div>`;
 }
+let lastRenderedHtml='',lastRenderedPage='';
 function render(){
   document.body.classList.toggle('rd',redesignOn());
   nav();
   const pages={home:homePage,register:registerPage,columns:columnsPage,projects:projectsPage,report:reportPage,calendar:calendarPage,expenses:expensesPage,attendance:attendancePage,invoices:invoicesPage,payments:paymentsPage,notes:notesPage,compare:comparePage,settings:settingsPage,support:supportPage};
-  if(window.__pvHooks&&window.__pvHooks.tryPartialRender&&window.__pvHooks.tryPartialRender(page,pages)){ if(window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,true);}catch{} return; }
-  $('#app').innerHTML=offlineBanner()+(pages[page]||homePage)();
+  if(window.__pvHooks&&window.__pvHooks.tryPartialRender&&window.__pvHooks.tryPartialRender(page,pages)){ lastRenderedHtml='';lastRenderedPage=''; if(window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,true);}catch{} return; }
+  const appEl=$('#app');
+  const nextHtml=offlineBanner()+(pages[page]||homePage)();
+  // Re-rendering identical HTML only made the personal button (and the whole
+  // page) blink on phones when load()/sync triggers fired. Skip the DOM swap.
+  if(appEl&&nextHtml===lastRenderedHtml&&page===lastRenderedPage){
+    if(window.__pvHooks&&window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,false);}catch{}
+    return;
+  }
+  // Detach the personal home card so the very same node survives this render
+  // instead of being destroyed and recreated (visible flicker).
+  let preservedPersonalCard=null;
+  try{ const pc=appEl&&appEl.querySelector('[data-pl-home-card="1"]'); if(pc){ preservedPersonalCard=pc; pc.remove(); } }catch{}
+  appEl.innerHTML=nextHtml;
+  lastRenderedHtml=nextHtml; lastRenderedPage=page;
+  if(preservedPersonalCard&&page==='home'){
+    try{
+      const fresh=appEl.querySelector('[data-pl-home-card="1"]');
+      if(fresh&&fresh.parentNode) fresh.replaceWith(preservedPersonalCard);
+      else{ const grid=appEl.querySelector('.home-tools-grid'); if(grid) grid.appendChild(preservedPersonalCard); }
+    }catch{}
+  }
   bindForms();
   bindSupportForm();
   if(page==='columns'){ bindColSelectBar(); bindColChecks(); }
@@ -5218,7 +5239,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='83';
+const APP_SHELL_VERSION='84';
 // On the preview channel the shell's own version is the preview version the
 // Worker stamped into the HTML; the stable shell keeps APP_SHELL_VERSION.
 const SHELL_VERSION=IS_PREVIEW_SHELL&&PREVIEW_META.version?PREVIEW_META.version:APP_SHELL_VERSION;

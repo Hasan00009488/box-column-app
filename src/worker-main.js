@@ -3470,7 +3470,7 @@ async function previewStateFor(env, user, sessionId) {
       enabled = false;
     }
   }
-  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "83", stableVersion: "83", previewVersion: PREVIEW_VERSION };
+  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "84", stableVersion: "84", previewVersion: PREVIEW_VERSION };
 }
 __name(previewStateFor, "previewStateFor");
 // Injected only into HTML served to an admin preview session: the preview
@@ -3479,7 +3479,7 @@ __name(previewStateFor, "previewStateFor");
 // requested with the preview version too so every preview deploy reaches the
 // admin session fresh without changing the stable shell for anyone else.
 function injectPreviewShell(html) {
-  let out = String(html).replace(/\?v=83\b/g, "?v=" + PREVIEW_VERSION);
+  let out = String(html).replace(/\?v=84\b/g, "?v=" + PREVIEW_VERSION);
   // Inline guard: if a cached preview shell is shown after this session left the
   // preview channel, /__preview/preview.js is 403 and cannot recover the page.
   // This inline check asks the server and, when the session is back on stable,
@@ -8308,7 +8308,7 @@ var worker_default = {
         // on; everyone else always gets the stable version.
         const pv = await previewContext(request, env);
         if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.4" });
-        return json({ version: "83", apkUrl: "/rasin-saze.apk", apkVersion: "3.4", channel: "stable" });
+        return json({ version: "84", apkUrl: "/rasin-saze.apk", apkVersion: "3.4", channel: "stable" });
       }
       if (url.pathname === "/api/auth/status" && request.method === "GET") {
         const needsSetup = await setupRequired(env);
@@ -8495,7 +8495,7 @@ var worker_default = {
         }
         await event(env, actor, enabled ? "preview.channel.on" : "preview.channel.off", "").catch(() => {
         });
-        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "83", stableVersion: "83", previewVersion: PREVIEW_VERSION } });
+        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "84", stableVersion: "84", previewVersion: PREVIEW_VERSION } });
       }
       const { user, sessionId } = await sessionUser(request, env);
       const email = user.email;
