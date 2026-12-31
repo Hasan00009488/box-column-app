@@ -1672,6 +1672,7 @@ const SVG_ICONS={
   trash:'<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/><path d="M10 11v6M14 11v6"/>',
   wifi:'<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>',
   wifiOff:'<path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 13a10 10 0 0 1 5.2-2.6"/><path d="M14.8 10.6A10 10 0 0 1 19 13"/><circle cx="12" cy="19.5" r=".8" fill="currentColor"/>',
+  signal:'<path d="M5 20v-3"/><path d="M10 20v-6"/><path d="M15 20V9"/><path d="M20 20V5"/>',
   refresh:'<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
   clipboard:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5A1.5 1.5 0 0 1 10.5 1h3A1.5 1.5 0 0 1 15 2.5V4"/><path d="M9 11h6M9 15h4"/>',
   pkg:'<path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z"/><path d="M3 7l9 5 9-5"/><path d="M12 12v10"/>',
@@ -1878,7 +1879,7 @@ function offlineBanner(){
   const failed=myFailedQueue();
   const photos=myPhotoQueue();
   if(!offlineMode&&!pending.length&&!failed.length&&!photos.length){
-    return `<div class="offline-bar online-bar no-print" role="status" dir="rtl"><div class="offline-bar-text">${svgIcon('wifi','ui-ic')}<b>آنلاین</b> <span>— وصل به سرور و همه‌چیز همگام است</span></div></div>`;
+    return `<div class="offline-bar online-bar online-signal no-print" role="status" dir="rtl" aria-label="آنلاین — وصل به سرور و همه‌چیز همگام است" title="آنلاین — وصل به سرور و همه‌چیز همگام است"><span class="online-signal-icon" aria-hidden="true">${svgIcon('signal','ui-ic')}</span></div>`;
   }
   const lines=[];
   if(offlineMode){ const when=offlineSavedLabel(); lines.push('حالت آفلاین — نمایش آخرین داده‌های ذخیره‌شده'+(when?' ('+esc('\u2066'+when+'\u2069')+')':'')); }

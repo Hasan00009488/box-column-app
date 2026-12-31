@@ -235,3 +235,29 @@ test('owner column shape appears in register form and empty-photo card slot, pri
   // Print keeps paper clean: shape and preview are hidden.
   assert.match(shape, /@media print\{\s*html\[data-owner-layout="bento"\] body \.owner-col-shape,html\[data-owner-layout="bento"\] body \.owner-col-preview\{display:none!important\}/);
 });
+
+test('clean online banner is an icon-only signal chip; offline/queue bar unchanged', async () => {
+  const app = await readFile('public/app.js', 'utf8');
+  const css = await readFile('public/styles.css', 'utf8');
+  const start = app.indexOf('function offlineBanner()');
+  const end = app.indexOf('function offlineQueueCard()', start);
+  assert.ok(start > -1 && end > start, 'offlineBanner located');
+  const banner = app.slice(start, end);
+  // Clean-online branch: antenna/signal icon only, no visible text; the
+  // full meaning stays available to assistive tech and as a tooltip.
+  assert.match(banner, /online-bar online-signal/);
+  assert.match(banner, /svgIcon\('signal','ui-ic'\)/);
+  assert.match(banner, /aria-label="آنلاین — وصل به سرور و همه‌چیز همگام است"/);
+  assert.match(banner, /title="آنلاین — وصل به سرور و همه‌چیز همگام است"/);
+  assert.doesNotMatch(banner, /<b>آنلاین<\/b>/);
+  // The signal icon is a real set entry (ascending bars).
+  assert.match(app, /signal:'<path d="M5 20v-3"\/><path d="M10 20v-6"\/><path d="M15 20V9"\/><path d="M20 20V5"\/>',/);
+  // Offline/pending/failed branch untouched: status text, sync action and
+  // failed-items box still render exactly as before.
+  assert.match(banner, /حالت آفلاین — نمایش آخرین داده‌های ذخیره‌شده/);
+  assert.match(banner, /data-ui="click:retryOfflineSync"/);
+  assert.match(banner, /offline-bar-failed/);
+  // Chip CSS: shrink-wrapped pill at the bar's existing (global) scope.
+  assert.match(css, /\.online-signal\{width:fit-content;flex-wrap:nowrap;/);
+  assert.match(css, /\.online-signal-icon svg\{width:20px;height:20px;/);
+});

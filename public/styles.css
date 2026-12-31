@@ -505,6 +505,9 @@ th,td{border-bottom-color:var(--border)}
 .offline-bar-text span{color:var(--muted)}
 .online-bar{background:var(--ok-bg);border-color:var(--ok-text);color:var(--ok-text)}
 .online-bar .offline-bar-text span{color:var(--ok-text);opacity:.85}
+.online-signal{width:fit-content;flex-wrap:nowrap;padding:6px 10px;border-radius:999px}
+.online-signal-icon{display:inline-flex;line-height:0}
+.online-signal-icon svg{width:20px;height:20px;margin-inline-end:0}
 
 /* Jalali Calendar Page */
 .cal-wd{background:var(--surface-2);color:var(--muted)}
