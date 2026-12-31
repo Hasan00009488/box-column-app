@@ -314,7 +314,8 @@ self.addEventListener('message', event => {
 // idempotency keys, so a record made offline lands on the server after the
 // app was closed. If a window client exists, the wake is delegated to the
 // page instead (postMessage): the page then owns replay, which avoids
-// double-sending the non-idempotent paths (support tickets, column photos)
+// double-sending the non-idempotent path (support tickets). Column photos
+// are idempotent now: the queued stable key is sent as Idempotency-Key.
 // from two contexts at once.
 // Limits: Background Sync needs a Chromium PWA/browser process. In the
 // Android WebView shell this worker runs inside the app process, so a
@@ -460,9 +461,20 @@ async function replayOfflineQueues() {
   for (const item of photos.filter(i => i.owner === me)) {
     const columnId = idMap[item.columnId] || item.columnId;
     if (bsyncIsLocal(columnId)) continue;
+    // Stable per-photo key: created once and persisted back into the queue
+    // before the first send, so page retries and later worker wakes replay
+    // the exact same key and the server returns the existing photo instead
+    // of storing a duplicate.
+    let photoKey = item.idempotencyKey || item.key;
+    if (!photoKey || !item.key || !item.idempotencyKey) {
+      photoKey = photoKey || crypto.randomUUID();
+      item.idempotencyKey = photoKey;
+      item.key = photoKey;
+      await bsyncPut(BSYNC_PQ, JSON.stringify(photos));
+    }
     let r;
     try {
-      r = await bsyncFetch('/api/columns/' + encodeURIComponent(columnId) + '/photos', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-box-app': '1' }, body: JSON.stringify({ mimeType: item.mimeType, dataBase64: item.dataBase64 }), cache: 'no-store' }, 45000);
+      r = await bsyncFetch('/api/columns/' + encodeURIComponent(columnId) + '/photos', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'idempotency-key': photoKey, 'x-box-app': '1' }, body: JSON.stringify({ mimeType: item.mimeType, dataBase64: item.dataBase64, idempotencyKey: photoKey }), cache: 'no-store' }, 45000);
     } catch (e) { throw e; }
     if (r.status === 401) return { sent, auth: true };
     if (bsyncRetryable(r.status)) throw new Error('bsync photo retryable ' + r.status);

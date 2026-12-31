@@ -157,13 +157,37 @@ async function ensureColumnPhotosTable(env) {
       data_base64 TEXT,
       size_bytes INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
-      created_by TEXT
+      created_by TEXT,
+      idempotency_key TEXT
     )`),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_column_photos_column_id ON column_photos(column_id, created_at)")
   ]);
+  try {
+    await env.DB.prepare("ALTER TABLE column_photos ADD COLUMN idempotency_key TEXT").run();
+  } catch (e) {
+    if (!String(e?.message || "").toLowerCase().includes("duplicate column")) throw e;
+  }
+  await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS uq_column_photos_idem ON column_photos(idempotency_key) WHERE idempotency_key IS NOT NULL").run();
   columnPhotosTableReady = true;
 }
 __name(ensureColumnPhotosTable, "ensureColumnPhotosTable");
+function normalizePhotoIdempotencyKey(value) {
+  const key = value ? String(value).trim().slice(0, 120) : "";
+  return key || null;
+}
+__name(normalizePhotoIdempotencyKey, "normalizePhotoIdempotencyKey");
+function columnPhotoFromRow(row) {
+  return { id: row.id, columnId: row.column_id, url: "/api/column-photos/" + row.id, mimeType: row.mime_type, sizeBytes: Number(row.size_bytes || 0), createdAt: row.created_at };
+}
+__name(columnPhotoFromRow, "columnPhotoFromRow");
+async function columnPhotoByIdempotencyKey(env, key, columnId) {
+  if (!key) return null;
+  const existing = await env.DB.prepare("SELECT id,column_id,mime_type,size_bytes,created_at FROM column_photos WHERE idempotency_key=?").bind(key).first();
+  if (!existing) return null;
+  if (columnId && existing.column_id !== columnId) throw httpError("کلید ارسال عکس با ستون دیگری استفاده شده است", 409);
+  return existing;
+}
+__name(columnPhotoByIdempotencyKey, "columnPhotoByIdempotencyKey");
 let projectPartsTableReady = false;
 async function ensureProjectPartsTable(env) {
   if (projectPartsTableReady) return;
@@ -3705,7 +3729,7 @@ async function snapshot(env, kind = "auto") {
   if (kind === "manual") {
     try {
       await ensureColumnPhotosTable(env);
-      const photos = await all(env, "SELECT id,column_id,storage_type,r2_key,mime_type,data_base64,size_bytes,created_at,created_by FROM column_photos ORDER BY created_at ASC");
+      const photos = await all(env, "SELECT id,column_id,storage_type,r2_key,mime_type,data_base64,size_bytes,created_at,created_by,idempotency_key FROM column_photos ORDER BY created_at ASC");
       const baseLen = JSON.stringify({ version: 1, created_at: ts, data }).length;
       const photosLen = JSON.stringify(photos).length;
       if (baseLen + photosLen <= BACKUP_PAYLOAD_MAX_CHARS) {
@@ -3906,7 +3930,7 @@ async function buildExternalBackupPayload(env, ts) {
   tables.forEach((t, i) => { data[t] = rows[i]; });
   const credentialKey = /(_hash|_salt|_token|secret|password_(hash|salt|iterations|updated_at)|pin_(hash|salt|iterations|updated_at))/i;
   data.users = (data.users || []).map((u) => Object.fromEntries(Object.entries(u).filter(([k]) => !credentialKey.test(k))));
-  const photos = await all(env, "SELECT id,column_id,storage_type,r2_key,mime_type,data_base64,size_bytes,created_at,created_by FROM column_photos ORDER BY created_at ASC");
+  const photos = await all(env, "SELECT id,column_id,storage_type,r2_key,mime_type,data_base64,size_bytes,created_at,created_by,idempotency_key FROM column_photos ORDER BY created_at ASC");
   for (const ph of photos) {
     if (!ph.data_base64 && ph.r2_key && env.PHOTOS_R2) {
       const obj = await env.PHOTOS_R2.get(ph.r2_key);
@@ -4546,6 +4570,100 @@ async function getState(env, user, sessionId = null) {
   };
 }
 __name(getState, "getState");
+// --- State delta (item 9): opt-in `GET /api/state?delta=1&since=<ms>&limit=<n>`.
+// The default /api/state response is unchanged; clients without a cursor keep
+// using the full load. Only tables whose writes always stamp updated_at and
+// whose deletes are soft tombstones (deleted_at retained on the row) are
+// served as changed/deleted deltas: box_columns, company_payments,
+// partner_payouts, expenses, attendance, daily_notes, invoices.
+// Everything else is returned in `full` on every delta response because a
+// delta for it would be incomplete: users (role-shaped payload), projects /
+// archivedProjects (split lists), phases & priorities & project_parts &
+// column_photos (hard DELETEs, no tombstones), invoice_columns (no
+// updated_at/deleted_at), backups & events (capped recency lists).
+// A backup.restore wholesale-replaces tables, so any restore event after
+// `since` forces a full fallback instead of a delta. When a changed/deleted
+// list exceeds `limit`, the route falls back to the full response too.
+var STATE_DELTA_TABLES = [
+  { key: "columns", table: "box_columns", order: "work_date DESC,created_at DESC" },
+  { key: "payments", table: "company_payments", order: "pay_date DESC,created_at DESC" },
+  { key: "payouts", table: "partner_payouts", order: "pay_date DESC,created_at DESC" },
+  { key: "expenses", table: "expenses", order: "exp_date DESC,created_at DESC" },
+  { key: "attendance", table: "attendance", order: "att_date DESC" },
+  { key: "notes", table: "daily_notes", order: "note_date DESC,created_at DESC" },
+  { key: "invoices", table: "invoices", order: "created_at DESC" }
+];
+function parseStateSince(raw) {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.floor(n);
+}
+__name(parseStateSince, "parseStateSince");
+function parseStateDeltaLimit(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 500;
+  return Math.min(2000, Math.max(1, Math.floor(n)));
+}
+__name(parseStateDeltaLimit, "parseStateDeltaLimit");
+async function getStateDelta(env, user, sessionId, since, limit) {
+  const serverTime = now();
+  if (since > serverTime) return null;
+  const restored = await env.DB.prepare("SELECT id FROM events WHERE action='backup.restore' AND created_at>? LIMIT 1").bind(since).first();
+  if (restored) return null;
+  const changed = {};
+  const deleted = {};
+  for (const t of STATE_DELTA_TABLES) {
+    const rows = await all(env, `SELECT * FROM ${t.table} WHERE deleted_at IS NULL AND updated_at>? ORDER BY ${t.order} LIMIT ${limit + 1}`, since);
+    if (rows.length > limit) return null;
+    changed[t.key] = rows;
+    const delRows = await all(env, `SELECT id FROM ${t.table} WHERE deleted_at IS NOT NULL AND deleted_at>? ORDER BY deleted_at ASC LIMIT ${limit + 1}`, since);
+    if (delRows.length > limit) return null;
+    deleted[t.key] = delRows.map((r) => r.id);
+  }
+  const fullState = await getState(env, user, sessionId);
+  const columnPhotos = await all(env, "SELECT id, column_id, mime_type, size_bytes, created_at FROM column_photos ORDER BY created_at ASC");
+  return {
+    ok: true,
+    delta: true,
+    since,
+    serverTime,
+    limit,
+    me: fullState.me,
+    users: fullState.users,
+    ...(fullState.activeSessions ? { activeSessions: fullState.activeSessions } : {}),
+    full: {
+      projects: fullState.projects,
+      archivedProjects: fullState.archivedProjects,
+      project_parts: fullState.project_parts,
+      phases: fullState.phases,
+      priorities: fullState.priorities,
+      invoiceColumns: fullState.invoiceColumns,
+      backups: fullState.backups,
+      events: fullState.events,
+      columnPhotos
+    },
+    changed,
+    deleted,
+    ...(fullState.externalBackup ? { externalBackup: fullState.externalBackup } : {}),
+    ...(fullState.backupHealth ? { backupHealth: fullState.backupHealth } : {}),
+    push: fullState.push,
+    previewChannel: fullState.previewChannel,
+    summary: fullState.summary
+  };
+}
+__name(getStateDelta, "getStateDelta");
+async function tryStateDelta(requestUrl, env, user, sessionId) {
+  if (requestUrl.searchParams.get("delta") !== "1") return null;
+  const since = parseStateSince(requestUrl.searchParams.get("since"));
+  if (since === null) return null;
+  const limit = parseStateDeltaLimit(requestUrl.searchParams.get("limit"));
+  const delta = await getStateDelta(env, user, sessionId, since, limit).catch(() => null);
+  if (delta) return delta;
+  const full = await getState(env, user, sessionId);
+  return { ...full, deltaFallback: true, serverTime: now() };
+}
+__name(tryStateDelta, "tryStateDelta");
 var EDITOR_ACTIONS = /* @__PURE__ */ new Set(["part.bulkUpsert", "part.delete", "part.bulkDelete", "column.create", "column.update", "column.status", "expense.create", "expense.update", "attendance.upsert", "note.create", "note.update"]);
 // v39: generous input caps on writes. Existing data is far below these limits, and bulk part
 // imports keep their existing silent truncation (slice) so offline/import replays are unaffected.
@@ -4883,7 +5001,7 @@ async function doAction(env, user, type, p, sessionId = null) {
     }
     case "payout.update": {
       const d = date(p.pay_date);
-      await run('UPDATE partner_payouts SET partner_slot=?,kind=?,amount=?,pay_date=?,pay_month=?,note=? WHERE id=? AND deleted_at IS NULL', slot(p.partner_slot), p.kind==='advance'?'advance':'payout', positive(p.amount,'مبلغ'), d, monthOf(d), p.note||'', p.id);
+      await run('UPDATE partner_payouts SET partner_slot=?,kind=?,amount=?,pay_date=?,pay_month=?,note=?,updated_at=? WHERE id=? AND deleted_at IS NULL', slot(p.partner_slot), p.kind==='advance'?'advance':'payout', positive(p.amount,'مبلغ'), d, monthOf(d), p.note||'', t, p.id);
       return {};
     }
     case "payout.delete":
@@ -8226,6 +8344,10 @@ var worker_default = {
       }
       const { user, sessionId } = await sessionUser(request, env);
       const email = user.email;
+      if (url.pathname === "/api/state" && request.method === "GET") {
+        const deltaState = await tryStateDelta(url, env, user, sessionId);
+        if (deltaState) return json(deltaState);
+      }
       if (url.pathname === "/api/state" && request.method === "GET") return json(await getState(env, user, sessionId));
       if (url.pathname === "/api/investments" || url.pathname.startsWith("/api/investments/")) {
         return await handleInvestmentsApi(request, env, url, user);
@@ -8271,7 +8393,13 @@ var worker_default = {
         const columnId = decodeURIComponent(mColPhotoPost[1]);
         const col = await env.DB.prepare("SELECT id FROM box_columns WHERE id=? AND deleted_at IS NULL").bind(columnId).first();
         if (!col) throw httpError("ستون پیدا نشد", 404);
+        const headerKey = normalizePhotoIdempotencyKey(request.headers.get("idempotency-key"));
+        const headerExisting = await columnPhotoByIdempotencyKey(env, headerKey, columnId);
+        if (headerExisting) return json({ ok: true, idempotent: true, photo: columnPhotoFromRow(headerExisting) });
         const body = await readJson(request, JSON_BODY_LARGE_LIMIT);
+        const idemKey = headerKey || normalizePhotoIdempotencyKey(body.idempotencyKey) || normalizePhotoIdempotencyKey(body.idempotency_key);
+        const existingPhoto = await columnPhotoByIdempotencyKey(env, idemKey, columnId);
+        if (existingPhoto) return json({ ok: true, idempotent: true, photo: columnPhotoFromRow(existingPhoto) });
         let raw = String(body.dataBase64 || "").trim();
         let mimeType = String(body.mimeType || "").trim().toLowerCase();
         const dataUrlMatch = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/is.exec(raw);
@@ -8295,9 +8423,18 @@ var worker_default = {
           storageType = "r2";
           dataBase64 = null;
         }
-        await env.DB.prepare(
-          "INSERT INTO column_photos(id,column_id,storage_type,r2_key,mime_type,data_base64,size_bytes,created_at,created_by) VALUES(?,?,?,?,?,?,?,?,?)"
-        ).bind(id, columnId, storageType, r2Key, mimeType, dataBase64, bytes.byteLength, ts, user.email).run();
+        try {
+          await env.DB.prepare(
+            "INSERT INTO column_photos(id,column_id,storage_type,r2_key,mime_type,data_base64,size_bytes,created_at,created_by,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)"
+          ).bind(id, columnId, storageType, r2Key, mimeType, dataBase64, bytes.byteLength, ts, user.email, idemKey).run();
+        } catch (e) {
+          if (r2Key && env.PHOTOS_R2) await env.PHOTOS_R2.delete(r2Key).catch(() => {});
+          if (idemKey && /unique/i.test(String(e?.message || ""))) {
+            const raced = await columnPhotoByIdempotencyKey(env, idemKey, columnId);
+            if (raced) return json({ ok: true, idempotent: true, photo: columnPhotoFromRow(raced) });
+          }
+          throw e;
+        }
         await event(env, user, "column.photo.upload", columnId + ":" + id).catch(() => {});
         return json({ ok: true, photo: { id, columnId, url: "/api/column-photos/" + id, mimeType, sizeBytes: bytes.byteLength, createdAt: ts } }, 201);
       }

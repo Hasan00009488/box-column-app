@@ -55,6 +55,7 @@ const OFFLINE_STATE_KEY='rasin_offline_state_v1', OFFLINE_QUEUE_KEY='rasin_offli
 const OFFLINE_KV_KEYS=[OFFLINE_STATE_KEY,OFFLINE_QUEUE_KEY,OFFLINE_FAILED_KEY,OFFLINE_IDMAP_KEY,PHOTO_QUEUE_KEY];
 const LEGACY_KEYS={boxOfflineState:OFFLINE_STATE_KEY,boxOfflineQueue:OFFLINE_QUEUE_KEY,boxOfflineFailed:OFFLINE_FAILED_KEY};
 let offlineSavedAt=null;
+let lastStateSyncAt=null;
 let storageWarnAt=0;
 const memKV=Object.create(null);
 let idbReady=false, idbHandle=null;
@@ -200,7 +201,7 @@ const savePhotoQueue=q=>writeKV(PHOTO_QUEUE_KEY,JSON.stringify(q));
 // closing the app or a failed upload never silently loses them. An item is
 // removed only after the server confirms the photo row was stored.
 async function queueColumnPhotos(columnId,photos){
-  const items=photos.map(ph=>({key:crypto.randomUUID(),columnId,mimeType:ph.mimeType,dataBase64:ph.dataBase64,name:ph.name||'photo.jpg',owner:S.me.email,queuedAt:Date.now()}));
+  const items=photos.map(ph=>{const key=ph.idempotencyKey||ph.key||crypto.randomUUID();ph.idempotencyKey=key;ph.key=key;return {key,idempotencyKey:key,columnId,mimeType:ph.mimeType,dataBase64:ph.dataBase64,name:ph.name||'photo.jpg',owner:S.me.email,queuedAt:Date.now()};});
   const q=[...photoQueue(),...items];
   if(!(await writeKVCommitted(PHOTO_QUEUE_KEY,JSON.stringify(q)))) return null;
   requestBackgroundSync();
@@ -275,7 +276,8 @@ function cacheState(d){
   // every load; defer it to idle time. The in-memory state is already live.
   cancelCacheStateTimer();
   const snap=sanitizeStateForOffline(d);
-  const write=()=>{ cacheStateTimer=null; cacheStateIsIdle=false; if(!writeKV(OFFLINE_STATE_KEY,JSON.stringify({savedAt:Date.now(),state:snap}))) warnStorage(); };
+  const cursorStamp=lastStateSyncAt;
+  const write=()=>{ cacheStateTimer=null; cacheStateIsIdle=false; if(!writeKV(OFFLINE_STATE_KEY,JSON.stringify({savedAt:Date.now(),state:snap,stateCursor:cursorStamp}))) warnStorage(); };
   if(window.requestIdleCallback){ cacheStateIsIdle=true; cacheStateTimer=requestIdleCallback(write,{timeout:2000}); }
   else{ cacheStateIsIdle=false; cacheStateTimer=setTimeout(write,0); }
 }
@@ -298,6 +300,49 @@ function cachedState(){
   return st?{...c,state:st}:null;
 }
 function clearCachedState(){ cancelCacheStateTimer(); deleteKV(OFFLINE_STATE_KEY); }
+const STATE_DELTA_SKEW_MS=2*60*1000, STATE_DELTA_LIMIT=500;
+function stateDeltaSort(rows,keys){
+  return [...rows].sort((a,b)=>{ for(const k of keys){ const av=a?.[k],bv=b?.[k]; if(av===bv)continue; if(av==null)return 1; if(bv==null)return -1; return av<bv?1:-1; } return 0; });
+}
+// Merge an opt-in delta payload (changed/deleted rows + full sections) onto a
+// previous server state. Returns null on any shape doubt; caller falls back
+// to the plain full /api/state load. Column photos are always rebuilt from
+// the full metadata list because photo deletions have no tombstone.
+function applyStateDelta(prev,d){
+  if(!prev||typeof prev!=='object'||!d||d.delta!==true) return null;
+  const out={...prev};
+  for(const k of ['me','users','push','previewChannel','summary']) if(d[k]!==undefined) out[k]=d[k];
+  if(d.activeSessions!==undefined) out.activeSessions=d.activeSessions; else delete out.activeSessions;
+  if(d.externalBackup!==undefined) out.externalBackup=d.externalBackup; else delete out.externalBackup;
+  if(d.backupHealth!==undefined) out.backupHealth=d.backupHealth; else delete out.backupHealth;
+  const full=d.full||{};
+  for(const k of ['projects','archivedProjects','project_parts','phases','priorities','invoiceColumns','backups','events']) if(Array.isArray(full[k])) out[k]=full[k];
+  const changed=d.changed||{}, deleted=d.deleted||{};
+  const mergeRows=(key,sortKeys)=>{
+    const del=new Set(Array.isArray(deleted[key])?deleted[key]:[]);
+    const byId=new Map();
+    for(const r of (Array.isArray(out[key])?out[key]:[])) if(r&&r.id!==undefined&&!del.has(r.id)) byId.set(r.id,r);
+    for(const r of (Array.isArray(changed[key])?changed[key]:[])) if(r&&r.id!==undefined) byId.set(r.id,r);
+    out[key]=stateDeltaSort([...byId.values()],sortKeys);
+  };
+  mergeRows('payments',['pay_date','created_at']);
+  mergeRows('payouts',['pay_date','created_at']);
+  mergeRows('expenses',['exp_date','created_at']);
+  mergeRows('attendance',['att_date']);
+  mergeRows('notes',['note_date','created_at']);
+  mergeRows('invoices',['created_at']);
+  const delCols=new Set(Array.isArray(deleted.columns)?deleted.columns:[]);
+  const colById=new Map();
+  for(const c of (Array.isArray(out.columns)?out.columns:[])) if(c&&c.id!==undefined&&!delCols.has(c.id)) colById.set(c.id,c);
+  for(const c of (Array.isArray(changed.columns)?changed.columns:[])){ if(!c||c.id===undefined)continue; const prevCol=colById.get(c.id); colById.set(c.id,{...c,photos:prevCol&&Array.isArray(prevCol.photos)?prevCol.photos:[]}); }
+  if(Array.isArray(full.columnPhotos)){
+    const photosByCol=new Map();
+    for(const ph of full.columnPhotos){ if(!ph||!ph.id)continue; const item={id:ph.id,url:'/api/column-photos/'+ph.id,mimeType:ph.mime_type,sizeBytes:Number(ph.size_bytes||0),createdAt:ph.created_at}; const arr=photosByCol.get(ph.column_id)||[]; arr.push(item); photosByCol.set(ph.column_id,arr); }
+    for(const c of colById.values()) c.photos=photosByCol.get(c.id)||[];
+  }
+  out.columns=stateDeltaSort([...colById.values()],['work_date','created_at']);
+  return normalizeState(out);
+}
 function notifySwClearUserCaches(){
   try{
     if(navigator.serviceWorker&&navigator.serviceWorker.controller){
@@ -862,7 +907,7 @@ async function compressColumnPhoto(file){
   const allowedOrig=['image/jpeg','image/png','image/webp'].includes((file.type||'').toLowerCase());
   if(allowedOrig && file.size<=180*1024 && Math.max(w,h)<=maxSide){
     const idx=origDataUrl.indexOf(',');
-    return {mimeType:file.type.toLowerCase(),dataBase64:idx>=0?origDataUrl.slice(idx+1):origDataUrl,previewUrl:origDataUrl,sizeBytes:file.size,name:file.name||'photo.jpg'};
+    return {mimeType:file.type.toLowerCase(),dataBase64:idx>=0?origDataUrl.slice(idx+1):origDataUrl,previewUrl:origDataUrl,sizeBytes:file.size,name:file.name||'photo.jpg',idempotencyKey:crypto.randomUUID()};
   }
   let targetW=w,targetH=h;
   if(targetW>maxSide||targetH>maxSide){
@@ -882,17 +927,19 @@ async function compressColumnPhoto(file){
       b64=outUrl.slice(outUrl.indexOf(',')+1);
       estBytes=Math.floor(b64.length*0.75);
       rounds++;
-      if(estBytes<=850*1024) return {mimeType:'image/jpeg',dataBase64:b64,previewUrl:outUrl,sizeBytes:estBytes,name:file.name||'photo.jpg'};
+      if(estBytes<=850*1024) return {mimeType:'image/jpeg',dataBase64:b64,previewUrl:outUrl,sizeBytes:estBytes,name:file.name||'photo.jpg',idempotencyKey:crypto.randomUUID()};
     }
     targetW=Math.max(320,Math.round(targetW*0.8));targetH=Math.max(320,Math.round(targetH*0.8));
   }
   throw new Error('فشرده‌سازی عکس به حجم مجاز نرسید؛ عکس را از نظر اندازه کوچک‌تر یا در فرمت JPG ذخیره کنید');
 }
 async function uploadColumnPhoto(columnId,photo){
+  const key=photo.idempotencyKey||photo.key||crypto.randomUUID();
+  photo.idempotencyKey=key; if(!photo.key)photo.key=key;
   const r=await fetchTimeout('/api/columns/'+encodeURIComponent(columnId)+'/photos',{
     method:'POST',
-    headers:{'content-type':'application/json','x-box-app':'1'},
-    body:JSON.stringify({mimeType:photo.mimeType,dataBase64:photo.dataBase64}),
+    headers:{'content-type':'application/json','idempotency-key':key,'x-box-app':'1'},
+    body:JSON.stringify({mimeType:photo.mimeType,dataBase64:photo.dataBase64,idempotencyKey:key}),
     cache:'no-store'
   },45000);
   let d; try{d=await r.json();}catch{d={};}
@@ -1332,10 +1379,27 @@ async function load(attempt=0){
   let r;
   if(navigator.onLine===false&&cachedState()){ enterOfflineFromCache(); return; }
   if(attempt===0) showCachedWhileLoading();
-  const haveCached=!!cachedState();
+  const cachedSnap=cachedState();
+  const haveCached=!!cachedSnap;
   // With cached data already on screen there is no reason to wait long for the server.
   const stateTimeout=haveCached?8000:20000;
   const maxRetry=haveCached?0:1;
+  const fetchStartedAt=Date.now();
+  let usedDelta=false;
+  const deltaCursor=cachedSnap?Number(cachedSnap.stateCursor||0):0;
+  if(attempt===0&&cachedSnap&&cachedSnap.state&&deltaCursor>0){
+    try{
+      const since=Math.max(0,Math.floor(deltaCursor)-STATE_DELTA_SKEW_MS);
+      const dr=await fetchTimeout('/api/state?delta=1&since='+since+'&limit='+STATE_DELTA_LIMIT,{cache:'no-store'},stateTimeout);
+      let dd=null; try{dd=await dr.json();}catch{}
+      if(dr.ok&&dd&&dd.delta===true){
+        const merged=applyStateDelta(cachedSnap.state,dd);
+        if(merged){ S=merged; usedDelta=true; lastStateSyncAt=Number(dd.serverTime)||Date.now(); }
+      }
+      // deltaFallback / non-delta / merge failure: fall through to the full load below.
+    }catch(e){ /* delta attempt failed: the full fetch below reports it the same way */ }
+  }
+  if(!usedDelta){
   try{ r=await fetchTimeout('/api/state',{cache:'no-store'},stateTimeout); }
   catch(e){
     if(attempt<maxRetry){ await new Promise(res=>setTimeout(res,2000)); return load(attempt+1); }
@@ -1363,7 +1427,10 @@ async function load(attempt=0){
     }
     $('#app').innerHTML=`<main><div class="card"><h1>دسترسی ممکن نیست</h1><p>${esc(d.error||'خطا')}</p><button class="primary" style="width:100%;min-height:52px" data-ui="click:load">دوباره تلاش کن</button></div></main>`;return;
   }
-  showingCachedWhileLoading=false; S=normalizeState(d)||d; offlineMode=false; cacheState(S); offlineSavedAt=Date.now();
+  S=normalizeState(d)||d;
+  lastStateSyncAt=fetchStartedAt;
+  }
+  showingCachedWhileLoading=false; offlineMode=false; cacheState(S); offlineSavedAt=Date.now();
   if(myPendingQueue().length) rebuildOfflineView(); // show not-yet-synced changes on top of fresh server data
   reportMonth=reportMonth||thisMonth(); calMonth=calMonth||thisMonth();
   let regDraft=null;
