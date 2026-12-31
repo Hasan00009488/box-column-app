@@ -726,6 +726,7 @@
             '<button type="button" class="pl-btn pl-btn-ok pl-btn-sm" data-pl-quick="received" data-person-id="' + esc(p.id) + '">پول گرفتم</button>' +
             '<button type="button" class="pl-btn pl-btn-sm" data-pl-quick="paid" data-person-id="' + esc(p.id) + '">پول دادم</button>' +
             '<button type="button" class="pl-btn pl-btn-sm" data-pl-open-person="' + esc(p.id) + '">جزئیات</button>' +
+            '<button type="button" class="pl-btn pl-btn-danger pl-btn-sm" data-pl-del-person="' + esc(p.id) + '" aria-label="حذف شخص">' + ic('trash') + '</button>' +
           '</div>' +
         '</div>' +
       '</article>';
@@ -865,6 +866,7 @@
           '<button type="button" class="pl-btn pl-btn-primary" data-pl-quick="paid" data-person-id="' + esc(p.id) + '">پول دادم</button>' +
           '<button type="button" class="pl-btn" data-pl-quick="receivable" data-person-id="' + esc(p.id) + '">ثبت جدید</button>' +
           '<button type="button" class="pl-btn" data-pl-action="copy-person-statement">' + ic('copy') + ' کپی صورت‌حساب</button>' +
+          '<button type="button" class="pl-btn pl-btn-danger" data-pl-action="delete-person">' + ic('trash') + ' حذف شخص</button>' +
         '</div>' +
       '</section>' +
 
@@ -1140,6 +1142,33 @@
     }
   }
 
+  function askDeletePerson(personId, personName, entryCount) {
+    var cnt = Number(entryCount) || 0;
+    st.modal = {
+      kind: 'confirm',
+      title: 'حذف شخص',
+      message: '«' + personName + '» حذف می‌شود.' + (cnt > 0
+        ? ' این شخص ' + toFa(cnt) + ' ثبت فعال دارد و تا وقتی ثبت‌هایش حذف نشده باشد، حذف نمی‌شود؛ ابتدا ثبت‌هایش را حذف کنید.'
+        : ' ثبت فعالی برای این شخص ثبت نشده است.'),
+      confirmLabel: 'حذف شخص',
+      onConfirm: async function () {
+        await api('/api/personal/people/' + encodeURIComponent(personId), { method: 'DELETE' });
+        st.modal = null;
+        st.view = 'main';
+        st.activePersonId = null;
+        st.personDetail = null;
+        if (window.__rasinSaveRoute) window.__rasinSaveRoute('#personal');
+        if (location.hash !== '#personal') {
+          try { history.pushState(null, '', '#personal'); } catch (e) { location.hash = '#personal'; }
+        }
+        await refreshSummary(true);
+        notify('شخص حذف شد', 'ok');
+        render();
+      }
+    };
+    renderModal();
+  }
+
   // Event delegation
   document.addEventListener('click', function (e) {
     var t = e.target;
@@ -1179,6 +1208,14 @@
       }
       return;
     }
+    var delPersonBtn = t.closest('[data-pl-del-person]');
+    if (delPersonBtn) {
+      var dpid2 = delPersonBtn.getAttribute('data-pl-del-person');
+      var dper = findPersonByNameOrId(dpid2, null);
+      if (dper) askDeletePerson(dper.id, dper.name, dper.entry_count || 0);
+      return;
+    }
+
     var openP = t.closest('[data-pl-open-person]');
     if (openP) {
       openPerson(openP.getAttribute('data-pl-open-person'), true);
@@ -1354,6 +1391,10 @@
     else if (act === 'rename-person' && st.personDetail && st.personDetail.person) {
       st.modal = { kind: 'person', person: st.personDetail.person };
       renderModal();
+    }
+    else if (act === 'delete-person' && st.personDetail && st.personDetail.person) {
+      var dpp = st.personDetail.person;
+      askDeletePerson(dpp.id, dpp.name, (dpp.entries || []).length);
     }
     else if (act === 'full-settle') {
       var sAmt = actEl.getAttribute('data-settle-amt');

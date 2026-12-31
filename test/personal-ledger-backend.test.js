@@ -317,3 +317,58 @@ test('Personal Ledger: free-form person, Arabic ي/ك duplicate prevention, rena
   assert.equal(afterRest.data.totals.total_receivables, 7_000_000);
   assert.equal(afterRest.data.totals.total_debts, 0);
 });
+
+
+test('Personal people delete: blocked while entries exist, soft-deletes after, gated to primary owner', async () => {
+  const { call, ownerCookie, secondAdminCookie, viewerCookie } = await boot();
+
+  const created = await call('/api/personal/people', {
+    method: 'POST', cookie: ownerCookie, body: { name: 'شخص حذفی' }
+  });
+  assert.equal(created.status, 201);
+  const pid = created.data.person.id;
+
+  const entry = await call('/api/personal/entries', {
+    method: 'POST', cookie: ownerCookie,
+    body: { person_id: pid, kind: 'receivable', amount: 1_000_000, entry_date: '1405-09-01' }
+  });
+  assert.equal(entry.status, 201);
+
+  // Nobody but the primary owner can delete (and the UI bundle is owner-only too)
+  assert.equal((await call('/api/personal/people/' + pid, { method: 'DELETE', cookie: secondAdminCookie })).status, 403);
+  assert.equal((await call('/api/personal/people/' + pid, { method: 'DELETE', cookie: viewerCookie })).status, 403);
+  assert.equal((await call('/api/personal/people/' + pid, { method: 'DELETE' })).status, 401);
+
+  // Blocked while an active entry exists; the person and its ledger stay intact
+  const blocked = await call('/api/personal/people/' + pid, { method: 'DELETE', cookie: ownerCookie });
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.data.code, 'PERSON_IN_USE');
+  assert.equal((await call('/api/personal/people/' + pid, { cookie: ownerCookie })).status, 200);
+
+  // Remove the entry first, then the person deletes (soft) cleanly
+  assert.equal((await call('/api/personal/entries/' + entry.data.entry.id, { method: 'DELETE', cookie: ownerCookie })).status, 200);
+  const del = await call('/api/personal/people/' + pid, { method: 'DELETE', cookie: ownerCookie });
+  assert.equal(del.status, 200);
+  assert.equal((await call('/api/personal/people/' + pid, { cookie: ownerCookie })).status, 404);
+  const sum = await call('/api/personal/summary', { cookie: ownerCookie });
+  assert.ok(!sum.data.people.some((p) => p.id === pid), 'deleted person leaves the summary list');
+  assert.equal((await call('/api/personal/people/' + pid, { method: 'DELETE', cookie: ownerCookie })).status, 404);
+
+  // Re-adding the same name resurrects the soft-deleted person (no UNIQUE crash);
+  // its old soft-deleted entries stay deleted.
+  const readd = await call('/api/personal/people', {
+    method: 'POST', cookie: ownerCookie, body: { name: 'شخص حذفی' }
+  });
+  assert.equal(readd.status, 201);
+  assert.equal(readd.data.person.id, pid);
+  const again = await call('/api/personal/people/' + pid, { cookie: ownerCookie });
+  assert.equal(again.status, 200);
+  assert.equal((again.data.person.entries || []).length, 0);
+
+  // A person with no entries deletes directly
+  const p2 = await call('/api/personal/people', {
+    method: 'POST', cookie: ownerCookie, body: { name: 'بدون ثبت' }
+  });
+  assert.equal(p2.status, 201);
+  assert.equal((await call('/api/personal/people/' + p2.data.person.id, { method: 'DELETE', cookie: ownerCookie })).status, 200);
+});

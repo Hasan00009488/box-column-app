@@ -3128,6 +3128,12 @@ async function handlePersonalApi(request, env, url, user) {
     if (clash) throw httpError("شخصی با این نام قبلاً ثبت شده است", 409, "DUPLICATE_PERSON");
     const note = invText(body.note, 500, "یادداشت");
     const ts = now();
+    const gone = await env.DB.prepare("SELECT * FROM personal_people WHERE normalized_name=? AND deleted_at IS NOT NULL").bind(norm).first();
+    if (gone) {
+      await env.DB.prepare("UPDATE personal_people SET deleted_at=NULL, name=?, note=?, updated_at=? WHERE id=?").bind(clean, note, ts, gone.id).run();
+      const restored = await env.DB.prepare("SELECT * FROM personal_people WHERE id=?").bind(gone.id).first();
+      return personalJson({ ok: true, person: restored, restored: true }, 201);
+    }
     const id = uid();
     await env.DB.prepare(
       "INSERT INTO personal_people(id,name,normalized_name,note,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,NULL)"
@@ -3136,7 +3142,7 @@ async function handlePersonalApi(request, env, url, user) {
     return personalJson({ ok: true, person: created }, 201);
   }
 
-  // GET / PUT /api/personal/people/:id
+  // GET / PUT / DELETE /api/personal/people/:id
   const mPerson = /^\/api\/personal\/people\/([^/]+)$/.exec(url.pathname);
   if (mPerson) {
     const pid = decodeURIComponent(mPerson[1]);
@@ -3164,6 +3170,16 @@ async function handlePersonalApi(request, env, url, user) {
       await env.DB.prepare("UPDATE personal_people SET name=?, normalized_name=?, note=?, updated_at=? WHERE id=?").bind(clean, norm, note, ts, pid).run();
       const updated = await env.DB.prepare("SELECT * FROM personal_people WHERE id=?").bind(pid).first();
       return personalJson({ ok: true, person: updated });
+    }
+    if (request.method === "DELETE") {
+      const person = await env.DB.prepare("SELECT * FROM personal_people WHERE id=? AND deleted_at IS NULL").bind(pid).first();
+      if (!person) throw httpError("شخص پیدا نشد", 404);
+      const used = await env.DB.prepare("SELECT id FROM personal_entries WHERE person_id=? AND deleted_at IS NULL LIMIT 1").bind(pid).first();
+      if (used) throw httpError("این شخص ثبت دارد و حذف نمی‌شود؛ ابتدا ثبت‌های آن را حذف کنید", 409, "PERSON_IN_USE");
+      const ts = now();
+      await env.DB.prepare("UPDATE personal_people SET deleted_at=?, updated_at=? WHERE id=?").bind(ts, ts, pid).run();
+      await createPersonalPrivateSnapshot(env, "auto").catch(() => {});
+      return personalJson({ ok: true, id: pid });
     }
     return personalJson({ error: "روش مجاز نیست" }, 405);
   }

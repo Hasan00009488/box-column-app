@@ -296,3 +296,28 @@ test('refresh/reopen restores the current page and the owner entries do not jump
   assert.match(css, /\.or-portfolio-home-card\{display:flex;/);
   assert.match(css, /rs-route-restored body \.owner-lux-btn\{animation:none!important\}/);
 });
+
+
+test('personal people delete: confirm-gated UI in owner section, PERSON_IN_USE server guard', async () => {
+  const personal = await readFile('public/__personal/personal.js', 'utf8');
+  const worker = await readFile('src/worker-main.js', 'utf8');
+
+  // Delete affordances live only inside the primary-owner personal bundle:
+  // a trash button on each person card and a danger button on the person page.
+  assert.match(personal, /data-pl-del-person="/);
+  assert.match(personal, /data-pl-action="delete-person"/);
+  assert.match(personal, /ic\('trash'\)/);
+  assert.match(personal, /حذف شخص/);
+  // Explicit confirmation before anything is deleted, warning when entries exist.
+  assert.match(personal, /title: 'حذف شخص'/);
+  assert.match(personal, /ثبت فعالی برای این شخص ثبت نشده است/);
+  assert.match(personal, /api\('\/api\/personal\/people\/' \+ encodeURIComponent\(personId\), \{ method: 'DELETE' \}\)/);
+  // Server: soft delete, refused with PERSON_IN_USE while active entries remain.
+  assert.match(worker, /PERSON_IN_USE/);
+  assert.match(worker, /UPDATE personal_people SET deleted_at=\?, updated_at=\? WHERE id=\?/);
+  assert.match(worker, /SELECT id FROM personal_entries WHERE person_id=\? AND deleted_at IS NULL LIMIT 1/);
+  // Re-adding a soft-deleted name resurrects it instead of a UNIQUE crash.
+  assert.match(worker, /deleted_at IS NOT NULL/);
+  // Still behind requirePrimaryOwnerAdmin at the top of handlePersonalApi.
+  assert.match(worker, /async function handlePersonalApi\(request, env, url, user\) \{\s*requirePrimaryOwnerAdmin\(user, env\);/);
+});
