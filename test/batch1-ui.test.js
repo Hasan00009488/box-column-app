@@ -126,3 +126,38 @@ test('owner luxury shell is primary-only, moves section entries under the dashbo
   assert.doesNotMatch(lux, /\n\.owner-lux/);
   assert.doesNotMatch(lux, /\n\.card\{/);
 });
+
+test('v90 owner luxury completion covers tables, personal and investments only under owner layout', async () => {
+  const css = await readFile('public/styles.css', 'utf8');
+  const lux = css.slice(css.indexOf('Owner-only luxury shell'));
+  // Token layer: owner surfaces/text go midnight so every var(--pv-*) and
+  // var(--surface) consumer (personal, investments, tables) inherits dark.
+  assert.match(lux, /--pv-surface:#12233B!important/);
+  assert.match(lux, /--pv-text:#F8FAFC!important/);
+  assert.match(lux, /--surface:#12233B!important/);
+  // Personal section page background wins over the module's light --pv-bg.
+  assert.match(lux, /pl-section-open body[^}]*linear-gradient\(180deg,#07111F,#0A1626\)!important/);
+  // Columns desktop table + mobile card internals are themed.
+  assert.match(lux, /\.col-table-wrap\{background:linear-gradient\(145deg,#12233B,#0C1B2E\)!important/);
+  assert.match(lux, /\.col-table th\{[^}]*color:var\(--own-gold-1\)!important/);
+  assert.match(lux, /\.col-card-meta-grid[^}]*background:rgba\(255,255,255,\.05\)!important/);
+  assert.match(lux, /\.col-card-amount\{color:var\(--own-gold-1\)!important\}/);
+  // Personal module surfaces, gold primary, readable headings and amounts.
+  assert.match(lux, /\.pl-hero\{background:radial-gradient/);
+  assert.match(lux, /\.pl-btn-primary\{background:linear-gradient\(135deg,var\(--own-gold-1\),var\(--own-gold-2\)\)!important/);
+  assert.match(lux, /\.pl-card h2[^}]*color:var\(--own-text\)!important/);
+  assert.match(lux, /\.pl-tx-amt\.is-income\{color:#34D399!important\}/);
+  assert.match(lux, /\.pl-tx-amt\.is-expense\{color:#FCA5A5!important\}/);
+  // Investments module, in both stable and preview-channel selector forms.
+  assert.match(lux, /\.inv-page-header,html\[data-owner-layout="bento"\]\[data-channel="preview"\] \.inv-page-header/);
+  assert.match(lux, /\.inv-btn-primary,html\[data-owner-layout="bento"\]\[data-channel="preview"\] \.inv-btn-primary\{background:linear-gradient\(135deg,var\(--own-gold-1\)/);
+  assert.match(lux, /\.inv-desktop-table th,html\[data-owner-layout="bento"\]\[data-channel="preview"\] \.inv-desktop-table th/);
+  // Dock clearance for owner pages outside the section shells.
+  assert.match(lux, /:not\(\.pl-section-open\):not\(\.inv-section-open\) body\{padding-bottom:calc\(138px/);
+  // Print reset keeps paper white.
+  assert.match(lux, /@media print\{[^}]*--pv-surface:#fff!important/);
+  // Still owner-scoped: no bare luxury selectors leak to other accounts.
+  assert.doesNotMatch(lux, /\n\.pl-card\{/);
+  assert.doesNotMatch(lux, /\n\.inv-shell\{/);
+  assert.doesNotMatch(lux, /\n\.col-table-wrap\{/);
+});

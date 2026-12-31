@@ -4660,6 +4660,153 @@ html[data-owner-layout="bento"] body.rd .owner-bento-home>.home-tools-grid{order
   html[data-owner-layout="bento"] body .owner-lux-btn{animation:none!important}
   html[data-owner-layout="bento"] body .owner-lux-btn{transition:none!important}
 }
+/* v90 owner luxury completion: the v87-v89 shell themed only the home
+   surface (cards/header/dock). Tables, filters, calendars, forms on plain
+   page background, and the two injected modules (personal ledger +
+   investments) kept their light surfaces, so owner text/input colors
+   designed for the midnight background turned white-on-white there
+   (unreadable headings, dotted-looking dates). This layer completes the
+   approved luxury mockups for the primary account ONLY: every rule stays
+   under html[data-owner-layout="bento"], which syncOwnerLayout() sets
+   solely for is_primary. Non-owners never receive the attribute and keep
+   the previous light shell byte-identical; print stays white via the
+   final print block below. Features, destinations and data are unchanged
+   — only surfaces, text colors and bottom clearance change. */
+html[data-owner-layout="bento"]{
+  --bg:#0A1626!important;--surface:#12233B!important;--surface-2:#1B2E47!important;--surface-3:#0C1B2E!important;
+  --pv-bg:#0A1626!important;--pv-surface:#12233B!important;--pv-surface-2:#1B2E47!important;--pv-surface-3:#0C1B2E!important;
+  --pv-text:#F8FAFC!important;--pv-text-2:#CBD5E1!important;--pv-muted:#94A3B8!important;
+  --pv-border:rgba(255,255,255,.14)!important;--pv-border-strong:rgba(255,255,255,.28)!important;
+  --text:#F8FAFC!important;--text-2:#CBD5E1!important;--muted:#94A3B8!important;
+  --border:rgba(255,255,255,.14)!important;--border-subtle:rgba(255,255,255,.10)!important;--border-input:rgba(255,255,255,.28)!important;
+  --input-bg:#0C1B2E!important;--nav-bg:#0A1626!important;--header-bg:#0A1626!important;
+  --card-dark-bg:#12233B!important;--card-dark-border:rgba(255,255,255,.16)!important;
+  --chart-track:#1B2E47!important;--chart-bar-muted:#475569!important;
+  --accent:#14B8A6!important;--accent-text:#5EEAD4!important;
+  --ok-text:#6EE7B7!important;--danger-text:#FCA5A5!important;--warn-text:#FCD34D!important;--line:rgba(255,255,255,.14)!important;
+  color-scheme:dark;
+}
+/* Dock clearance: the floating dock (raised centre button included) must
+   never cover the last control of any owner page. */
+html[data-owner-layout="bento"]:not(.pl-section-open):not(.inv-section-open) body{padding-bottom:calc(138px + env(safe-area-inset-bottom))!important}
+@media (min-width:1024px){html[data-owner-layout="bento"]:not(.pl-section-open):not(.inv-section-open) body{padding-bottom:176px!important}}
+/* Personal & investments sections replace the dock with their own shell;
+   give the page itself the midnight luxury background instead of the
+   light --pv-bg forced by the personal module. */
+html[data-owner-layout="bento"][data-ui="v82"].pl-section-open body,
+html[data-owner-layout="bento"][data-ui="v82"].inv-section-open body{background:radial-gradient(560px 320px at 88% -60px,rgba(243,201,105,.20),transparent 62%),radial-gradient(640px 380px at -12% 14%,rgba(20,184,166,.18),transparent 64%),linear-gradient(180deg,#07111F,#0A1626)!important;color:var(--own-text)!important}
+/* Generic owner controls on plain page background (filters, forms). */
+html[data-owner-layout="bento"] body label{color:var(--own-text)}
+html[data-owner-layout="bento"] body button:not(.primary):not(.owner-lux-btn):not(.danger){background:rgba(255,255,255,.08)!important;color:var(--own-text)!important;border:1px solid rgba(255,255,255,.18)!important}
+html[data-owner-layout="bento"] body button.danger{background:rgba(248,113,113,.16)!important;color:#FCA5A5!important;border:1px solid rgba(248,113,113,.40)!important}
+html[data-owner-layout="bento"] body .date-field input{font-variant-numeric:tabular-nums;color:#F8FAFC!important}
+html[data-owner-layout="bento"] body .modal-sheet,html[data-owner-layout="bento"] body .modal-card{background:linear-gradient(180deg,#12233B,#0C1B2E)!important;color:var(--own-text)!important;border:1px solid rgba(255,255,255,.16)!important}
+html[data-owner-layout="bento"] body .sheet-item{background:rgba(255,255,255,.06)!important;color:var(--own-text)!important;border:1px solid rgba(255,255,255,.12)!important}
+/* Tables everywhere in the main shell (columns desktop table, statements,
+   compact lists): dark glass rows, gold headers, readable amounts. */
+html[data-owner-layout="bento"] body .col-table-wrap{background:linear-gradient(145deg,#12233B,#0C1B2E)!important;border:1px solid var(--own-glass-edge)!important;border-radius:22px!important;box-shadow:0 10px 26px rgba(3,7,17,.28)!important}
+html[data-owner-layout="bento"] body .col-table th{background:rgba(255,255,255,.06)!important;color:var(--own-gold-1)!important;border-bottom:1px solid rgba(255,255,255,.14)!important}
+html[data-owner-layout="bento"] body .col-table td{color:var(--own-text)!important;border-bottom:1px solid rgba(255,255,255,.08)!important}
+html[data-owner-layout="bento"] body .col-table tbody tr:hover{background:rgba(20,184,166,.08)!important}
+html[data-owner-layout="bento"] body .compact-table th{color:var(--own-gold-1)!important;border-bottom:1px solid rgba(255,255,255,.14)!important}
+html[data-owner-layout="bento"] body .compact-table td{color:var(--own-text)!important;border-bottom:1px solid rgba(255,255,255,.08)!important}
+html[data-owner-layout="bento"] body table th{border-bottom-color:rgba(255,255,255,.14)!important}
+html[data-owner-layout="bento"] body table td{border-bottom-color:rgba(255,255,255,.08)!important}
+/* Columns mobile cards inner blocks. */
+html[data-owner-layout="bento"] body .col-card-meta-grid,html[data-owner-layout="bento"] body .spec-grid{background:rgba(255,255,255,.05)!important;border:1px solid rgba(255,255,255,.10)!important}
+html[data-owner-layout="bento"] body .col-meta-label,html[data-owner-layout="bento"] body .spec-k{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body .col-meta-val,html[data-owner-layout="bento"] body .spec-v{color:var(--own-text)!important}
+html[data-owner-layout="bento"] body .col-card-amount{color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] body .col-card-date{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body .col-card-lead-thumb{background:#1B2E47!important;border-color:rgba(255,255,255,.18)!important}
+html[data-owner-layout="bento"] body .code{color:var(--own-text)}
+/* Calendar & Jalali picker on the midnight ground. */
+html[data-owner-layout="bento"] body .day{background:rgba(255,255,255,.06)!important;border:1px solid rgba(255,255,255,.12)!important;color:var(--own-text)!important}
+html[data-owner-layout="bento"] body .day.today{border-color:var(--own-gold-1)!important;color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] body .jp-day{color:var(--own-text)}
+html[data-owner-layout="bento"] body .jp-day:hover{background:rgba(255,255,255,.10)!important}
+html[data-owner-layout="bento"] body .jp-day.today{border-color:var(--own-gold-1)!important;color:var(--own-gold-1)!important;background:rgba(243,201,105,.12)!important}
+html[data-owner-layout="bento"] body .jp-day.selected{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important}
+html[data-owner-layout="bento"] body .jp-title,html[data-owner-layout="bento"] body .jp-nav{color:var(--own-text)!important}
+/* Settings tabs & sticky submit already inside owner shell. */
+html[data-owner-layout="bento"] body [data-settings-tab-btn].active{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important}
+html[data-owner-layout="bento"] body .rd-sticky-submit{background:rgba(10,22,38,.92)!important;border:1px solid rgba(255,255,255,.16)!important;color:var(--own-text)!important}
+/* ---- Personal ledger module (owner-only by construction) ---- */
+html[data-owner-layout="bento"] body .pl-shell{color:var(--own-text)!important}
+html[data-owner-layout="bento"] body .pl-header,html[data-owner-layout="bento"] body .pl-stat-card,html[data-owner-layout="bento"] body .pl-summary-card,html[data-owner-layout="bento"] body .pl-person-card{background:rgba(255,255,255,.07)!important;border:1px solid var(--own-glass-edge)!important;border-radius:22px!important;color:var(--own-text)!important;box-shadow:0 10px 26px rgba(3,7,17,.28)!important}
+html[data-owner-layout="bento"] body .pl-hero{background:radial-gradient(520px 240px at 90% -40px,rgba(243,201,105,.22),transparent 60%),linear-gradient(145deg,#12233B,#0C1B2E)!important;border:1px solid rgba(243,201,105,.35)!important;border-radius:24px!important;color:var(--own-text)!important}
+html[data-owner-layout="bento"] body .pl-title,html[data-owner-layout="bento"] body .pl-dash-title,html[data-owner-layout="bento"] body .pl-card h2,html[data-owner-layout="bento"] body .pl-net-label{color:var(--own-text)!important}
+html[data-owner-layout="bento"] body .pl-hero-val,html[data-owner-layout="bento"] body .pl-net-val,html[data-owner-layout="bento"] body .pl-kpi b,html[data-owner-layout="bento"] body .pl-sub,html[data-owner-layout="bento"] body .pl-label,html[data-owner-layout="bento"] body .pl-entry-sub,html[data-owner-layout="bento"] body .pl-person-meta,html[data-owner-layout="bento"] body .pl-hero-label,html[data-owner-layout="bento"] body .pl-kpi span,html[data-owner-layout="bento"] body .pl-kpi small{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body .pl-btn{background:rgba(255,255,255,.08)!important;color:var(--own-text)!important;border:1px solid rgba(255,255,255,.18)!important}
+html[data-owner-layout="bento"] body .pl-btn-primary{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important}
+html[data-owner-layout="bento"] body .pl-btn-ok{background:rgba(20,184,166,.18)!important;color:#5EEAD4!important;border-color:rgba(20,184,166,.40)!important}
+html[data-owner-layout="bento"] body .pl-btn-danger{background:rgba(248,113,113,.16)!important;color:#FCA5A5!important;border-color:rgba(248,113,113,.40)!important}
+html[data-owner-layout="bento"] body .pl-tab.is-active{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important}
+html[data-owner-layout="bento"] body .pl-pill.is-active{background:linear-gradient(135deg,var(--own-teal),var(--own-teal-bright))!important;color:#fff!important;border-color:transparent!important}
+html[data-owner-layout="bento"] body .pl-period{background:rgba(255,255,255,.06)!important;border:1px solid rgba(255,255,255,.14)!important}
+html[data-owner-layout="bento"] body .pl-period-btn.is-active{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important}
+html[data-owner-layout="bento"] body .pl-kpi.is-filled{background:linear-gradient(145deg,#14324F,#0C1B2E)!important;border:1px solid rgba(243,201,105,.35)!important}
+html[data-owner-layout="bento"] body .pl-kpi.is-filled b{color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] body .pl-kpi.is-filled span,html[data-owner-layout="bento"] body .pl-kpi.is-filled small{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body .pl-input,html[data-owner-layout="bento"] body .pl-select,html[data-owner-layout="bento"] body .pl-textarea{background:rgba(255,255,255,.08)!important;color:var(--own-text)!important;border:1px solid rgba(255,255,255,.20)!important}
+html[data-owner-layout="bento"] body .pl-table th{background:rgba(255,255,255,.06)!important;color:var(--own-gold-1)!important;border-bottom:1px solid rgba(255,255,255,.14)!important}
+html[data-owner-layout="bento"] body .pl-table td{color:var(--own-text)!important;border-bottom:1px solid rgba(255,255,255,.08)!important}
+html[data-owner-layout="bento"] body .pl-entry-row{border-bottom:1px solid rgba(255,255,255,.08)!important}
+html[data-owner-layout="bento"] body .pl-tx-amt.is-income{color:#34D399!important}
+html[data-owner-layout="bento"] body .pl-tx-amt.is-expense{color:#FCA5A5!important}
+html[data-owner-layout="bento"] body .pl-tx-amt.is-transfer{color:#5EEAD4!important}
+html[data-owner-layout="bento"] body .pl-kpi.is-income b{color:#34D399!important}
+html[data-owner-layout="bento"] body .pl-kpi.is-expense b{color:#FCA5A5!important}
+html[data-owner-layout="bento"] body .pl-side-h{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body .pl-kpi-box{background:rgba(255,255,255,.06)!important;border:1px solid rgba(255,255,255,.12)!important;color:var(--own-text)!important}
+html[data-owner-layout="bento"] body .pl-kpi-box span{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body .pl-preview-box{background:rgba(20,184,166,.12)!important;color:var(--own-text)!important;border:1px solid rgba(20,184,166,.35)!important}
+html[data-owner-layout="bento"] body .pl-sheet,html[data-owner-layout="bento"] body .pl-backdrop{background:#0C1B2E!important;color:var(--own-text)!important}
+html[data-owner-layout="bento"] body .pl-sidebar{background:linear-gradient(180deg,#0C1B2E,#0A1626)!important;border-inline-end:1px solid rgba(255,255,255,.12)!important}
+html[data-owner-layout="bento"] body .pl-side-link{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body .pl-side-link.is-active{background:rgba(243,201,105,.16)!important;color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] body .pl-prog{background:rgba(255,255,255,.12)!important}
+html[data-owner-layout="bento"] body .pl-prog-bar{background:linear-gradient(90deg,var(--own-teal-bright),var(--own-gold-1))!important}
+/* ---- Investments module (stable + preview selectors) ---- */
+html[data-owner-layout="bento"] .inv-shell,html[data-owner-layout="bento"][data-channel="preview"] .inv-shell{color:var(--own-text)!important;background:transparent!important}
+html[data-owner-layout="bento"] .inv-page-header,html[data-owner-layout="bento"][data-channel="preview"] .inv-page-header,
+html[data-owner-layout="bento"] .inv-summary-card,html[data-owner-layout="bento"][data-channel="preview"] .inv-summary-card,
+html[data-owner-layout="bento"] .inv-kpi-card,html[data-owner-layout="bento"][data-channel="preview"] .inv-kpi-card,
+html[data-owner-layout="bento"] .inv-partner-card,html[data-owner-layout="bento"][data-channel="preview"] .inv-partner-card{background:linear-gradient(145deg,rgba(255,255,255,.09),rgba(255,255,255,.04))!important;border:1px solid var(--own-glass-edge)!important;border-radius:22px!important;color:var(--own-text)!important;box-shadow:0 10px 26px rgba(3,7,17,.28)!important}
+html[data-owner-layout="bento"] .inv-page-title,html[data-owner-layout="bento"][data-channel="preview"] .inv-page-title,
+html[data-owner-layout="bento"] .inv-card-title,html[data-owner-layout="bento"][data-channel="preview"] .inv-card-title,
+html[data-owner-layout="bento"] .inv-card-h,html[data-owner-layout="bento"][data-channel="preview"] .inv-card-h,
+html[data-owner-layout="bento"] .inv-partner-name,html[data-owner-layout="bento"][data-channel="preview"] .inv-partner-name{color:var(--own-text)!important}
+html[data-owner-layout="bento"] .inv-kpi-val,html[data-owner-layout="bento"][data-channel="preview"] .inv-kpi-val{color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] .inv-summary-profit-val,html[data-owner-layout="bento"][data-channel="preview"] .inv-summary-profit-val{color:#34D399!important}
+html[data-owner-layout="bento"] .inv-page-sub,html[data-owner-layout="bento"][data-channel="preview"] .inv-page-sub,
+html[data-owner-layout="bento"] .inv-card-meta,html[data-owner-layout="bento"][data-channel="preview"] .inv-card-meta,
+html[data-owner-layout="bento"] .inv-kpi-label,html[data-owner-layout="bento"][data-channel="preview"] .inv-kpi-label,
+html[data-owner-layout="bento"] .inv-label,html[data-owner-layout="bento"][data-channel="preview"] .inv-label,
+html[data-owner-layout="bento"] .inv-hint,html[data-owner-layout="bento"][data-channel="preview"] .inv-hint,
+html[data-owner-layout="bento"] .inv-spec-k,html[data-owner-layout="bento"][data-channel="preview"] .inv-spec-k{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] .inv-spec-v,html[data-owner-layout="bento"][data-channel="preview"] .inv-spec-v{color:var(--own-text)!important}
+html[data-owner-layout="bento"] .inv-btn,html[data-owner-layout="bento"][data-channel="preview"] .inv-btn{background:rgba(255,255,255,.08)!important;color:var(--own-text)!important;border:1px solid rgba(255,255,255,.18)!important}
+html[data-owner-layout="bento"] .inv-btn-primary,html[data-owner-layout="bento"][data-channel="preview"] .inv-btn-primary{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important;font-weight:800}
+html[data-owner-layout="bento"] .inv-btn-ok,html[data-owner-layout="bento"][data-channel="preview"] .inv-btn-ok{background:rgba(20,184,166,.18)!important;color:#5EEAD4!important;border-color:rgba(20,184,166,.40)!important}
+html[data-owner-layout="bento"] .inv-btn-danger,html[data-owner-layout="bento"][data-channel="preview"] .inv-btn-danger{background:rgba(248,113,113,.16)!important;color:#FCA5A5!important;border-color:rgba(248,113,113,.40)!important}
+html[data-owner-layout="bento"] .inv-input,html[data-owner-layout="bento"][data-channel="preview"] .inv-input,
+html[data-owner-layout="bento"] .inv-select,html[data-owner-layout="bento"][data-channel="preview"] .inv-select,
+html[data-owner-layout="bento"] .inv-textarea,html[data-owner-layout="bento"][data-channel="preview"] .inv-textarea{background:rgba(255,255,255,.08)!important;color:var(--own-text)!important;border:1px solid rgba(255,255,255,.20)!important}
+html[data-owner-layout="bento"] .inv-tab-btn.is-active,html[data-owner-layout="bento"][data-channel="preview"] .inv-tab-btn.is-active{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important}
+html[data-owner-layout="bento"] .inv-desktop-table th,html[data-owner-layout="bento"][data-channel="preview"] .inv-desktop-table th{background:rgba(255,255,255,.06)!important;color:var(--own-gold-1)!important;border-bottom:1px solid rgba(255,255,255,.14)!important}
+html[data-owner-layout="bento"] .inv-desktop-table td,html[data-owner-layout="bento"][data-channel="preview"] .inv-desktop-table td{color:var(--own-text)!important;border-bottom:1px solid rgba(255,255,255,.08)!important}
+html[data-owner-layout="bento"] .inv-modal,html[data-owner-layout="bento"][data-channel="preview"] .inv-modal{background:#0C1B2E!important;color:var(--own-text)!important;border:1px solid rgba(255,255,255,.16)!important}
+html[data-owner-layout="bento"] .inv-progress-track,html[data-owner-layout="bento"][data-channel="preview"] .inv-progress-track{background:rgba(255,255,255,.12)!important}
+html[data-owner-layout="bento"] .inv-progress-fill,html[data-owner-layout="bento"][data-channel="preview"] .inv-progress-fill{background:linear-gradient(90deg,var(--own-teal-bright),var(--own-gold-1))!important}
+/* Print/PDF stays white and official: reset the owner tokens and every
+   v90 surface back to paper values inside the print medium. */
+@media print{
+  html[data-owner-layout="bento"]{--bg:#fff!important;--surface:#fff!important;--surface-2:#fff!important;--surface-3:#fff!important;--pv-bg:#fff!important;--pv-surface:#fff!important;--pv-surface-2:#fff!important;--pv-surface-3:#fff!important;--text:#111827!important;--text-2:#374151!important;--muted:#6b7280!important;--pv-text:#111827!important;--pv-text-2:#374151!important;--pv-muted:#6b7280!important;--border:#d1d5db!important;--border-subtle:#e5e7eb!important;--border-input:#9ca3af!important;--pv-border:#d1d5db!important;--pv-border-strong:#9ca3af!important;--input-bg:#fff!important;color-scheme:light}
+  html[data-owner-layout="bento"] body .col-table-wrap,html[data-owner-layout="bento"] body .pl-header,html[data-owner-layout="bento"] body .pl-hero,html[data-owner-layout="bento"] body .pl-stat-card,html[data-owner-layout="bento"] body .pl-summary-card,html[data-owner-layout="bento"] body .pl-person-card,html[data-owner-layout="bento"] body .pl-kpi.is-filled,html[data-owner-layout="bento"] .inv-page-header,html[data-owner-layout="bento"] .inv-summary-card,html[data-owner-layout="bento"] .inv-kpi-card,html[data-owner-layout="bento"] .inv-partner-card{background:#fff!important;color:#000!important;border-color:#bbb!important;box-shadow:none!important}
+  html[data-owner-layout="bento"] body .col-table th,html[data-owner-layout="bento"] body .col-table td,html[data-owner-layout="bento"] body .compact-table th,html[data-owner-layout="bento"] body .compact-table td,html[data-owner-layout="bento"] body .col-card-meta-grid,html[data-owner-layout="bento"] body .spec-grid,html[data-owner-layout="bento"] body .pl-table th,html[data-owner-layout="bento"] body .pl-table td{background:#fff!important;color:#000!important;border-color:#bbb!important}
+  html[data-owner-layout="bento"] body h1,html[data-owner-layout="bento"] body h2,html[data-owner-layout="bento"] body h3,html[data-owner-layout="bento"] body .pl-title,html[data-owner-layout="bento"] body .pl-card h2,html[data-owner-layout="bento"] body .pl-hero-val,html[data-owner-layout="bento"] body .pl-net-val,html[data-owner-layout="bento"] body .col-card-amount,html[data-owner-layout="bento"] .inv-page-title,html[data-owner-layout="bento"] .inv-kpi-val{color:#000!important}
+}
 @media print{
   html[data-owner-layout="bento"] body{background:#fff!important;color:#000!important}
   html[data-owner-layout="bento"] body header,html[data-owner-layout="bento"] #bottomNav,html[data-owner-layout="bento"] .owner-lux-actions,html[data-owner-layout="bento"] .owner-hero-register{display:none!important}

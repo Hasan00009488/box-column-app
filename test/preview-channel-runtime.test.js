@@ -103,7 +103,7 @@ test('preview channel runtime: sessions, 403s, headers and toggle', async () => 
 
   const editorVersion = await (await call(worker, env, '/api/app-version', { cookie: editorCookie })).json();
   assert.equal(editorVersion.channel, 'stable');
-  assert.equal(editorVersion.version, '89');
+  assert.equal(editorVersion.version, '90');
   const editorState = await (await call(worker, env, '/api/state', { cookie: editorCookie })).json();
   assert.equal(editorState.previewChannel.channel, 'stable');
   assert.equal(editorState.previewChannel.available, false);
@@ -118,7 +118,7 @@ test('preview channel runtime: sessions, 403s, headers and toggle', async () => 
   assert.notEqual(adminOffHome.headers.get('x-rasin-channel'), 'preview');
   const adminOffVersion = await (await call(worker, env, '/api/app-version', { cookie: adminCookie })).json();
   assert.equal(adminOffVersion.channel, 'stable');
-  assert.equal(adminOffVersion.version, '89');
+  assert.equal(adminOffVersion.version, '90');
 
   const on = await call(worker, env, '/api/preview-channel', { method: 'POST', cookie: adminCookie, body: { enabled: true } });
   assert.equal(on.status, 200, await on.clone().text());
@@ -173,7 +173,7 @@ test('preview channel runtime: sessions, 403s, headers and toggle', async () => 
   }
   const legacyVersion = await (await call(worker, env, '/api/app-version', { cookie: adminCookie })).json();
   assert.equal(legacyVersion.channel, 'stable');
-  assert.equal(legacyVersion.version, '89');
+  assert.equal(legacyVersion.version, '90');
   const legacyStateRes = await call(worker, env, '/api/state', { cookie: adminCookie });
   assert.equal(legacyStateRes.status, 200);
   const legacyState = await legacyStateRes.json();
