@@ -5028,9 +5028,7 @@ html[data-owner-layout="bento"] body .owner-col-shape-lg{width:86px;height:86px;
 html[data-owner-layout="bento"] body .owner-col-shape-lg svg{width:56px;height:56px}
 html[data-owner-layout="bento"] body .owner-col-preview{display:flex;align-items:center;gap:14px;background:rgba(255,255,255,.06);border:1px solid rgba(243,201,105,.35);border-radius:20px;padding:12px;margin:2px 0 16px}
 html[data-owner-layout="bento"] body .owner-col-preview-text{display:flex;flex-direction:column;gap:2px;min-width:0}
-html[data-owner-layout="bento"] body .owner-col-preview-text b{color:var(--own-text);font-size:16px}
 html[data-owner-layout="bento"] body .owner-col-preview-code{color:var(--own-gold-1);font-weight:800;font-size:20px;letter-spacing:.02em}
-html[data-owner-layout="bento"] body .owner-col-preview-text small{color:var(--own-text-2);font-size:12.5px;line-height:1.6}
 }
 @media print{
 html[data-owner-layout="bento"] body .owner-col-shape,html[data-owner-layout="bento"] body .owner-col-preview{display:none!important}

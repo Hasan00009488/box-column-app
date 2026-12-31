@@ -2067,7 +2067,7 @@ function registerPage(edit=null,draft=null){
   const statusVal=draft?draft.status:(edit?.status||'assembled');
   return header(edit?'ویرایش ستون':'ثبت ستون')+`<main>${!edit?partsQuickCardHtml():''}<form class="card" data-action="${edit?'column.update':'column.create'}" id="columnForm">
     ${edit?`<input type="hidden" name="id" value="${edit.id}">`:''}
-    ${isPrimaryMe()?`<div class="owner-col-preview">${ownerColShapeTile('owner-col-shape-lg')}<div class="owner-col-preview-text"><b>شکل ستون</b><span class="owner-col-preview-code" id="ownerColShapeCode" dir="ltr">${esc(codeVal||'ستون جدید')}</span><small class="muted">همان شکلی که بعد از ثبت در کارت ستون می‌بینی</small></div></div>`:''}
+    ${isPrimaryMe()?`<div class="owner-col-preview">${ownerColShapeTile('owner-col-shape-lg')}<div class="owner-col-preview-text"><span class="owner-col-preview-code" id="ownerColShapeCode" dir="ltr">${esc(codeVal||'ستون جدید')}</span></div></div>`:''}
     <label for="colProject">پروژه</label><select name="project_id" id="colProject">${options(colProjects,pid)}</select>
     <div class="field-head"><label for="colPhase">فاز</label>${isAdmin()?'<button type="button" class="inline-add-btn" id="toggleAddPhase">+ فاز جدید</button>':''}</div>
     <select name="phase_id" id="colPhase"><option value="">بدون فاز</option>${options(phases,phid)}</select>

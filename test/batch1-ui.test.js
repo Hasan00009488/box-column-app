@@ -210,6 +210,10 @@ test('owner column shape appears in register form and empty-photo card slot, pri
   assert.match(reg, /owner-col-preview/);
   assert.match(reg, /ownerColShapeTile\('owner-col-shape-lg'\)/);
   assert.match(reg, /id="ownerColShapeCode"/);
+  // The preview is just the shape tile + live code label: no heading and
+  // no explanatory sentence above the form fields.
+  assert.doesNotMatch(reg, /شکل ستون/);
+  assert.doesNotMatch(reg, /همان شکلی که بعد از ثبت در کارت ستون می‌بینی/);
   // Live label follows typing and autocomplete picks.
   assert.match(app, /addEventListener\('input',updateShapeCode\)/);
   assert.match(app, /getElementById\('ownerColShapeCode'\)/);

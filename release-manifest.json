@@ -4,14 +4,14 @@
   "baseUrl": "https://boxcolumnapp.dpdns.org",
   "assets": {
     "/app.js": {
-      "size": 597228,
-      "hash": "e15e622393c44769781a0615bb49cb16",
-      "sha256File": "e43609e2de424aef11b485fbc8feecc21638b386be776645545529e81e0b3fde"
+      "size": 597097,
+      "hash": "d3e4ec8ded0d996a091cd4fb8600b089",
+      "sha256File": "b439a8edf1b9f2b2cfbb23999d11addbd58b501a9145419346458bbe12f40b0c"
     },
     "/styles.css": {
-      "size": 282227,
-      "hash": "7fad1e46fdc78780da3469799c7d4289",
-      "sha256File": "c903f946ca0a39e1071a186c3659b3a62e4022475b9c9479500e1e439a262d49"
+      "size": 282001,
+      "hash": "4b9707970d69a795b624d51d52e093e6",
+      "sha256File": "1f050396abdebaa3c6844e40a596775625ec0ceeae1a58c805caed458bb76f73"
     },
     "/index.html": {
       "size": 3150,
