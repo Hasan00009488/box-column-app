@@ -1731,7 +1731,7 @@ const SVG_ICONS={
   alert:'<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><circle cx="12" cy="17" r=".8" fill="currentColor"/>',
   sparkle:'<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/>',
   settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.4 1Z"/>'
-,wallet:'<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 10v8a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V11a1 1 0 0 0-1-1"/><circle cx="16.5" cy="14.5" r="1" fill="currentColor" stroke="none"/>',trendingUp:'<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>'};
+,wallet:'<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 10v8a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V11a1 1 0 0 0-1-1"/><circle cx="16.5" cy="14.5" r="1" fill="currentColor" stroke="none"/>',trendingUp:'<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>',users:'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'};
 function svgIcon(name,cls=''){return `<svg${cls?` class="${cls}"`:''} viewBox="0 0 24 24" aria-hidden="true">${SVG_ICONS[name]||SVG_ICONS.home}</svg>`;}
 function brandEmblemSvg(){
   return '<img class="inv-logo" src="/icon-192.png" alt="" aria-hidden="true" decoding="async">';
@@ -2001,10 +2001,10 @@ function render(){
   // Detach the personal home card so the very same node survives this render
   // instead of being destroyed and recreated (visible flicker).
   let preservedPersonalCard=null;
-  try{ const pc=appEl&&appEl.querySelector('[data-pl-home-card="1"]'); if(pc){ preservedPersonalCard=pc; pc.remove(); } }catch{}
+  try{ const pc=appEl&&appEl.querySelector('[data-pl-home-card="1"]'); if(pc&&isPrimaryMe()){ preservedPersonalCard=pc; pc.remove(); } }catch{}
   appEl.innerHTML=nextHtml;
   lastRenderedHtml=nextHtml; lastRenderedPage=page; lastRenderedMain=appEl.querySelector('main');
-  if(preservedPersonalCard&&page==='home'){
+  if(preservedPersonalCard&&page==='home'&&isPrimaryMe()){
     try{
       const fresh=appEl.querySelector('[data-pl-home-card="1"]');
       if(fresh&&fresh.parentNode) fresh.replaceWith(preservedPersonalCard);
@@ -2092,7 +2092,7 @@ function homePage(){
   const ownerBento=isPrimaryMe();
   const sectionCards=[
     isPrimaryMe()&&!ownerBento?`<button class="menu-card pl-home-card" data-pl-home-card="1" data-section-entry="personal" data-ui="click:openPersonalSection" aria-label="حساب شخصی"><span class="menu-ic">${svgIcon('wallet')}</span><span>حساب شخصی</span></button>`:'',
-    isAdmin()&&!ownerBento?`<button class="menu-card" data-section-entry="investments" data-ui="click:openInvestmentsSection" aria-label="سرمایه‌گذاری"><span class="menu-ic">${svgIcon('trendingUp')}</span><span>سرمایه‌گذاری</span></button>`:''
+    isAdmin()&&!ownerBento?`<button class="menu-card" data-section-entry="investments" data-ui="click:openInvestmentsSection" aria-label="سرمایه‌گذاری تیم"><span class="menu-ic">${svgIcon('trendingUp')}</span><span>سرمایه‌گذاری تیم</span></button>`:''
   ].join('');
 
   const totalAmount=Number(S.summary.totalAmount||0), received=S.payments.reduce((sum,p)=>sum+Number(p.amount||0),0), debt=totalAmount-received;
@@ -2117,10 +2117,9 @@ function homePage(){
       <h3 style="margin:14px 0 6px">سهم هر شریک از کل کار</h3>
       ${S.summary.shares.map((v,i)=>`<div class="dash-row"><span>${esc(partnerName(i+1))}</span><b>${fmt(v)} تومان</b></div>`).join('')}
     </div>
-    ${ownerBento?`<div class="owner-lux-actions" role="group" aria-label="بخش‌های اختصاصی مالک">
+    ${ownerBento?`<div class="owner-lux-actions" role="group" aria-label="حساب شخصی و سرمایه‌گذاری تیم">
       <button type="button" class="owner-lux-btn owner-lux-personal pl-home-card" data-pl-home-card="1" data-section-entry="personal" data-ui="click:openPersonalSection" aria-label="حساب شخصی من — فقط مالک">${svgIcon('wallet')}<span>حساب شخصی من</span><span class="owner-lux-chip">${svgIcon('lock')}<span>فقط مالک</span></span></button>
-      <button type="button" class="owner-lux-btn owner-lux-invest" data-section-entry="investments" data-ui="click:openInvestmentsSection" aria-label="سرمایه‌گذاری من — فقط مالک">${svgIcon('trendingUp')}<span>سرمایه‌گذاری من</span><span class="owner-lux-chip">${svgIcon('lock')}<span>فقط مالک</span></span></button>
-      <button type="button" class="pl-home-card or-portfolio-home-card" data-or-portfolio-entry="1" data-ui="click:openOwnerPortfolio" aria-label="سرمایه‌گذاری من — پرتفوی شخصی، فقط مالک"><span class="pl-home-ic" style="background:var(--or-purple-soft);color:var(--or-purple);border-color:var(--or-border-purple)" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span><span class="pl-home-txt"><b>سرمایه‌گذاری من</b><span>پرتفوی شخصی (فقط مالک)</span></span></button>
+      <button type="button" class="owner-lux-btn owner-lux-invest" data-section-entry="investments" data-ui="click:openInvestmentsSection" aria-label="سرمایه‌گذاری تیم — مشترک بین ادمین‌ها">${svgIcon('trendingUp')}<span>سرمایه‌گذاری تیم</span><span class="owner-lux-chip">${svgIcon('users')}<span>مشترک ادمین‌ها</span></span></button>
     </div>`:''}
     <div class="card"><h2 style="margin:0 0 4px">وضعیت ستون‌ها</h2>${renderStatusStackBar(S.columns)}</div>
     ${canEdit()?`<button class="primary${ownerBento?' owner-hero-register':''}" style="width:100%;min-height:64px;font-size:20px;margin-bottom:14px" data-ui="click:go" data-ui-args="[&quot;register&quot;]">ثبت ستون جدید</button>`:''}
@@ -8002,7 +8001,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
         '<div class="inv-header-start">' +
           '<button type="button" class="inv-btn inv-btn-back inv-btn-ghost" data-inv-action="exit-home" aria-label="بازگشت به خانه">' + svg('back') + '<span>بازگشت</span></button>' +
           '<div class="inv-header-title-wrap">' +
-            '<h1 class="inv-page-title">صندوق سرمایه‌گذاری و دارایی‌ها</h1>' +
+            '<h1 class="inv-page-title">صندوق سرمایه‌گذاری تیم و دارایی‌ها</h1>' +
             '<span class="inv-page-sub">داشبورد شرکا، دفترکل تغییرناپذیر، تسویه و مدیریت دارایی‌ها</span>' +
           '</div>' +
         '</div>' +
@@ -8907,10 +8906,13 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
       kept.type = 'button';
       kept.className = 'inv-fab';
       kept.setAttribute('data-inv-entry', '1');
-      kept.setAttribute('aria-label', 'سرمایه‌گذاری');
-      kept.innerHTML = '<span class="inv-fab-ic" aria-hidden="true">' + svg('trendingUp') + '</span><span>سرمایه‌گذاری</span>';
+      kept.setAttribute('aria-label', 'سرمایه‌گذاری تیم');
+      kept.innerHTML = '<span class="inv-fab-ic" aria-hidden="true">' + svg('trendingUp') + '</span><span>سرمایه‌گذاری تیم</span>';
       document.body.appendChild(kept);
     }
+    if (kept.getAttribute('aria-label') !== 'سرمایه‌گذاری تیم') kept.setAttribute('aria-label', 'سرمایه‌گذاری تیم');
+    var fabLabel = kept.querySelector('span:not(.inv-fab-ic)');
+    if (fabLabel && fabLabel.textContent !== 'سرمایه‌گذاری تیم') fabLabel.textContent = 'سرمایه‌گذاری تیم';
     var hide = overlayOpen();
     if (kept.hidden !== hide) kept.hidden = hide;
     if (!st.loadedOnce && !st._prefetched) {

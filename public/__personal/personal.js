@@ -633,7 +633,8 @@
     var pfMix = (pf.mix || []).map(function (m) { return { name: m.label, value: m.value }; });
     var pfCardHtml =
       '<section class="or-inv-link-card" data-pl-open-portfolio="1" role="button" tabindex="0">' +
-        '<div class="pl-card-head" style="margin-bottom:8px"><h2 style="margin:0;font-size:15px">سرمایه‌گذاری من</h2><span class="or-lock-badge">فقط مالک</span></div>' +
+        '<div class="pl-card-head" style="margin-bottom:8px"><h2 style="margin:0;font-size:15px">سرمایه‌گذاری شخصی من</h2><span class="or-lock-badge">فقط مالک</span></div>' +
+        '<div style="font-size:12px;color:var(--or-muted,var(--muted));margin:-2px 0 10px">خرید طلا، دلار و صندوق — فقط داخل حساب شخصی شما</div>' +
         '<div class="pl-v83-pf-grid">' +
           '<div>' +
             '<div style="font-size:12px;color:var(--or-muted,var(--muted))">سود من</div>' +

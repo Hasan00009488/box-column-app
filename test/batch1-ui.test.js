@@ -89,7 +89,8 @@ test('owner luxury shell is primary-only, moves section entries under the dashbo
   assert.match(home, /owner-lux-personal/);
   assert.match(home, /owner-lux-invest/);
   assert.match(home, /حساب شخصی من/);
-  assert.match(home, /سرمایه‌گذاری من/);
+  assert.match(home, /سرمایه‌گذاری تیم/);
+  assert.match(home, /مشترک ادمین‌ها/);
   assert.match(home, /فقط مالک/);
   assert.match(home, /data-pl-home-card="1" data-section-entry="personal"/);
   // Owner gets the luxury actions instead of the tools-grid entries; every
@@ -285,18 +286,61 @@ test('refresh/reopen restores the current page and the owner entries do not jump
   assert.match(personal, /__rasinSaveRoute\('#personal'\)/);
   assert.match(ownerUi, /__rasinSaveRoute\('#my-investments'\)/);
   assert.doesNotMatch(personal, /localStorage\.setItem/);
-  // The portfolio entry is part of the first home paint (owner-only), so the
-  // late owner script no longer inserts it and shoves the page down; its
-  // opening stays primary-gated.
+  // The personal portfolio entry lives only inside the personal section
+  // now, so the home paint carries no portfolio card at all; the separate
+  // team button stays, and opening the portfolio stays primary-gated.
   const homeStart = app.indexOf('function homePage()');
   const home = app.slice(homeStart, app.indexOf('function options(', homeStart));
-  assert.match(home, /or-portfolio-home-card/);
-  assert.match(home, /data-ui="click:openOwnerPortfolio"/);
+  assert.match(home, /owner-lux-invest/);
+  assert.match(home, /سرمایه‌گذاری تیم/);
+  assert.doesNotMatch(home, /or-portfolio-home-card/);
+  assert.doesNotMatch(home, /data-or-portfolio-entry/);
   assert.match(app, /window\.openOwnerPortfolio=\(\)=>\{\s*if\(!isPrimaryMe\(\)\)return;/);
-  assert.match(css, /\.or-portfolio-home-card\{display:flex;/);
+  assert.doesNotMatch(css, /or-portfolio-home-card/);
   assert.match(css, /rs-route-restored body \.owner-lux-btn\{animation:none!important\}/);
 });
 
+
+test('personal portfolio and team investments are separate entries', async () => {
+  const app = await readFile('public/app.js', 'utf8');
+  const css = await readFile('public/styles.css', 'utf8');
+  const personal = await readFile('public/__personal/personal.js', 'utf8');
+  const ownerUi = await readFile('public/__personal/owner-redesign.js', 'utf8');
+  const worker = await readFile('src/worker-main.js', 'utf8');
+
+  // Home: the team button is explicitly team/shared, never personal/owner-only.
+  assert.match(app, /owner-lux-invest[^>]*aria-label="سرمایه‌گذاری تیم — مشترک بین ادمین‌ها"/);
+  assert.match(app, /<span>سرمایه‌گذاری تیم<\/span><span class="owner-lux-chip">\$\{svgIcon\('users'\)\}<span>مشترک ادمین‌ها<\/span>/);
+  assert.doesNotMatch(app, /سرمایه‌گذاری من — فقط مالک/);
+  assert.doesNotMatch(app, /data-or-portfolio-entry/);
+  assert.doesNotMatch(app, /or-portfolio-home-card/);
+  assert.doesNotMatch(css, /or-portfolio-home-card/);
+  // Non-owner admins get the same explicit team name in the tools grid.
+  assert.match(app, /data-section-entry="investments" data-ui="click:openInvestmentsSection" aria-label="سرمایه‌گذاری تیم"/);
+  assert.match(app, /<h1 class="inv-page-title">صندوق سرمایه‌گذاری تیم و دارایی‌ها<\/h1>/);
+  assert.match(app, /setAttribute\('aria-label', 'سرمایه‌گذاری تیم'\)/);
+  assert.match(app, /fabLabel\.textContent !== 'سرمایه‌گذاری تیم'/);
+
+  // Personal side: the only portfolio entry is inside the personal section,
+  // named as personal, and the overlay title matches.
+  assert.match(personal, /data-pl-open-portfolio="1"/);
+  assert.match(personal, /سرمایه‌گذاری شخصی من/);
+  assert.match(personal, /خرید طلا، دلار و صندوق — فقط داخل حساب شخصی شما/);
+  assert.match(ownerUi, /<h1>سرمایه‌گذاری شخصی من<\/h1>/);
+  // The owner script must strip, never inject, a home portfolio card.
+  assert.doesNotMatch(ownerUi, /ensureHomePortfolioCard/);
+  assert.match(ownerUi, /function stripHomePortfolioCard\(\)/);
+  assert.match(ownerUi, /else if \(currentPage === 'home'\) stripHomePortfolioCard\(\);/);
+  // A cached/previous-account personal card node must never survive a
+  // render for a non-primary user (momentary/cache leak guard).
+  assert.match(app, /if\(pc&&isPrimaryMe\(\)\)\{ preservedPersonalCard=pc;/);
+  assert.match(app, /if\(preservedPersonalCard&&page==='home'&&isPrimaryMe\(\)\)\{/);
+
+  // Server contracts unchanged: personal APIs stay primary-owner gated and
+  // the investments handler stays admin-only.
+  assert.match(worker, /async function handlePersonalApi\(request, env, url, user\) \{\s*requirePrimaryOwnerAdmin\(user, env\);/);
+  assert.match(worker, /async function handleInvestmentsApi\(request, env, url, user\) \{\s*if \(user\.role !== "admin"\)/);
+});
 
 test('personal people delete: confirm-gated UI in owner section, PERSON_IN_USE server guard', async () => {
   const personal = await readFile('public/__personal/personal.js', 'utf8');

@@ -667,7 +667,7 @@
     colsListEl.style.display = 'none';
   }
 
-  // ---- PAGE 4: سرمایه‌گذاری من (Owner-Only Personal Portfolio) ----
+  // ---- PAGE 4: سرمایه‌گذاری شخصی من (Owner-Only Personal Portfolio) ----
   function apiPortfolio(path, opts) {
     opts = opts || {};
     var headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
@@ -850,7 +850,7 @@
       '<main style="max-width:680px;margin:0 auto;padding:14px 14px 110px">' +
         '<div class="or-pf-head">' +
           '<span class="or-lock-badge">' + svgLock() + '<span>فقط مالک</span></span>' +
-          '<h1>سرمایه‌گذاری من</h1>' +
+          '<h1>سرمایه‌گذاری شخصی من</h1>' +
           '<button type="button" id="orPfBack">بازگشت</button>' +
         '</div>' +
         '<div class="or-wrap">' +
@@ -964,18 +964,11 @@
     }
   }
 
-  function ensureHomePortfolioCard() {
+  function stripHomePortfolioCard() {
     if (!bridge()) return;
-    var grid = document.querySelector('.owner-lux-actions') || document.querySelector('.home-tools-grid');
-    if (!grid || grid.querySelector('.or-portfolio-home-card')) return;
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'pl-home-card or-portfolio-home-card';
-    btn.innerHTML =
-      '<span class="pl-home-ic" style="background:var(--or-purple-soft);color:var(--or-purple);border-color:var(--or-border-purple)">' + svgLock() + '</span>' +
-      '<span class="pl-home-txt"><b>سرمایه‌گذاری من</b><span>پرتفوی شخصی (فقط مالک)</span></span>';
-    btn.addEventListener('click', function () { openPortfolio(true); });
-    grid.appendChild(btn);
+    // The personal portfolio lives only inside the personal section; remove
+    // any legacy home card a cached shell or older script may have injected.
+    document.querySelectorAll('.or-portfolio-home-card').forEach(function (el) { el.remove(); });
   }
 
   function syncOwnerNav() {
@@ -1005,7 +998,7 @@
     if (currentPage === 'payments') decoratePayments(main, b);
     else if (currentPage === 'report') decorateReport(main, b);
     else if (currentPage === 'columns') decorateColumns(main, b);
-    else if (currentPage === 'home') ensureHomePortfolioCard();
+    else if (currentPage === 'home') stripHomePortfolioCard();
   }
 
   function cleanup() {

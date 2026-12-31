@@ -4595,12 +4595,6 @@ html[data-owner-layout="bento"] body .owner-lux-invest{background:linear-gradien
 html[data-owner-layout="bento"] body .owner-lux-chip{position:absolute;top:-11px;inset-inline-start:12px;display:inline-flex;align-items:center;gap:4px;background:#0A1626;color:var(--own-gold-1);border:1px solid rgba(243,201,105,.55);border-radius:999px;font-size:11px;font-weight:700;line-height:1.4;padding:2px 9px}
 html[data-owner-layout="bento"] body .owner-lux-chip svg{width:11px;height:11px}
 @keyframes ownLuxIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-html[data-owner-layout="bento"] body .owner-lux-actions .or-portfolio-home-card{display:flex;align-items:center;gap:12px;width:100%;min-height:72px;padding:14px 16px;border-radius:20px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:var(--own-text,#E8EEF7);text-align:right;font-family:inherit;cursor:pointer}
-html[data-owner-layout="bento"] body .owner-lux-actions .or-portfolio-home-card .pl-home-ic{width:42px;height:42px;border-radius:13px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:rgba(124,58,237,.18);color:#A78BFA;border:1px solid rgba(124,58,237,.45)}
-html[data-owner-layout="bento"] body .owner-lux-actions .or-portfolio-home-card .pl-home-ic svg{width:21px;height:21px}
-html[data-owner-layout="bento"] body .owner-lux-actions .or-portfolio-home-card .pl-home-txt{display:flex;flex-direction:column;gap:2px;text-align:right}
-html[data-owner-layout="bento"] body .owner-lux-actions .or-portfolio-home-card .pl-home-txt b{font-size:15px}
-html[data-owner-layout="bento"] body .owner-lux-actions .or-portfolio-home-card .pl-home-txt span{font-size:12px;opacity:.75}
 html[data-owner-layout="bento"].rs-route-restored body .owner-lux-btn{animation:none!important}
 @media (max-width:360px){html[data-owner-layout="bento"] body .owner-lux-actions{grid-template-columns:1fr}}
 /* Floating glass dock (luxury form of the v86 capsule): same five current
