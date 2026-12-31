@@ -52,6 +52,6 @@ test('preview design system is scoped to the preview channel', async () => {
 
   // Worker injects the bootstrap script, stylesheet and overlay with the preview version.
   assert.ok(worker.includes('preview-init.js'));
-  assert.ok(worker.includes('String(html).replace(/\\?v=84\\b/g, "?v=" + PREVIEW_VERSION)'));
+  assert.ok(worker.includes('String(html).replace(/\\?v=85\\b/g, "?v=" + PREVIEW_VERSION)'));
   assert.ok(worker.includes('<script src="/__preview/preview-init.js?v=\' + PREVIEW_VERSION + \'"></script>'));
 });

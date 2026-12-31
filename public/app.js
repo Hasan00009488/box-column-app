@@ -1670,6 +1670,7 @@ const SVG_ICONS={
   camera:'<path d="M4 8h3l2-3h6l2 3h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="14" r="3.5"/>',
   image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/>',
   trash:'<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/><path d="M10 11v6M14 11v6"/>',
+  wifi:'<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>',
   wifiOff:'<path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 13a10 10 0 0 1 5.2-2.6"/><path d="M14.8 10.6A10 10 0 0 1 19 13"/><circle cx="12" cy="19.5" r=".8" fill="currentColor"/>',
   refresh:'<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
   clipboard:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5A1.5 1.5 0 0 1 10.5 1h3A1.5 1.5 0 0 1 15 2.5V4"/><path d="M9 11h6M9 15h4"/>',
@@ -1876,7 +1877,9 @@ function offlineBanner(){
   const pending=myPendingQueue();
   const failed=myFailedQueue();
   const photos=myPhotoQueue();
-  if(!offlineMode&&!pending.length&&!failed.length&&!photos.length)return '';
+  if(!offlineMode&&!pending.length&&!failed.length&&!photos.length){
+    return `<div class="offline-bar online-bar no-print" role="status" dir="rtl"><div class="offline-bar-text">${svgIcon('wifi','ui-ic')}<b>آنلاین</b> <span>— وصل به سرور و همه‌چیز همگام است</span></div></div>`;
+  }
   const lines=[];
   if(offlineMode){ const when=offlineSavedLabel(); lines.push('حالت آفلاین — نمایش آخرین داده‌های ذخیره‌شده'+(when?' ('+esc('\u2066'+when+'\u2069')+')':'')); }
   if(pending.length)lines.push(fmt(pending.length)+' تغییر در صف همگام‌سازی');
@@ -1899,17 +1902,17 @@ function offlineQueueCard(){
     ${failedItemsHtml(failed)}
   </div>`;
 }
-let lastRenderedHtml='',lastRenderedPage='';
+let lastRenderedHtml='',lastRenderedPage='',lastRenderedMain=null;
 function render(){
   document.body.classList.toggle('rd',redesignOn());
   nav();
   const pages={home:homePage,register:registerPage,columns:columnsPage,projects:projectsPage,report:reportPage,calendar:calendarPage,expenses:expensesPage,attendance:attendancePage,invoices:invoicesPage,payments:paymentsPage,notes:notesPage,compare:comparePage,settings:settingsPage,support:supportPage};
-  if(window.__pvHooks&&window.__pvHooks.tryPartialRender&&window.__pvHooks.tryPartialRender(page,pages)){ lastRenderedHtml='';lastRenderedPage=''; if(window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,true);}catch{} return; }
+  if(window.__pvHooks&&window.__pvHooks.tryPartialRender&&window.__pvHooks.tryPartialRender(page,pages)){ lastRenderedHtml='';lastRenderedPage='';lastRenderedMain=null; if(window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,true);}catch{} return; }
   const appEl=$('#app');
   const nextHtml=offlineBanner()+(pages[page]||homePage)();
   // Re-rendering identical HTML only made the personal button (and the whole
   // page) blink on phones when load()/sync triggers fired. Skip the DOM swap.
-  if(appEl&&nextHtml===lastRenderedHtml&&page===lastRenderedPage){
+  if(appEl&&nextHtml===lastRenderedHtml&&page===lastRenderedPage&&lastRenderedMain&&appEl.querySelector('main')===lastRenderedMain){
     if(window.__pvHooks&&window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,false);}catch{}
     return;
   }
@@ -1918,7 +1921,7 @@ function render(){
   let preservedPersonalCard=null;
   try{ const pc=appEl&&appEl.querySelector('[data-pl-home-card="1"]'); if(pc){ preservedPersonalCard=pc; pc.remove(); } }catch{}
   appEl.innerHTML=nextHtml;
-  lastRenderedHtml=nextHtml; lastRenderedPage=page;
+  lastRenderedHtml=nextHtml; lastRenderedPage=page; lastRenderedMain=appEl.querySelector('main');
   if(preservedPersonalCard&&page==='home'){
     try{
       const fresh=appEl.querySelector('[data-pl-home-card="1"]');
@@ -5239,7 +5242,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='84';
+const APP_SHELL_VERSION='85';
 // On the preview channel the shell's own version is the preview version the
 // Worker stamped into the HTML; the stable shell keeps APP_SHELL_VERSION.
 const SHELL_VERSION=IS_PREVIEW_SHELL&&PREVIEW_META.version?PREVIEW_META.version:APP_SHELL_VERSION;
