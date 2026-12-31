@@ -266,7 +266,7 @@ test('preview-only isolation and CSP cleanliness', async () => {
   const css = await readFile('public/styles.css', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
   assert.match(worker, /(?:var|const) PREVIEW_VERSION = "82-preview\.1";/);
-  assert.match(app, /const APP_SHELL_VERSION='87'/);
+  assert.match(app, /const APP_SHELL_VERSION='88'/);
   assert.ok(app.includes('pv-money-hint'));
   assert.ok(!html.includes('pv-money-hint'));
   assert.ok(css.includes('pv-money-hint'));

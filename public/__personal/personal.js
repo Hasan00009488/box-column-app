@@ -230,6 +230,12 @@
       return;
     }
     if (existing.length === 1 && existing[0].parentNode === grid) return;
+    if (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.ownerLayout === 'bento') {
+      // Owner luxury shell: app.js renders the personal entry inside
+      // .owner-lux-actions; never relocate it into the tools grid.
+      for (var k = 1; k < existing.length; k++) existing[k].remove();
+      return;
+    }
     if (existing.length) {
       var keepCard = existing[0];
       for (var j = 1; j < existing.length; j++) existing[j].remove();

@@ -1927,7 +1927,7 @@ function render(){
     try{
       const fresh=appEl.querySelector('[data-pl-home-card="1"]');
       if(fresh&&fresh.parentNode) fresh.replaceWith(preservedPersonalCard);
-      else{ const grid=appEl.querySelector('.home-tools-grid'); if(grid) grid.appendChild(preservedPersonalCard); }
+      else{ const lux=appEl.querySelector('.owner-lux-actions'); const grid=appEl.querySelector('.home-tools-grid'); if(lux) lux.appendChild(preservedPersonalCard); else if(grid) grid.appendChild(preservedPersonalCard); }
     }catch{}
   }
   bindForms();
@@ -5249,7 +5249,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='87';
+const APP_SHELL_VERSION='88';
 // On the preview channel the shell's own version is the preview version the
 // Worker stamped into the HTML; the stable shell keeps APP_SHELL_VERSION.
 const SHELL_VERSION=IS_PREVIEW_SHELL&&PREVIEW_META.version?PREVIEW_META.version:APP_SHELL_VERSION;

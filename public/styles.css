@@ -4605,6 +4605,50 @@ html[data-owner-layout="bento"] body #bottomNav button[data-nav-id="register"] s
 /* Personal & investments modules only ever load for their allowed accounts;
    give their cards the same glass surface inside the owner shell. */
 html[data-owner-layout="bento"] body .pl-card,html[data-owner-layout="bento"] body .inv-card,html[data-owner-layout="bento"] body .inv-asset-card{background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.14)!important;border-radius:22px;color:var(--own-text)}
+/* v88 fix: the rd (redesign) light-theme rules out-specified the v87 luxury
+   layer (body.rd .card / button:not(.primary) / body.rd #bottomNav).
+   These owner-only screen overrides repeat the rd selectors so the midnight
+   glass shell, gold/violet entries and dark dock actually win on the
+   primary account in light theme too. Non-owners never get
+   data-owner-layout and are untouched; @media screen keeps print white. */
+@media screen{
+html[data-owner-layout="bento"] body.rd{background:radial-gradient(560px 320px at 88% -60px,rgba(243,201,105,.20),transparent 62%),radial-gradient(640px 380px at -12% 14%,rgba(20,184,166,.18),transparent 64%),linear-gradient(180deg,var(--own-navy-0),var(--own-navy-1))!important;color:var(--own-text)!important}
+html[data-owner-layout="bento"] body.rd header{background:linear-gradient(135deg,#0A1626,#1B2E47)!important;border-bottom:1px solid rgba(243,201,105,.35)!important;box-shadow:0 12px 28px rgba(3,7,17,.45)!important}
+html[data-owner-layout="bento"] body.rd header h1{color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] body.rd header p{color:rgba(248,250,252,.85)!important}
+html[data-owner-layout="bento"] body.rd .card,html[data-owner-layout="bento"] body.rd .kpi-card,html[data-owner-layout="bento"] body.rd .menu-card{background:var(--own-glass)!important;color:var(--own-text)!important;border:1px solid var(--own-glass-edge)!important;border-radius:22px!important;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 10px 26px rgba(3,7,17,.28)!important}
+html[data-owner-layout="bento"] body.rd .dark-card{background:radial-gradient(520px 240px at 90% -40px,rgba(243,201,105,.22),transparent 60%),linear-gradient(145deg,#12233B,#0C1B2E)!important;color:var(--own-text)!important;border:1px solid var(--own-glass-edge)!important;border-radius:24px!important}
+html[data-owner-layout="bento"] body.rd .dark-card .muted,html[data-owner-layout="bento"] body.rd .dark-card .dash-row span,html[data-owner-layout="bento"] body.rd .dark-card .dash-row b,html[data-owner-layout="bento"] body.rd .dark-card h2,html[data-owner-layout="bento"] body.rd .dark-card h3{color:var(--own-text)!important}
+html[data-owner-layout="bento"] body.rd .dark-card .dash-row .muted{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body.rd h2,html[data-owner-layout="bento"] body.rd h3{color:var(--own-text)!important}
+html[data-owner-layout="bento"] body.rd .rd-hero{background:linear-gradient(145deg,rgba(243,201,105,.18),rgba(255,255,255,.07))!important;color:var(--own-text)!important;border:1px solid var(--own-glass-edge)!important}
+html[data-owner-layout="bento"] body.rd .rd-hero-label,html[data-owner-layout="bento"] body.rd .rd-hero-foot{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body.rd .rd-hero-value{color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] body.rd .rd-person b{color:var(--own-text)!important}
+html[data-owner-layout="bento"] body.rd .big,html[data-owner-layout="bento"] body.rd .kpi-value{color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] body.rd .kpi-label{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body.rd input,html[data-owner-layout="bento"] body.rd select,html[data-owner-layout="bento"] body.rd textarea{background:rgba(255,255,255,.08)!important;color:var(--own-text)!important;border-color:rgba(255,255,255,.20)!important}
+html[data-owner-layout="bento"] body.rd button.owner-lux-btn{border-radius:20px!important}
+html[data-owner-layout="bento"] body.rd button.owner-lux-personal{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:rgba(255,255,255,.35)!important;box-shadow:0 12px 26px rgba(185,138,47,.38)!important}
+html[data-owner-layout="bento"] body.rd button.owner-lux-invest{background:linear-gradient(135deg,var(--own-violet),var(--own-cyan))!important;color:#fff!important;border-color:rgba(255,255,255,.35)!important;box-shadow:0 12px 26px rgba(124,58,237,.34)!important}
+html[data-owner-layout="bento"] body.rd button.inv-fab{display:none!important}
+html[data-owner-layout="bento"] body.rd #bottomNav{border-radius:26px!important;background:rgba(10,22,38,.84)!important;border:1px solid rgba(255,255,255,.16)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);overflow:visible!important;box-shadow:0 16px 36px rgba(3,7,17,.5)!important}
+html[data-owner-layout="bento"] body.rd #bottomNav button{background:transparent!important;color:#CBD5E1!important;overflow:visible!important}
+html[data-owner-layout="bento"] body.rd #bottomNav button.active{background:transparent!important;color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] body.rd #bottomNav button[data-nav-id="register"]{transform:translateY(-14px)}
+html[data-owner-layout="bento"] body.rd #bottomNav button[data-nav-id="register"] .nav-ic{width:56px!important;height:56px!important;padding:0!important;margin:0!important;border-radius:50%!important;background:linear-gradient(135deg,var(--own-gold-1),var(--own-teal-bright))!important;color:#07111F!important;display:flex;align-items:center;justify-content:center;box-shadow:0 12px 26px rgba(20,184,166,.4)!important}
+html[data-owner-layout="bento"] body.rd #bottomNav button[data-nav-id="register"] span{color:var(--own-text)!important;font-weight:700}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>*{order:10}
+html[data-owner-layout="bento"] body.rd .owner-bento-home .owner-hero-register{order:1!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.dark-card{order:2!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.owner-lux-actions{order:3!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.grid{order:4!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.home-status-card{order:5!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.rd-hero{order:6!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.rd-attendance{order:7!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.section-title{order:20!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.home-tools-grid{order:21!important}
+}
 @media (prefers-reduced-motion:reduce){
   html[data-owner-layout="bento"] body .owner-lux-btn{animation:none!important}
   html[data-owner-layout="bento"] body .owner-lux-btn{transition:none!important}

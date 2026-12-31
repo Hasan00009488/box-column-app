@@ -108,6 +108,16 @@ test('owner luxury shell is primary-only, moves section entries under the dashbo
   assert.match(lux, /button\[data-nav-id="register"\] \.nav-ic\{width:56px/);
   assert.match(lux, /@media \(prefers-reduced-motion:reduce\)/);
   assert.match(lux, /@media print\{[\s\S]*background:#fff!important/);
+  // v88: rd light-theme overrides actually win on the owner shell, the
+  // duplicate fixed investments pill is hidden there, and the entries sit
+  // right under the dashboard hero.
+  assert.match(lux, /body\.rd button\.owner-lux-personal\{background:linear-gradient/);
+  assert.match(lux, /body\.rd button\.owner-lux-invest\{background:linear-gradient/);
+  assert.match(lux, /body\.rd #bottomNav\{border-radius:26px/);
+  assert.match(lux, /body\.rd button\.inv-fab\{display:none/);
+  assert.match(lux, /owner-bento-home>\.owner-lux-actions\{order:3/);
+  const personalJs = await readFile('public/__personal/personal.js', 'utf8');
+  assert.match(personalJs, /dataset\.ownerLayout === 'bento'/);
   // No unscoped luxury selectors: nothing leaks to non-owner accounts.
   assert.doesNotMatch(lux, /\n\.owner-lux/);
   assert.doesNotMatch(lux, /\n\.card\{/);
