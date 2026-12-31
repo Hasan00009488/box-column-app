@@ -4557,7 +4557,7 @@ html[data-owner-layout="bento"] body.rd #bottomNav button[data-nav-id="register"
    The live dot on the real online bar is static (the repo perf guard keeps
    zero infinite animations); prefers-reduced-motion disables luxe motion. Print/PDF
    stays white and official (final print block). */
-html[data-owner-layout="bento"]{--own-navy-0:#07111F;--own-navy-1:#0A1626;--own-glass:rgba(255,255,255,.07);--own-glass-edge:rgba(255,255,255,.14);--own-gold-1:#F3C969;--own-gold-2:#B98A2F;--own-teal:#0F766E;--own-teal-bright:#14B8A6;--own-violet:#7C3AED;--own-cyan:#06B6D4;--own-text:#F8FAFC;--own-text-2:#94A3B8}
+html[data-owner-layout="bento"]{--own-navy-0:#07111F;--own-navy-1:#0A1626;--own-glass:rgba(255,255,255,.07);--own-glass-edge:rgba(255,255,255,.14);--own-gold-1:#F3C969;--own-gold-2:#B98A2F;--own-teal:#0F766E;--own-teal-bright:#14B8A6;--own-violet:#7C3AED;--own-cyan:#06B6D4;--own-text:#F8FAFC;--own-text-2:#94A3B8;--own-bg-top:#12294A;--own-gold-hi:#FFCF6A;--own-gold-num:#FFCA5F;--own-card-bg:linear-gradient(160deg,#1B2B42,#0C192B 60%,#101F31);--own-card-edge:linear-gradient(115deg,#8B7A55,#2A3D55 40%,#2A5560 70%,#B8964F);--own-hero-bg:linear-gradient(100deg,#3B1A70,#111F38 35%,#0C2233 70%,#0B4B52);--own-hero-edge:linear-gradient(100deg,#C65CFF,#FFD56B 55%,#22E6E6);--own-cta-bg:linear-gradient(#FFD66B,#C98F22);--own-fab-bg:radial-gradient(circle at 35% 25%,#FFD978,#A87318);--own-cyan-glow:#22D3EE;--own-nav-active:#FFC857}
 html[data-owner-layout="bento"] body{background:
   radial-gradient(560px 320px at 88% -60px,rgba(243,201,105,.20),transparent 62%),
   radial-gradient(640px 380px at -12% 14%,rgba(20,184,166,.18),transparent 64%),
@@ -5034,4 +5034,27 @@ html[data-owner-layout="bento"] body .owner-col-preview-text small{color:var(--o
 }
 @media print{
 html[data-owner-layout="bento"] body .owner-col-shape,html[data-owner-layout="bento"] body .owner-col-preview{display:none!important}
+}
+
+/* Owner home theme from investment-screen.html (exact CSS), home page only:
+   scoped to data-pv-page="home" + owner bento layout, so other screens and
+   the admin version are untouched. Tokens live in the --own-* block above;
+   values copied from the reference file's .card/.hero/.buy/.nav/.fab/h1. */
+@media screen{
+html[data-owner-layout="bento"][data-pv-page="home"] body,html[data-owner-layout="bento"][data-pv-page="home"] body.rd{background:radial-gradient(circle at 50% 0,var(--own-bg-top),#06111F 55%,#030B16)!important;color:#fff!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body header,html[data-owner-layout="bento"][data-pv-page="home"] body.rd header{background:linear-gradient(135deg,#0A1626,#12294A)!important;border-bottom:1px solid rgba(255,207,106,.35)!important;box-shadow:0 12px 28px rgba(3,7,17,.45)!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body header h1,html[data-owner-layout="bento"][data-pv-page="home"] body.rd header h1{color:var(--own-gold-hi)!important;text-shadow:0 0 14px rgba(255,184,51,.4)!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body .owner-bento-home>.card,html[data-owner-layout="bento"][data-pv-page="home"] body.rd .owner-bento-home>.card,html[data-owner-layout="bento"][data-pv-page="home"] body .owner-bento-home .kpi-card,html[data-owner-layout="bento"][data-pv-page="home"] body.rd .owner-bento-home .kpi-card,html[data-owner-layout="bento"][data-pv-page="home"] body .owner-bento-home .menu-card,html[data-owner-layout="bento"][data-pv-page="home"] body.rd .owner-bento-home .menu-card{background:var(--own-card-bg) padding-box,var(--own-card-edge) border-box!important;border:1.5px solid transparent!important;border-radius:24px!important;color:var(--own-text)!important;box-shadow:0 0 14px rgba(34,211,238,.11),0 12px 28px rgba(3,7,17,.35)!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body main>.card.dark-card,html[data-owner-layout="bento"][data-pv-page="home"] body.rd main>.card.dark-card{background:var(--own-hero-bg) padding-box,var(--own-hero-edge) border-box!important;border:1.5px solid transparent!important;border-radius:24px!important;box-shadow:-6px 0 28px rgba(168,85,247,.53),8px 0 28px rgba(20,216,216,.47),0 16px 36px rgba(3,7,17,.4)!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body.rd main>.card.dark-card .dash-row:nth-of-type(4)>b{color:var(--own-gold-num)!important;text-shadow:0 0 14px rgba(255,184,51,.4)}
+html[data-owner-layout="bento"][data-pv-page="home"] body .owner-bento-home .kpi-value,html[data-owner-layout="bento"][data-pv-page="home"] body .owner-bento-home .rd-hero-value{color:var(--own-gold-num)!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body .owner-bento-home .section-title{color:var(--own-gold-hi)!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body .owner-bento-home .menu-card .menu-ic{background:rgba(34,211,238,.08)!important;border:1px solid rgba(34,211,238,.53)!important;color:var(--own-cyan-glow)!important;border-radius:50%!important;box-shadow:0 0 10px rgba(34,211,238,.33)!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body.rd .owner-bento-home .owner-hero-register{background:var(--own-cta-bg)!important;border:1px solid #FFE7A3!important;color:#231703!important;border-radius:16px!important;box-shadow:0 0 18px rgba(255,191,63,.4)!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body.rd button.owner-lux-personal{background:var(--own-cta-bg)!important;border-color:#FFE7A3!important;color:#231703!important;box-shadow:0 0 18px rgba(255,191,63,.4)!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body .owner-bento-home .card.row .fixed{background:rgba(255,255,255,.05)!important;border:1px solid rgba(255,255,255,.27)!important;border-radius:20px!important;color:#fff!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body #bottomNav,html[data-owner-layout="bento"][data-pv-page="home"] body.rd #bottomNav{border-radius:32px!important;background:var(--own-card-bg) padding-box,var(--own-card-edge) border-box!important;border:1.5px solid transparent!important;backdrop-filter:blur(14px)!important;-webkit-backdrop-filter:blur(14px)!important;box-shadow:0 0 14px rgba(34,211,238,.11),0 16px 36px rgba(3,7,17,.5)!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body #bottomNav button,html[data-owner-layout="bento"][data-pv-page="home"] body.rd #bottomNav button{color:#C8D0DC!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body #bottomNav button.active,html[data-owner-layout="bento"][data-pv-page="home"] body.rd #bottomNav button.active{color:var(--own-nav-active)!important;text-shadow:0 0 10px #FFB833!important}
+html[data-owner-layout="bento"][data-pv-page="home"] body #bottomNav button[data-nav-id="register"] .nav-ic,html[data-owner-layout="bento"][data-pv-page="home"] body.rd #bottomNav button[data-nav-id="register"] .nav-ic{background:var(--own-fab-bg)!important;border:3px solid #FFE29A!important;box-shadow:0 0 24px rgba(255,191,63,.6)!important;color:#fff!important}
 }
