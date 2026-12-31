@@ -173,3 +173,28 @@ test('v83 personal portfolio: buy/sell/revalue, idempotency, dashboard net_worth
   const afterRest = await call('/api/personal/portfolio', { cookie: owner });
   assert.equal(afterRest.data.total_value, 10250000);
 });
+
+
+test('owner column cards: real photos lead/strip/more, shape only without photos, photo click opens lightbox not edit', async () => {
+  const js = await readFile('public/__personal/owner-redesign.js', 'utf8');
+  const css = await readFile('public/__personal/owner-redesign.css', 'utf8');
+
+  // Photos come from the same c.photos the main columns list uses.
+  assert.match(js, /Array\.isArray\(c\.photos\)/);
+  // Lead tile = first photo; shape tile remains only as the no-photo fallback.
+  assert.match(js, /class="or-col-photo" data-or-photo="0"/);
+  assert.match(js, /photos\[0\]\.url/);
+  assert.match(js, /'<div class="or-col-cube">' \+ svgCubeTile\(\) \+ '<\/div>'/);
+  // Extra photos: small strip (idx 1..3) + "+N" chip opening at idx 4, like the main list.
+  assert.match(js, /photos\.slice\(1, 4\)/);
+  assert.match(js, /data-or-photo="4"/);
+  assert.match(js, /class="or-col-photo-more"/);
+  // Photo clicks open the app lightbox and never fall through to column edit.
+  assert.match(js, /window\.openPhotoLightbox\(cid, idx\)/);
+  assert.match(js, /ev\.stopPropagation\(\)/);
+  assert.match(js, /closest\('\[data-or-photo\]'\)/);
+  // Tile/strip styling keeps the owner's compact card geometry.
+  assert.match(css, /\.or-col-photo img \{[^}]*object-fit: cover/);
+  assert.match(css, /\.or-col-thumb \{/);
+  assert.match(css, /button\.or-col-photo-more:not\(\.primary\) \{/);
+});

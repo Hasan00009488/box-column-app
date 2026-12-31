@@ -888,6 +888,12 @@ html.or-owner-active .or-cols-filter.or-more-open #colsActiveBar { display: bloc
 .or-col-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .or-col-code { font-size: 15px; }
 .or-col-meta { font-size: 10.5px; color: var(--or-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.or-col-photo { width: 48px; height: 48px; border-radius: 12px; border: 1.5px solid var(--or-border-teal); padding: 0; overflow: hidden; background: var(--or-row-bg); cursor: pointer; flex-shrink: 0; display: block; }
+.or-col-photo img { width: 48px; height: 48px; object-fit: cover; display: block; }
+.or-col-strip { display: flex; gap: 5px; margin-top: 5px; align-items: center; flex-shrink: 0; }
+.or-col-thumb { width: 30px; height: 30px; flex: 0 0 30px; border-radius: 8px; border: 1px solid var(--or-border); padding: 0; overflow: hidden; background: transparent; cursor: pointer; }
+.or-col-thumb img { width: 30px; height: 30px; object-fit: cover; display: block; }
+html.or-owner-active[data-owner-layout="bento"] body .or-col-strip button.or-col-photo-more:not(.primary) { min-width: 30px; height: 30px; min-height: 30px !important; border-radius: 8px; border: 1px solid #0d948c !important; background: #0d948c !important; color: #ffffff !important; font-size: 11px; font-weight: 800; cursor: pointer; padding: 0 6px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
 .or-col-mid { display: flex; flex-direction: column; align-items: stretch; gap: 5px; min-width: 0; }
 .or-col-mid .or-pill { align-self: flex-start; }
 .or-col-prog { margin-top: 0; height: 6px; }
@@ -897,6 +903,11 @@ html.or-owner-active .or-cols-filter.or-more-open #colsActiveBar { display: bloc
 @media (max-width: 380px) {
   .or-col-card { grid-template-columns: 42px minmax(0, 1fr) minmax(0, 0.95fr) 14px !important; }
   .or-col-cube { width: 42px; height: 42px; }
+  .or-col-photo { width: 42px; height: 42px; flex-basis: 42px; }
+  .or-col-photo img { width: 42px; height: 42px; }
+  .or-col-thumb { width: 26px; height: 26px; flex-basis: 26px; }
+  .or-col-thumb img { width: 26px; height: 26px; }
+  .or-col-photo-more { min-width: 26px; height: 26px; }
   .or-col-date { grid-column: 3; justify-self: end; font-size: 10px; }
   .or-col-chev { grid-column: 4; grid-row: 1; }
 }

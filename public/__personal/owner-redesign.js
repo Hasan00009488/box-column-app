@@ -607,12 +607,26 @@
       var stIc = c.status === 'assembled' ? svgGear() : svgCheck();
       var sectionInfo = b.phaseName(c.phase_id) + ' • ' + b.kg(c.weight_grams) + ' کیلو';
       var projInfo = b.projectName(c.project_id);
+      var photos = (Array.isArray(c.photos) ? c.photos : []).filter(function (ph) { return ph && ph.url; });
+      var tileHtml = photos.length
+        ? '<button type="button" class="or-col-photo" data-or-photo="0" aria-label="عکس ستون"><img src="' + esc(photos[0].url) + '" alt="عکس ستون" loading="lazy" decoding="async"></button>'
+        : '<div class="or-col-cube">' + svgCubeTile() + '</div>';
+      var stripHtml = '';
+      if (photos.length > 1) {
+        stripHtml = '<span class="or-col-strip">' +
+          photos.slice(1, 4).map(function (ph, i) {
+            return '<button type="button" class="or-col-thumb" data-or-photo="' + (i + 1) + '" aria-label="عکس ستون"><img src="' + esc(ph.url) + '" alt="عکس ستون" loading="lazy" decoding="async"></button>';
+          }).join('') +
+          (photos.length > 4 ? '<button type="button" class="or-col-photo-more" data-or-photo="4" aria-label="عکس‌های بیشتر">+' + fmt(photos.length - 4) + '</button>' : '') +
+        '</span>';
+      }
       return '<div class="or-col-card" role="button" tabindex="0" data-or-edit-col="' + esc(c.id) + '">' +
-        '<div class="or-col-cube">' + svgCubeTile() + '</div>' +
+        tileHtml +
         '<div class="or-col-info">' +
           '<span class="or-col-code">' + esc(c.code) + '</span>' +
           '<span class="or-col-meta">' + esc(sectionInfo) + '</span>' +
           '<span class="or-col-meta">' + esc(projInfo) + '</span>' +
+          stripHtml +
         '</div>' +
         '<div class="or-col-mid">' +
           '<span class="or-pill ' + st.cls + '">' + stIc + '<span>' + esc(stLabel) + '</span></span>' +
@@ -632,9 +646,20 @@
       var cid = card.getAttribute('data-or-edit-col');
       if (b.editColumn) b.editColumn(cid);
     }
+    wrap.querySelectorAll('[data-or-photo]').forEach(function (btn) {
+      btn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        var card = btn.closest ? btn.closest('[data-or-edit-col]') : null;
+        var cid = card ? card.getAttribute('data-or-edit-col') : '';
+        var idx = Number(btn.getAttribute('data-or-photo')) || 0;
+        if (cid && window.openPhotoLightbox) window.openPhotoLightbox(cid, idx);
+      });
+    });
     wrap.querySelectorAll('[data-or-edit-col]').forEach(function (card) {
       card.addEventListener('click', function () { openCol(card); });
       card.addEventListener('keydown', function (ev) {
+        if (ev.target && ev.target.closest && ev.target.closest('[data-or-photo]')) return;
         if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openCol(card); }
       });
     });
