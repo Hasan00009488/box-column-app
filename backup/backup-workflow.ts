@@ -1,3 +1,8 @@
+// DEPRECATED — do not wire or deploy this file.
+// The live backup path is the nightly Workers KV external backup inside
+// src/worker.generated.js (see BACKUP_RECOVERY.md). This standalone
+// Workflow/R2 variant was never connected, and its monthly copy reuses an
+// already-consumed response stream. Kept only as historical reference.
 import {
   WorkflowEntrypoint,
   WorkflowStep,

@@ -28,17 +28,24 @@ async function loadExternalBackup(nowTs) {
     return rows[m[1]] || [];
   };
   const noop = async () => {};
+  const workerBytesToBase64 = (bytes) => Buffer.from(bytes).toString('base64');
+  const workerBase64ToBytes = (b64) => {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    return { bytes: Uint8Array.from(Buffer.from(clean, 'base64')), clean };
+  };
   const factory = new Function(
     '__name', 'now', 'all', 'TABLES', 'OPTIONAL_BACKUP_TABLES',
     'ensureSupportTicketsTable', 'ensureProjectPartsTable', 'ensureUsernameColumn',
     'ensurePinColumns', 'ensureLastSeenColumn', 'ensureColumnPhotosTable', 'ensureInvestmentAssetTables',
+    'bytesToBase64', 'base64ToBytes',
     code + '\nreturn { runExternalBackup, readExternalBackup, getExternalBackupStatus, tehranDateParts };'
   );
   return factory(
     (fn) => fn, () => nowTs, all,
     ['users', 'projects', 'phases', 'priorities', 'box_columns', 'company_payments', 'partner_payouts', 'expenses', 'attendance', 'daily_notes', 'invoices', 'invoice_columns'],
     ['support_tickets', 'project_parts', 'investment_assets', 'investment_asset_partner_txns', 'investment_asset_expenses'],
-    noop, noop, noop, noop, noop, noop, noop
+    noop, noop, noop, noop, noop, noop, noop,
+    workerBytesToBase64, workerBase64ToBytes
   );
 }
 

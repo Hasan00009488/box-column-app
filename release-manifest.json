@@ -4,9 +4,9 @@
   "baseUrl": "https://boxcolumnapp.dpdns.org",
   "assets": {
     "/app.js": {
-      "size": 571719,
-      "hash": "78c7ad38041fdad8bbbc81d03a2c2778",
-      "sha256File": "6664ed2facddb5b0e64d85807891ac804cc41b88ed03d890a67f1dcd560a44c6"
+      "size": 572486,
+      "hash": "0acff54ef10c7fcc7ed50e5ed9ef18cc",
+      "sha256File": "d9079c6c5cf727f80b2351ec4976f399f5f6da5d02dc41c848a639f81be60fed"
     },
     "/styles.css": {
       "size": 198217,
@@ -79,5 +79,5 @@
       "sha256File": "2b7b91146f09749f71ab7ec712d2e0e78d78aed230fe3ce212725bf579ce3cdd"
     }
   },
-  "workerSha256": "b224c7accf4e7f3d98ffa9c42a0d759aadf9f729982dbac75a371bffdf61e51f"
+  "workerSha256": "e338de669f7d8fb489d7e877bd5de293c80756573be472b6a0a38354271625a1"
 }

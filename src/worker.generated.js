@@ -3882,6 +3882,53 @@ async function all(env, sql, ...binds) {
   return (await env.DB.prepare(sql).bind(...binds).all()).results || [];
 }
 __name(all, "all");
+let backupHealthTableReady = false;
+async function ensureBackupHealthTable(env) {
+  if (backupHealthTableReady) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS backup_health (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_snapshot_at INTEGER,
+    last_snapshot_kind TEXT,
+    last_snapshot_status TEXT,
+    last_snapshot_size INTEGER,
+    last_snapshot_error TEXT,
+    updated_at INTEGER
+  )`).run();
+  backupHealthTableReady = true;
+}
+__name(ensureBackupHealthTable, "ensureBackupHealthTable");
+async function recordBackupHealth(env, fields) {
+  try {
+    await ensureBackupHealthTable(env);
+    const prev = await env.DB.prepare("SELECT * FROM backup_health WHERE id=1").first().catch(() => null);
+    const row = { ...(prev || {}), ...fields };
+    await env.DB.prepare(`INSERT INTO backup_health(id,last_snapshot_at,last_snapshot_kind,last_snapshot_status,last_snapshot_size,last_snapshot_error,updated_at)
+      VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET last_snapshot_at=excluded.last_snapshot_at,last_snapshot_kind=excluded.last_snapshot_kind,last_snapshot_status=excluded.last_snapshot_status,last_snapshot_size=excluded.last_snapshot_size,last_snapshot_error=excluded.last_snapshot_error,updated_at=excluded.updated_at`)
+      .bind(row.last_snapshot_at ?? null, row.last_snapshot_kind ?? null, row.last_snapshot_status ?? null,
+        row.last_snapshot_size ?? null, row.last_snapshot_error ? String(row.last_snapshot_error).slice(0, 500) : null, row.updated_at ?? null).run();
+  } catch (e) {
+    console.error("backup health record failed", e && e.message);
+  }
+}
+__name(recordBackupHealth, "recordBackupHealth");
+async function getBackupHealth(env) {
+  let row = null;
+  try {
+    await ensureBackupHealthTable(env);
+    row = await env.DB.prepare("SELECT * FROM backup_health WHERE id=1").first();
+  } catch (e) {
+    console.error("backup health read failed", e && e.message);
+  }
+  return {
+    last_snapshot_at: row?.last_snapshot_at ?? null,
+    last_snapshot_kind: row?.last_snapshot_kind ?? null,
+    last_status: row?.last_snapshot_status || "never_run",
+    last_size: row?.last_snapshot_size ?? null,
+    last_error: row?.last_snapshot_error ?? null,
+    updated_at: row?.updated_at ?? null
+  };
+}
+__name(getBackupHealth, "getBackupHealth");
 async function snapshot(env, kind = "auto") {
   if (kind === "auto") {
     const latest = await env.DB.prepare("SELECT created_at FROM backups WHERE kind='auto' ORDER BY created_at DESC LIMIT 1").first();
@@ -3930,8 +3977,32 @@ async function snapshot(env, kind = "auto") {
       console.error("manual backup: column_photos not included", e && e.message);
     }
   }
-  const payload = JSON.stringify(kind === "manual" ? { version: 1, created_at: ts, photos_included: photosIncluded, data } : { version: 1, created_at: ts, data });
+  const omittedPhotoTables = ["column_photos", "investment_asset_photos"].filter((t) => kind === "manual" && !Array.isArray(data[t]));
+  const buildPayload = () => JSON.stringify(kind === "manual" ? { version: 1, created_at: ts, photos_included: photosIncluded, photo_tables_omitted: omittedPhotoTables, data } : { version: 1, created_at: ts, data });
+  let payload = buildPayload();
+  let payloadBytes = new TextEncoder().encode(payload).byteLength;
+  const strippedPhotoTables = [];
+  if (payloadBytes > BACKUP_PAYLOAD_MAX_CHARS) {
+    for (const t of ["investment_asset_photos", "column_photos"]) {
+      if (!Array.isArray(data[t]) || !data[t].length) continue;
+      delete data[t];
+      strippedPhotoTables.push(t);
+      if (t === "column_photos") photosIncluded = false;
+      if (!omittedPhotoTables.includes(t)) omittedPhotoTables.push(t);
+      payload = buildPayload();
+      payloadBytes = new TextEncoder().encode(payload).byteLength;
+      if (payloadBytes <= BACKUP_PAYLOAD_MAX_CHARS) break;
+    }
+  }
+  if (payloadBytes > BACKUP_PAYLOAD_MAX_CHARS) {
+    const tooLargeMsg = "حجم داده از سقف پشتیبان داخلی D1 رد شده است (" + payloadBytes + " بایت)؛ پشتیبان بیرونی KV را بررسی کنید";
+    await recordBackupHealth(env, { last_snapshot_at: ts, last_snapshot_kind: kind, last_snapshot_status: "too_large", last_snapshot_size: payloadBytes, last_snapshot_error: tooLargeMsg, updated_at: ts });
+    console.error("backup snapshot skipped: payload too large", kind, payloadBytes);
+    if (kind === "auto") return null;
+    throw httpError(tooLargeMsg, 413, "BACKUP_TOO_LARGE");
+  }
   await env.DB.prepare("INSERT INTO backups(id,kind,label,payload,created_at) VALUES(?,?,?,?,?)").bind(uid(), kind, (/* @__PURE__ */ new Date(ts)).toISOString(), payload, ts).run();
+  await recordBackupHealth(env, { last_snapshot_at: ts, last_snapshot_kind: kind, last_snapshot_status: strippedPhotoTables.length ? "ok_without_photos" : "ok", last_snapshot_size: payloadBytes, last_snapshot_error: strippedPhotoTables.length ? "عکس‌های پشتیبان داخلی به‌علت سقف حجم حذف شدند: " + strippedPhotoTables.join(",") : null, updated_at: ts });
   if (kind === "auto") {
     await env.DB.prepare(`DELETE FROM backups WHERE kind='auto' AND id NOT IN (SELECT id FROM backups WHERE kind='auto' ORDER BY created_at DESC LIMIT 20)`).run();
   }
@@ -4024,15 +4095,67 @@ async function getExternalBackupStatus(env) {
   };
 }
 __name(getExternalBackupStatus, "getExternalBackupStatus");
+async function sha256HexBytes(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+__name(sha256HexBytes, "sha256HexBytes");
+var PHOTO_BLOB_PREFIX = "photos/sha256/";
+// External payload v4: photo binaries are stored ONCE in KV as immutable
+// content-addressed blobs (photos/sha256/<sha256-of-binary>) and payload rows
+// carry only blob_key/blob_sha256/blob_bytes. Daily (30 retained) and monthly
+// (12 retained) payloads therefore no longer repeat the whole photo corpus.
+// At ~4 new photos/day (each <=850 KiB per client compression target, server
+// cap 950 KiB) the old full-copy payloads multiplied the corpus ~42x in KV
+// and would fill a 1 GiB free KV in weeks; separated blobs take that space
+// once. Blobs are never pruned by pruneExternalBackups (different prefix);
+// a blob whose D1 photo row was deleted becomes an orphan until a future GC.
+async function separatePhotoBlobs(env, photoLists) {
+  if (!env.BACKUP_KV) throw new Error("ذخیره بلاب عکس پشتیبان در دسترس نیست: بایندینگ BACKUP_KV لازم است");
+  const bySha = new Map();
+  let withData = 0, withoutData = 0;
+  for (const list of photoLists) {
+    for (const row of list || []) {
+      if (!row || !row.data_base64) {
+        if (row) { row.blob_sha256 = null; row.blob_key = null; row.blob_bytes = 0; }
+        withoutData++;
+        continue;
+      }
+      const { bytes } = base64ToBytes(row.data_base64);
+      const sha = await sha256HexBytes(bytes);
+      if (!bySha.has(sha)) bySha.set(sha, bytes);
+      row.blob_sha256 = sha;
+      row.blob_key = PHOTO_BLOB_PREFIX + sha;
+      row.blob_bytes = bytes.byteLength;
+      delete row.data_base64;
+      withData++;
+    }
+  }
+  let newBlobs = 0, newBlobBytes = 0;
+  for (const [sha, bytes] of bySha) {
+    const key = PHOTO_BLOB_PREFIX + sha;
+    const existing = await env.BACKUP_KV.get(key, { type: "arrayBuffer" });
+    if (!existing) { await env.BACKUP_KV.put(key, bytes); newBlobs++; newBlobBytes += bytes.byteLength; }
+  }
+  let blobBytes = 0;
+  for (const bytes of bySha.values()) blobBytes += bytes.byteLength;
+  return { unique_blobs: bySha.size, blob_bytes: blobBytes, new_blobs: newBlobs, new_blob_bytes: newBlobBytes, photo_rows_with_data: withData, photo_rows_without_data: withoutData };
+}
+__name(separatePhotoBlobs, "separatePhotoBlobs");
 async function buildExternalBackupPayload(env, ts) {
   await Promise.all([ensureSupportTicketsTable(env), ensureProjectPartsTable(env), ensureInvestmentAssetTables(env), ensureUsernameColumn(env), ensurePinColumns(env), ensureLastSeenColumn(env), ensureColumnPhotosTable(env)]);
   // Full business dump. Sessions, login attempts, idempotency keys and the
-  // in-D1 backups table itself are deliberately excluded (secrets/bloat);
-  // user rows are complete so accounts can be rebuilt after a disaster.
+  // in-D1 backups table itself are deliberately excluded (secrets/bloat).
+  // User rows carry only safe columns: credential columns NEVER leave D1 in
+  // the external payload (a leaked KV dump must not hand over password/PIN
+  // hashes; a 5-digit PIN has only 100k options). After a disaster restore,
+  // the primary PIN is reset with scripts/restore-external-backup.mjs.
   const tables = [...TABLES, ...OPTIONAL_BACKUP_TABLES, "events"];
   const data = {};
-  const rows = await Promise.all(tables.map((t) => all(env, `SELECT * FROM ${t}`)));
+  const rows = await Promise.all(tables.map((t) => t === "users" ? all(env, "SELECT id,email,username,display_name,role,partner_slot,is_active,must_change_password,last_seen_at,created_at,updated_at FROM users") : all(env, `SELECT * FROM ${t}`)));
   tables.forEach((t, i) => { data[t] = rows[i]; });
+  const credentialKey = /(_hash|_salt|_token|secret|password_(hash|salt|iterations|updated_at)|pin_(hash|salt|iterations|updated_at))/i;
+  data.users = (data.users || []).map((u) => Object.fromEntries(Object.entries(u).filter(([k]) => !credentialKey.test(k))));
   const photos = await all(env, "SELECT id,column_id,storage_type,r2_key,mime_type,data_base64,size_bytes,created_at,created_by FROM column_photos ORDER BY created_at ASC");
   for (const ph of photos) {
     if (!ph.data_base64 && ph.r2_key && env.PHOTOS_R2) {
@@ -4049,8 +4172,10 @@ async function buildExternalBackupPayload(env, ts) {
     }
   }
   data.investment_asset_photos = invPhotos;
+  const photoStats = await separatePhotoBlobs(env, [photos, invPhotos]);
   const counts = Object.fromEntries(Object.entries(data).map(([t, r]) => [t, r.length]));
-  return JSON.stringify({ version: 2, kind: "external-kv", created_at: ts, photos_included: true, counts, data });
+  const payload = JSON.stringify({ version: 4, kind: "external-kv", created_at: ts, photos_included: true, photos_separated: true, credentials_excluded: true, photo_blob_stats: photoStats, counts, data });
+  return { payload, photoStats };
 }
 __name(buildExternalBackupPayload, "buildExternalBackupPayload");
 var EXTERNAL_BACKUP_CHUNK_BYTES = 8 * 1024 * 1024;
@@ -4101,7 +4226,33 @@ async function readExternalBackup(env, baseKey) {
   const digest = await crypto.subtle.digest("SHA-256", raw);
   const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
   if (sha256 !== manifest.sha256) throw new Error("هش پشتیبان با مانیفست نمی‌خواند");
-  return { manifest, payload: new TextDecoder().decode(raw) };
+  const storedText = new TextDecoder().decode(raw);
+  let parsed = null;
+  try { parsed = JSON.parse(storedText); } catch { parsed = null; }
+  if (!parsed || !parsed.photos_separated || !parsed.data || typeof parsed.data !== "object") return { manifest, payload: storedText };
+  // v4 separated payload: inline the photo blobs so Settings downloads stay
+  // a complete self-contained JSON, and blob bookkeeping columns (not D1
+  // columns) never leak into a downloaded payload.
+  for (const t of ["column_photos", "investment_asset_photos"]) {
+    const rows = parsed.data[t];
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows) {
+      if (!row || typeof row !== "object") continue;
+      const blobKey = row.blob_key;
+      const blobSha = row.blob_sha256;
+      delete row.blob_sha256; delete row.blob_key; delete row.blob_bytes;
+      if (row.data_base64 || !blobKey) continue;
+      const blob = await env.BACKUP_KV.get(blobKey, { type: "arrayBuffer" });
+      if (!blob) throw new Error("بلاب عکس پشتیبان پیدا نشد: " + blobKey);
+      const bytes = new Uint8Array(blob);
+      if (blobSha) {
+        const sha = await sha256HexBytes(bytes);
+        if (sha !== blobSha) throw new Error("هش بلاب عکس با بار پشتیبان نمی‌خواند: " + blobKey);
+      }
+      row.data_base64 = bytesToBase64(bytes);
+    }
+  }
+  return { manifest, payload: JSON.stringify(parsed) };
 }
 __name(readExternalBackup, "readExternalBackup");
 async function pruneExternalBackups(env, ts) {
@@ -4139,8 +4290,12 @@ async function runExternalBackup(env, trigger = "cron", opts = {}) {
     return { ok: false, enabled: false, error };
   }
   try {
-    const payload = await buildExternalBackupPayload(env, ts);
-    const size = new TextEncoder().encode(payload).byteLength;
+    const built = await buildExternalBackupPayload(env, ts);
+    const payload = built.payload;
+    // last_size stays the LOGICAL full-backup size (metadata payload plus
+    // the deduplicated photo corpus it references) so Settings monitoring
+    // does not suddenly show a tiny metadata-only payload size.
+    const size = new TextEncoder().encode(payload).byteLength + built.photoStats.blob_bytes;
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
     const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
     const { date, month, day } = tehranDateParts(ts);
@@ -4154,7 +4309,7 @@ async function runExternalBackup(env, trigger = "cron", opts = {}) {
     }
     await pruneExternalBackups(env, ts);
     await recordExternalBackupStatus(env, { last_run_at: ts, last_success_at: ts, last_status: "ok", last_error: null, last_key: key, last_size: size, last_trigger: trigger });
-    return { ok: true, enabled: true, key, monthly_key: monthlyKey, size, sha256 };
+    return { ok: true, enabled: true, key, monthly_key: monthlyKey, size, sha256, photo_blobs: built.photoStats };
   } catch (e) {
     const error = "پشتیبان بیرونی شکست خورد: " + String(e && e.message || e).slice(0, 400);
     console.error("external backup failed", e && e.stack || e);
@@ -4609,6 +4764,7 @@ async function getState(env, user, sessionId = null) {
   const total = columns.reduce((s, c) => s + c.amount, 0);
   // External (R2) backup status goes ONLY to the primary owner, like last_seen_at.
   const externalBackup = isPrimaryOwner(user, env) ? await getExternalBackupStatus(env) : void 0;
+  const backupHealth = isPrimaryOwner(user, env) ? await getBackupHealth(env) : void 0;
   const push = await getPushStatus(env, user);
   const previewChannel = await previewStateFor(env, user, sessionId);
   return {
@@ -4632,6 +4788,7 @@ async function getState(env, user, sessionId = null) {
     invoiceColumns,
     backups,
     ...(externalBackup ? { externalBackup } : {}),
+    ...(backupHealth ? { backupHealth } : {}),
     push,
     previewChannel,
     events,
@@ -8458,6 +8615,14 @@ var worker_default = {
         const ticket = await env.DB.prepare("SELECT * FROM support_tickets WHERE id=?").bind(id).first();
         await event(env, user, "support.ticket.update", "#" + id + ":" + status).catch(() => {});
         return json({ ok: true, ticket });
+      }
+      if (url.pathname === "/api/backups/external/download") {
+        if (!isPrimaryOwner(user, env)) throw httpError("فقط مدیر اصلی می‌تواند پشتیبان بیرونی را دانلود کند", 403, "PRIMARY_OWNER_ONLY");
+        const key = url.searchParams.get("key") || (await getExternalBackupStatus(env)).last_key;
+        if (!key) return json({ error: "هنوز پشتیبان بیرونی موفقی ثبت نشده است" }, 409);
+        if (!/^(daily|monthly)\/backup-/.test(key)) return json({ error: "کلید پشتیبان نامعتبر است" }, 400);
+        const { payload } = await readExternalBackup(env, key);
+        return new Response(payload, { headers: { "content-type": "application/json", "content-disposition": `attachment; filename="external-backup.json"`, "cache-control": "no-store", "x-content-type-options": "nosniff" } });
       }
       if (url.pathname.startsWith("/api/backups/") && url.pathname.endsWith("/download")) {
         requireRole(user, ["admin"]);
