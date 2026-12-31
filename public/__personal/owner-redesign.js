@@ -262,7 +262,9 @@
         '<i class="or-vdiv" aria-hidden="true"></i>' +
         '<span class="or-date-chip">' + svgCal() + '<span>' + slashDate(r.date) + '</span></span>' +
         '<span class="or-pill ' + pillCls + '">' + pillIc + '<span>' + esc(r.statusLabel) + '</span></span>' +
-        '<button type="button" class="or-btn-gold-outline" data-or-focus-pay="' + esc(r.invoiceId || '') + '">ثبت دریافت</button>' +
+        (r.status === 'received'
+          ? '<button type="button" class="or-btn-danger-outline" data-or-delete-pay="' + esc(r.payId || '') + '" aria-label="حذف این دریافتی">حذف دریافت</button>'
+          : '<button type="button" class="or-btn-gold-outline" data-or-focus-pay="' + esc(r.invoiceId || '') + '">ثبت دریافت</button>') +
       '</div>';
     }).join('') : '<div class="or-card" style="text-align:center;color:var(--or-muted)">هنوز دریافتی‌ای ثبت نشده است.</div>';
 
@@ -303,6 +305,17 @@
         '</div>' +
       '</div>' +
       '<div class="or-receipt-list">' + rowsHtml + '</div>';
+
+    wrap.querySelectorAll('[data-or-delete-pay]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var payId = btn.getAttribute('data-or-delete-pay');
+        var pay = payments.find(function (x) { return String(x.id) === String(payId); });
+        if (!pay || typeof window.confirmAction !== 'function') return;
+        var inv = pay.invoice_id ? invoices.find(function (i) { return String(i.id) === String(pay.invoice_id); }) : null;
+        var msg = 'این دریافتی ' + fmt(pay.amount) + ' تومان مورخ ' + slashDate(pay.pay_date) + ' حذف شود؟ مبلغ از مجموع دریافتی کم و مانده طلب شرکت دوباره زیاد می‌شود.' + (inv && inv.invoice_no ? ' صورت‌وضعیت ' + inv.invoice_no + ' دوباره در انتظار پرداخت می‌ماند.' : '');
+        window.confirmAction('payment.delete', pay.id, msg);
+      });
+    });
 
     wrap.querySelectorAll('[data-or-focus-pay]').forEach(function (btn) {
       btn.addEventListener('click', function () {

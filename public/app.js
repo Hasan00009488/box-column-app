@@ -339,7 +339,7 @@ const myFailedQueue=()=>S?offlineFailed().filter(i=>!i.owner||i.owner===S.me.ema
 const myPhotoQueue=()=>S?photoQueue().filter(i=>i.owner===S.me.email):[];
 const OFFLINE_CACHE_TTL_MS=48*60*60*1000;
 // Actions that can be recorded offline and replayed later (idempotent thanks to idempotency-key).
-const OFFLINE_QUEUEABLE=new Set(['column.create','column.update','column.status','expense.create','expense.update','attendance.upsert','note.create','note.update','phase.create','priority.create','project.create','project.update','payment.create','payout.create']);
+const OFFLINE_QUEUEABLE=new Set(['column.create','column.update','column.status','expense.create','expense.update','attendance.upsert','note.create','note.update','phase.create','priority.create','project.create','project.update','payment.create','payment.delete','payout.create']);
 const ONLINE_ONLY_MSG='این عملیات نیاز به اینترنت دارد';
 const isLocalId=id=>typeof id==='string'&&id.startsWith('local-');
 const newLocalId=()=>'local-'+crypto.randomUUID();
@@ -347,7 +347,7 @@ function isRetryableOfflineStatus(status){
   return status===0||status===401||status===408||status===429||status>=500;
 }
 function offlineActionLabel(type){
-  const labels={'column.create':'ثبت ستون','column.update':'ویرایش ستون','column.status':'تغییر وضعیت ستون','expense.create':'ثبت هزینه','expense.update':'ویرایش هزینه','attendance.upsert':'ثبت حضور و غیاب','note.create':'ثبت یادداشت','note.update':'ویرایش یادداشت','phase.create':'افزودن فاز','priority.create':'افزودن اولویت','project.create':'ساخت پروژه','project.update':'ویرایش پروژه','payment.create':'ثبت دریافتی','payout.create':'ثبت پرداخت سهم/مساعده','ticket.create':'ثبت تیکت پشتیبانی'};
+  const labels={'column.create':'ثبت ستون','column.update':'ویرایش ستون','column.status':'تغییر وضعیت ستون','expense.create':'ثبت هزینه','expense.update':'ویرایش هزینه','attendance.upsert':'ثبت حضور و غیاب','note.create':'ثبت یادداشت','note.update':'ویرایش یادداشت','phase.create':'افزودن فاز','priority.create':'افزودن اولویت','project.create':'ساخت پروژه','project.update':'ویرایش پروژه','payment.create':'ثبت دریافتی','payment.delete':'حذف دریافتی','payout.create':'ثبت پرداخت سهم/مساعده','ticket.create':'ثبت تیکت پشتیبانی'};
   return labels[type]||type||'عملیات آفلاین';
 }
 function offlinePayloadSummary(item){
@@ -557,6 +557,8 @@ function applyOptimistic(type,p,localId){
     case 'project.update':{ const pr=S.projects.find(x=>x.id===p.id); if(pr)Object.assign(pr,{name:p.name||pr.name,price_per_kg:Number(p.price||pr.price_per_kg),_pending:true}); break; }
     case 'payment.create':
       S.payments.unshift({id,amount:Number(p.amount||0),pay_date:p.pay_date,pay_month:monthOfDate(p.pay_date),invoice_id:p.invoice_id||null,note:p.note||'',created_by:S.me.email,created_at:t,_pending:true}); break;
+    case 'payment.delete':
+      S.payments=S.payments.filter(x=>x.id!==p.id); break;
     case 'payout.create':
       S.payouts.unshift({id,partner_slot:Number(p.partner_slot),kind:p.kind==='advance'?'advance':'payout',amount:Number(p.amount||0),pay_date:p.pay_date,pay_month:monthOfDate(p.pay_date),note:p.note||'',created_by:S.me.email,created_at:t,_pending:true}); break;
   }
@@ -4351,6 +4353,10 @@ function filteredPayouts(){
     (!payFilters.kind||p.kind===payFilters.kind)
   );
 }
+function deletePaymentMessage(p, invNo){
+  const link=invNo?` صورت‌وضعیت ${datePlain(invNo)} دوباره در انتظار پرداخت می‌ماند.`:'';
+  return `این دریافتی ${fmt(Number(p.amount||0))} تومان مورخ ${datePlain(p.pay_date)} حذف شود؟ مبلغ از مجموع دریافتی کم و مانده طلب شرکت دوباره زیاد می‌شود.${link}`;
+}
 function renderPaymentsList(){
   const list=filteredPayments();
   const hasFilter=!!(payFilters.month||payFilters.invoice);
@@ -4359,7 +4365,7 @@ function renderPaymentsList(){
   return head+(list.map(p=>{
     const invNo=invoiceNoById(p.invoice_id);
     return `<div class="recent-row"><div>${dateHtml(p.pay_date)} — <b>${fmt(p.amount)} تومان</b>${pendingBadge(p)}${invNo?` <span class="badge">صورت‌وضعیت ${esc(datePlain(invNo))}</span>`:''}${p.note?'<br><span class="muted">'+esc(p.note)+'</span>':''}</div>
-    ${isAdmin()?`<div class="row fixed no-print" style="gap:6px"><button class="fixed" data-ui="click:editPayment" data-ui-args="${esc(JSON.stringify([p.id]))}">ویرایش</button><button class="danger fixed" data-ui="click:confirmAction" data-ui-args="${esc(JSON.stringify(['payment.delete', p.id, 'حذف شود؟']))}">حذف</button></div>`:''}</div>`;
+    ${isAdmin()?`<div class="row fixed no-print" style="gap:6px"><button class="fixed" data-ui="click:editPayment" data-ui-args="${esc(JSON.stringify([p.id]))}">ویرایش</button><button class="danger fixed" data-ui="click:confirmAction" data-ui-args="${esc(JSON.stringify(['payment.delete', p.id, deletePaymentMessage(p, invNo)]))}">حذف</button></div>`:''}</div>`;
   }).join('')||'<p class="muted">دریافتی با این فیلتر پیدا نشد.</p>');
 }
 function renderPayoutsList(){

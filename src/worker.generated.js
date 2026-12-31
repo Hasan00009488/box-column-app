@@ -5687,9 +5687,13 @@ async function doAction(env, user, type, p, sessionId = null) {
       await run("UPDATE company_payments SET amount=?,pay_date=?,pay_month=?,invoice_id=?,note=?,updated_at=? WHERE id=?", positive(p.amount, "مبلغ"), d, monthOf(d), p.invoice_id || null, p.note || "", t, p.id);
       return {};
     }
-    case "payment.delete":
-      await run("UPDATE company_payments SET deleted_at=? WHERE id=?", t, p.id);
+    case "payment.delete": {
+      if (!p.id) throw Object.assign(new Error("دریافتی معتبر نیست"), { status: 400 });
+      const existing = await env.DB.prepare("SELECT id FROM company_payments WHERE id=? AND deleted_at IS NULL").bind(p.id).first();
+      if (!existing) throw Object.assign(new Error("این دریافتی پیدا نشد یا قبلاً حذف شده است"), { status: 404 });
+      await run("UPDATE company_payments SET deleted_at=?, updated_at=? WHERE id=? AND deleted_at IS NULL", t, t, p.id);
       return {};
+    }
     case "payout.create": {
       const d = date(p.pay_date);
       await run("INSERT INTO partner_payouts(id,partner_slot,kind,amount,pay_date,pay_month,note,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)", uid(), slot(p.partner_slot), p.kind === "advance" ? "advance" : "payout", positive(p.amount, "\u0645\u0628\u0644\u063A"), d, monthOf(d), p.note || "", user.email, t, t);

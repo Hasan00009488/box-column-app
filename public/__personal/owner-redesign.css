@@ -456,6 +456,17 @@ html.or-owner-active #bottomNav button[data-nav-id="register"] svg { stroke: #0b
   font-weight: 800 !important;
   cursor: pointer;
 }
+.or-btn-danger-outline {
+  min-height: 36px !important;
+  padding: 5px 12px !important;
+  border-radius: 999px !important;
+  border: 1.5px solid var(--or-red) !important;
+  background: var(--or-red-soft) !important;
+  color: var(--or-red) !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  cursor: pointer;
+}
 .or-btn-gold-solid {
   width: 100%;
   min-height: 50px !important;
@@ -1211,4 +1222,22 @@ html.or-owner-active[data-owner-layout="bento"] body button.or-chip.active-teal 
   background: var(--or-teal-grad) !important;
   color: #042f2e !important;
   border-color: transparent !important;
+}
+
+/* Safe receipt delete button (owner payments panel rows) */
+html.or-owner-active[data-ui] body .or-receipt-row button.or-btn-danger-outline,
+html.or-owner-active body .or-receipt-row button.or-btn-danger-outline {
+  flex: 0 1 auto; min-width: 0 !important; width: auto;
+  min-height: 28px !important; padding: 2px 5px !important;
+  font-size: 10px !important; line-height: 1.2 !important;
+  border: 1px solid var(--or-red) !important;
+  border-radius: 999px !important;
+  background: transparent !important; color: var(--or-red) !important;
+  white-space: nowrap;
+}
+@media (max-width: 375px) {
+  html.or-owner-active[data-ui] body .or-receipt-row button.or-btn-danger-outline,
+  html.or-owner-active body .or-receipt-row button.or-btn-danger-outline {
+    padding: 2px 4px !important; font-size: 9.5px !important;
+  }
 }
