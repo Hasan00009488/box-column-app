@@ -4813,3 +4813,203 @@ html[data-owner-layout="bento"] .inv-progress-fill,html[data-owner-layout="bento
   html[data-owner-layout="bento"] body .card,html[data-owner-layout="bento"] body .kpi-card,html[data-owner-layout="bento"] body .menu-card,html[data-owner-layout="bento"] body .dark-card,html[data-owner-layout="bento"] body .pl-card,html[data-owner-layout="bento"] body .inv-card,html[data-owner-layout="bento"] body .inv-asset-card{background:#fff!important;color:#000!important;border-color:#bbb!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
   html[data-owner-layout="bento"] body h1,html[data-owner-layout="bento"] body h2,html[data-owner-layout="bento"] body h3,html[data-owner-layout="bento"] body .big,html[data-owner-layout="bento"] body .kpi-value{color:#000!important}
 }
+
+/* v91 owner luxury layout match (mobile-first): Hasan judged v90 on his
+   phone and said it still does not look like the reference photos he sent.
+   v90 only recolored surfaces; this layer fixes the actual layout for the
+   primary account ONLY (every rule under html[data-owner-layout="bento"],
+   set solely for is_primary): home hero first with the two owner buttons
+   right under it, the giant in-page register block removed (Register stays
+   on the raised centre dock button, same destination), columns cards like
+   the mockup (big search pill, large rounded cards, status pills), report
+   actions stacked full-width, and personal/investments hero + active-tab
+   treatments that actually win over the injected module stylesheets
+   (v90 tab/hero-value colors lost on specificity). All inside
+   @media screen so official print/PDF stays white. No features, data or
+   destinations change; non-owners never receive the attribute. */
+@media screen{
+/* ---------- Home: hero first, owner buttons right under it ---------- */
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.dark-card{order:1!important;padding:22px 18px 16px!important;border-radius:28px!important;box-shadow:0 18px 40px rgba(3,7,17,.45),inset 0 1px 0 rgba(255,255,255,.12),0 0 0 1px rgba(243,201,105,.14)!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.owner-lux-actions{order:2!important;margin:16px 0 2px!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.grid{order:3!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.rd-hero{order:4!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.card:has(.stack-bar){order:5!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.rd-attendance{order:6!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.home-status-card{order:8!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.pin-reminder-card{order:10!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>[data-pwa-install]{order:10!important}
+html[data-owner-layout="bento"] body .owner-bento-home .owner-hero-register{display:none!important}
+html[data-owner-layout="bento"] body .owner-bento-home>.dark-card h2{position:relative;color:var(--own-gold-1)!important;font-size:15px!important;letter-spacing:.2px}
+html[data-owner-layout="bento"] body .owner-bento-home>.dark-card h2::after{content:"زنده";position:absolute;inset-inline-end:0;top:50%;transform:translateY(-50%);background:rgba(20,184,166,.20)!important;color:#5EEAD4!important;border:1px solid rgba(20,184,166,.45)!important;border-radius:999px;font-size:11px;font-weight:800;line-height:1.6;padding:1px 10px}
+html[data-owner-layout="bento"] body .owner-bento-home>.dark-card .dash-row{padding:10px 2px;border-bottom:1px solid rgba(255,255,255,.07)}
+html[data-owner-layout="bento"] body .owner-bento-home>.dark-card .dash-row:nth-of-type(4)>b{font-size:27px!important;color:var(--own-gold-1)!important;font-weight:800}
+html[data-owner-layout="bento"] body .owner-bento-home>.dark-card .dash-row:nth-of-type(4)>span b{font-size:16px!important;color:var(--own-gold-1)!important}
+html[data-owner-layout="bento"] body .owner-lux-btn{min-height:78px!important;border-radius:26px!important;font-size:20px!important;padding:20px 12px 14px!important}
+html[data-owner-layout="bento"] body .owner-bento-home .kpi-card{border-radius:24px!important;padding:18px 16px!important}
+html[data-owner-layout="bento"] body .owner-bento-home .kpi-value{font-size:26px!important}
+/* Compact utility cards on owner home: status, user row, install banner. */
+html[data-owner-layout="bento"] body .owner-bento-home>.home-status-card{padding:14px 16px!important}
+html[data-owner-layout="bento"] body .owner-bento-home>.home-status-card .dash-row{padding:6px 0;font-size:13.5px}
+html[data-owner-layout="bento"] body .owner-bento-home>.card.row{padding:12px 16px!important;font-size:13.5px}
+html[data-owner-layout="bento"] body .owner-bento-home>[data-pwa-install]{background:rgba(243,201,105,.12)!important;border:1px solid rgba(243,201,105,.40)!important;color:var(--own-gold-1)!important;border-radius:16px!important}
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card{border-radius:20px!important}
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card .menu-ic{width:46px;height:46px;border-radius:50%}
+html[data-owner-layout="bento"] body .owner-bento-home .section-title{color:var(--own-gold-1)!important;font-size:18px;font-weight:800}
+/* Primary actions luxury gold (matches mockup register buttons). */
+html[data-owner-layout="bento"] body button.primary{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important;box-shadow:0 10px 22px rgba(185,138,47,.32)!important}
+html[data-owner-layout="bento"] body.rd button.primary{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important}
+/* ---------- Columns (mobile cards like the mockup) ---------- */
+@media (max-width:640px){
+  html[data-owner-layout="bento"] body .cols-filter-card{background:transparent!important;border:0!important;box-shadow:none!important;padding:4px 2px 10px!important}
+  html[data-owner-layout="bento"] body .cols-search{height:56px!important;border-radius:999px!important;font-size:16px!important;padding:0 22px!important}
+  html[data-owner-layout="bento"] body .cols-toolbar .cols-more-btn{width:56px;height:56px!important;border-radius:50%!important;flex:0 0 auto}
+  html[data-owner-layout="bento"] body .cols-filter-grid select{min-height:50px!important;border-radius:18px!important;font-size:14px!important}
+  html[data-owner-layout="bento"] body .cols-filter-month input{min-height:50px!important;border-radius:18px!important}
+  html[data-owner-layout="bento"] body #columnsList>.card:first-child{border-radius:24px!important;padding:16px 18px!important}
+  html[data-owner-layout="bento"] body .col-card{border-radius:26px!important;padding:18px!important;margin-bottom:14px!important;box-shadow:0 14px 32px rgba(3,7,17,.35)!important}
+  html[data-owner-layout="bento"] body .col-card .code{font-size:21px;font-weight:800;color:var(--own-text)!important}
+  html[data-owner-layout="bento"] body .col-card-ident{align-items:center}
+  html[data-owner-layout="bento"] body .col-card-code-wrap{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+  html[data-owner-layout="bento"] body .col-card-ident:not(:has(img))>.col-card-code-wrap::before{content:"";width:62px;height:62px;border-radius:18px;flex:0 0 auto;background-color:rgba(20,184,166,.14);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath d='M15 11h18v26H15z M15 11l5-4h18v26l-5 4 M33 11v26' fill='none' stroke='%2314B8A6' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:36px 36px;border:2px solid rgba(20,184,166,.50)}
+  html[data-owner-layout="bento"] body .col-card:has(img) .col-card-lead-thumb{width:62px;height:62px;border-radius:18px;border:2px solid rgba(20,184,166,.50)}
+  html[data-owner-layout="bento"] body .col-card .badge{border-radius:999px!important;padding:5px 13px!important;font-weight:800;font-size:12.5px}
+  html[data-owner-layout="bento"] body .col-card .badge-assembled{background:rgba(243,201,105,.18)!important;color:#FCD34D!important;border:1px solid rgba(243,201,105,.50)!important}
+  html[data-owner-layout="bento"] body .col-card .badge-delivered{background:rgba(20,184,166,.18)!important;color:#5EEAD4!important;border:1px solid rgba(20,184,166,.50)!important}
+  html[data-owner-layout="bento"] body .col-card .badge-approved{background:rgba(52,211,153,.18)!important;color:#6EE7B7!important;border:1px solid rgba(52,211,153,.50)!important}
+  html[data-owner-layout="bento"] body .col-card-amount{font-size:20px!important;font-weight:800}
+  html[data-owner-layout="bento"] body .col-card-meta-grid{gap:10px!important;border-radius:18px!important;padding:6px!important}
+  html[data-owner-layout="bento"] body .col-card-actions button,html[data-owner-layout="bento"] body .col-card-actions select{min-height:46px!important;border-radius:14px!important}
+  html[data-owner-layout="bento"] body .col-card-actions .col-photo-add-btn{width:46px!important;border-radius:50%!important}
+}
+/* ---------- Report & payments (mobile) ---------- */
+@media (max-width:640px){
+  html[data-owner-layout="bento"] body main>.card{border-radius:24px!important}
+  html[data-owner-layout="bento"] body main>.card.dark-card{border-radius:28px!important;padding:22px 18px!important;box-shadow:0 18px 40px rgba(3,7,17,.45),inset 0 1px 0 rgba(255,255,255,.12),0 0 0 1px rgba(243,201,105,.14)!important}
+  html[data-owner-layout="bento"] body main>.card.dark-card .big{font-size:34px!important;color:var(--own-gold-1)!important;font-weight:800}
+  html[data-owner-layout="bento"] body .rd-report-hero{border-radius:28px!important;padding:20px 18px!important}
+  html[data-owner-layout="bento"] body .rd-report-hero .big{font-size:32px!important}
+  html[data-owner-layout="bento"] body .rd-report-hero p{margin:7px 0!important}
+  html[data-owner-layout="bento"] body .month-nav button{min-height:48px!important;border-radius:999px!important}
+  html[data-owner-layout="bento"] body .month-nav input{min-height:48px!important;border-radius:999px!important;text-align:center}
+  html[data-owner-layout="bento"] body .report-actions{flex-direction:column!important;align-items:stretch!important;gap:10px}
+  html[data-owner-layout="bento"] body .report-actions>button{width:100%!important;min-height:54px!important;border-radius:16px!important;font-size:16px}
+  html[data-owner-layout="bento"] body form.card input,html[data-owner-layout="bento"] body form.card select{min-height:54px!important;border-radius:16px!important;font-size:16px!important}
+  html[data-owner-layout="bento"] body form.card button.primary{min-height:54px!important;border-radius:16px!important;font-size:17px;font-weight:800}
+  html[data-owner-layout="bento"] body table td{padding-top:12px!important;padding-bottom:12px!important}
+}
+/* Slim online bar on owner phones (mockup first screen is content, not a banner). */
+@media (max-width:640px){
+  html[data-owner-layout="bento"] body .offline-bar{font-size:12.5px!important;padding:7px 14px!important;margin:10px 14px 0!important;border-radius:14px!important}
+}
+/* ---------- Personal module: hero + tabs win over personal.css ---------- */
+@media (max-width:899px){
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-dash{display:flex;flex-direction:column;gap:14px}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-hero{order:1!important;border-radius:28px!important;padding:24px 18px 18px!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-dash-top{order:2!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-charts{order:3!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-kpis,html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-stat2{order:4!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-bottom-grid{order:5!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-hero-label{color:var(--own-gold-1)!important;font-size:15px!important;font-weight:800}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-hero-val{font-size:36px!important;color:var(--own-gold-1)!important;font-weight:800;line-height:1.5}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-quick-ic{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-quick-ic.is-income{background:rgba(52,211,153,.20)!important;color:#34D399!important;border:1px solid rgba(52,211,153,.45)!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-quick-ic.is-expense{background:rgba(248,113,113,.20)!important;color:#FCA5A5!important;border:1px solid rgba(248,113,113,.45)!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-quick-ic.is-transfer{background:rgba(243,201,105,.18)!important;color:var(--own-gold-1)!important;border:1px solid rgba(243,201,105,.45)!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-quick-ic.is-person{background:rgba(167,139,250,.20)!important;color:#C4B5FD!important;border:1px solid rgba(167,139,250,.45)!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-tabs{gap:8px!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-tab{border-radius:999px!important;padding:10px 14px!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-tab.is-active{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important;font-weight:800}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-period-btn{border-radius:999px!important;padding:9px 16px!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-period-btn.is-active{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;font-weight:800}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-card{border-radius:24px!important;padding:18px!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-kpi,html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-stat-card{border-radius:22px!important}
+}
+/* ---------- Investments module: summary hero first, gold actions ---------- */
+html[data-owner-layout="bento"] .inv-shell .inv-summary-card,html[data-owner-layout="bento"][data-channel="preview"] .inv-shell .inv-summary-card{background:radial-gradient(520px 240px at 90% -40px,rgba(243,201,105,.22),transparent 60%),linear-gradient(145deg,#12233B,#0C1B2E)!important;border:1px solid rgba(243,201,105,.35)!important;border-radius:28px!important;padding:22px 18px!important;box-shadow:0 18px 40px rgba(3,7,17,.45)!important}
+html[data-owner-layout="bento"] .inv-shell .inv-summary-engaged,html[data-owner-layout="bento"][data-channel="preview"] .inv-shell .inv-summary-engaged{font-size:32px!important;color:var(--own-gold-1)!important;font-weight:800}
+html[data-owner-layout="bento"] .inv-shell .inv-summary-label,html[data-owner-layout="bento"][data-channel="preview"] .inv-shell .inv-summary-label{color:var(--own-gold-1)!important;font-weight:800}
+html[data-owner-layout="bento"] .inv-shell .inv-page-header,html[data-owner-layout="bento"][data-channel="preview"] .inv-shell .inv-page-header{border-radius:26px!important;padding:18px!important}
+html[data-owner-layout="bento"] .inv-shell .inv-toolbar,html[data-owner-layout="bento"][data-channel="preview"] .inv-shell .inv-toolbar{border-radius:24px!important}
+html[data-owner-layout="bento"] .inv-shell .inv-type-pill.active,html[data-owner-layout="bento"][data-channel="preview"] .inv-shell .inv-type-pill.active{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important;font-weight:800}
+html[data-owner-layout="bento"] .inv-shell .inv-asset-card,html[data-owner-layout="bento"][data-channel="preview"] .inv-shell .inv-asset-card{border-radius:26px!important;padding:18px!important}
+html[data-owner-layout="bento"] .inv-shell .inv-thumb-wrap,html[data-owner-layout="bento"][data-channel="preview"] .inv-shell .inv-thumb-wrap{border-radius:18px!important;border:2px solid rgba(20,184,166,.45)!important}
+html[data-owner-layout="bento"] .inv-shell .inv-empty-state .inv-btn-primary,html[data-owner-layout="bento"][data-channel="preview"] .inv-shell .inv-empty-state .inv-btn-primary{min-height:52px!important;padding:12px 26px!important;border-radius:16px!important;font-size:16px}
+}
+
+/* v91b owner mobile corrections after first phone-viewport screenshots:
+   the debt figure must beat the mirrored pv .dash-row b rule on
+   specificity, the hero must be compact enough that the two owner
+   buttons are visible in the first phone screen, the columns filter
+   card must lose its box against the rd .card rule, and the column
+   tile+code+status must sit in one row like the reference cards. */
+@media screen{
+html[data-owner-layout="bento"] body.rd main>.card.dark-card .dash-row:nth-of-type(4)>b{color:var(--own-gold-1)!important;font-size:25px!important;white-space:nowrap}
+html[data-owner-layout="bento"] body.rd main>.card.dark-card .dash-row:nth-of-type(4)>span b{color:var(--own-gold-1)!important;font-size:15px!important;white-space:nowrap}
+@media (max-width:640px){
+  html[data-owner-layout="bento"] body.rd .owner-bento-home>.dark-card{padding:18px 16px 10px!important}
+  html[data-owner-layout="bento"] body.rd .owner-bento-home>.dark-card .dash-row{padding:6px 2px!important;font-size:14.5px}
+  html[data-owner-layout="bento"] body.rd .owner-bento-home>.dark-card .dash-row:nth-of-type(2){display:none}
+  html[data-owner-layout="bento"] body.rd .owner-bento-home>.dark-card h3{margin:10px 0 2px!important;font-size:14px!important}
+  html[data-owner-layout="bento"] body .owner-lux-btn{min-height:72px!important;font-size:19px!important}
+  html[data-owner-layout="bento"] body.rd .offline-bar{font-size:12px!important;padding:6px 12px!important;line-height:1.6;margin:8px 14px 0!important}
+  html[data-owner-layout="bento"] body.rd .cols-filter-card{background:transparent!important;border:0!important;box-shadow:none!important}
+  html[data-owner-layout="bento"] body.rd .cols-filter-grid select{border-radius:18px!important;min-height:50px!important}
+  html[data-owner-layout="bento"] body .col-card-code-wrap{flex-direction:row!important;align-items:center!important;flex-wrap:wrap;gap:8px}
+  html[data-owner-layout="bento"] body .col-card .col-meta-item{padding:6px 8px!important}
+  html[data-owner-layout="bento"] body .col-card .col-meta-val{font-size:14.5px!important}
+  html[data-owner-layout="bento"] body.rd .rd-report-hero p{margin:4px 0!important;line-height:1.65;font-size:15px}
+}
+}
+
+/* v91c owner mobile fixes: debt figure must not overflow the card on
+   narrow phones (it scaled the whole viewport), owner button labels
+   stay on one line, and the column identity block gets the width it
+   needs so tile+code+status sit in one row. */
+@media screen{
+@media (max-width:640px){
+  html[data-owner-layout="bento"] body.rd main>.card.dark-card .dash-row:nth-of-type(4)>b{font-size:21px!important;white-space:normal!important}
+  html[data-owner-layout="bento"] body.rd main>.card.dark-card .dash-row:nth-of-type(4)>span b{font-size:14px!important}
+  html[data-owner-layout="bento"] body .owner-lux-btn{font-size:17px!important;gap:6px!important;padding-inline:8px!important}
+  html[data-owner-layout="bento"] body .owner-lux-btn>svg{width:20px;height:20px}
+  html[data-owner-layout="bento"] body .col-card-ident{flex:1 1 auto!important;min-width:0}
+  html[data-owner-layout="bento"] body .col-card-amount-wrap{flex:0 0 auto!important}
+  html[data-owner-layout="bento"] body .col-card-ident:not(:has(img))>.col-card-code-wrap::before{width:54px;height:54px;background-size:32px 32px}
+  html[data-owner-layout="bento"] body .col-card .code{font-size:19px!important}
+}
+}
+
+/* v91d: the «فقط مالک» chip sits above each owner button; the global
+   button overflow clipping cut it in half. Owner buttons opt out. */
+@media screen{
+html[data-owner-layout="bento"] body .owner-lux-btn{overflow:visible!important}
+html[data-owner-layout="bento"] body.rd .owner-bento-home>.owner-lux-actions{margin-top:18px!important}
+}
+
+/* v91e owner investments fund hero + strong module overrides: the fund
+   dashboard hero card (مانده صندوق) is the mockup's value hero, and the
+   primary/type-pill gold treatments must beat investments.css (loaded
+   after styles.css) on specificity, mirroring its html[data-ui] shell
+   selectors. Personal tabs also shrink so all five fit a phone row. */
+@media screen{
+html[data-owner-layout="bento"][data-ui="v82"] .inv-shell .inv-btn-primary,html[data-owner-layout="bento"][data-channel="preview"][data-ui="v82"] .inv-shell .inv-btn-primary{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important;font-weight:800}
+html[data-owner-layout="bento"][data-ui="v82"] .inv-shell .inv-type-pill.active,html[data-owner-layout="bento"][data-channel="preview"][data-ui="v82"] .inv-shell .inv-type-pill.active{background:linear-gradient(135deg,var(--own-gold-1),var(--own-gold-2))!important;color:#1A1405!important;border-color:transparent!important;font-weight:800}
+html[data-owner-layout="bento"][data-ui="v82"] .inv-shell .inv-kpi-card,html[data-owner-layout="bento"][data-channel="preview"][data-ui="v82"] .inv-shell .inv-kpi-card{border-radius:24px!important}
+html[data-owner-layout="bento"][data-ui="v82"] .inv-shell .inv-kpi-card.is-hero,html[data-owner-layout="bento"][data-channel="preview"][data-ui="v82"] .inv-shell .inv-kpi-card.is-hero{background:radial-gradient(520px 240px at 90% -40px,rgba(243,201,105,.22),transparent 60%),linear-gradient(145deg,#12233B,#0C1B2E)!important;border:1px solid rgba(243,201,105,.35)!important;border-radius:28px!important;padding:22px 18px!important;box-shadow:0 18px 40px rgba(3,7,17,.45)!important}
+html[data-owner-layout="bento"][data-ui="v82"] .inv-shell .inv-kpi-card.is-hero .inv-kpi-val,html[data-owner-layout="bento"][data-channel="preview"][data-ui="v82"] .inv-shell .inv-kpi-card.is-hero .inv-kpi-val{font-size:32px!important;color:var(--own-gold-1)!important;font-weight:800}
+html[data-owner-layout="bento"][data-ui="v82"] .inv-shell .inv-kpi-card.is-hero .inv-kpi-title,html[data-owner-layout="bento"][data-channel="preview"][data-ui="v82"] .inv-shell .inv-kpi-card.is-hero .inv-kpi-title{color:var(--own-gold-1)!important;font-weight:800}
+@media (max-width:899px){
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-tab{padding:9px 10px!important;font-size:13.5px!important}
+  html[data-owner-layout="bento"][data-ui="v82"] .pl-shell .pl-tabs{overflow-x:visible!important}
+}
+}
+
+/* v91f: investments primary must beat the module pv rules that also use
+   !important (html[data-ui].inv-section-open .inv-btn-primary). Use the
+   section-open class in the selector and literal gold longhands. The
+   fund hero card spans the full KPI grid like the mockup value hero. */
+@media screen{
+html[data-owner-layout="bento"][data-ui="v82"].inv-section-open .inv-shell .inv-btn-primary{background-image:linear-gradient(135deg,#F3C969,#B98A2F)!important;background-color:#C99A35!important;color:#1A1405!important;border-color:transparent!important;font-weight:800}
+html[data-owner-layout="bento"][data-ui="v82"].inv-section-open .inv-shell .inv-type-pill.active{background-image:linear-gradient(135deg,#F3C969,#B98A2F)!important;background-color:#C99A35!important;color:#1A1405!important;border-color:transparent!important;font-weight:800}
+html[data-owner-layout="bento"][data-ui="v82"].inv-section-open .inv-shell .inv-kpi-grid .inv-kpi-card.is-hero{grid-column:1/-1!important}
+html[data-owner-layout="bento"][data-ui="v82"].inv-section-open .inv-shell .inv-kpi-card.is-hero{background-image:radial-gradient(520px 240px at 90% -40px,rgba(243,201,105,.22),transparent 60%),linear-gradient(145deg,#12233B,#0C1B2E)!important;background-color:#12233B!important;border:1px solid rgba(243,201,105,.35)!important;border-radius:28px!important}
+}

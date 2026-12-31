@@ -161,3 +161,35 @@ test('v90 owner luxury completion covers tables, personal and investments only u
   assert.doesNotMatch(lux, /\n\.inv-shell\{/);
   assert.doesNotMatch(lux, /\n\.col-table-wrap\{/);
 });
+
+test('v91 owner luxury layout match is primary-only and mobile-first', async () => {
+  const css = await readFile('public/styles.css', 'utf8');
+  const lux = css.slice(css.indexOf('v91 owner luxury layout match'));
+  assert.ok(lux.length > 5000, 'v91 layer present');
+  // Home: hero card first, owner buttons right under it, giant in-page
+  // register block gone (register stays on the centre dock button).
+  assert.match(lux, /\.owner-bento-home>\.dark-card\{order:1!important/);
+  assert.match(lux, /\.owner-bento-home>\.owner-lux-actions\{order:2!important/);
+  assert.match(lux, /\.owner-bento-home \.owner-hero-register\{display:none!important\}/);
+  assert.match(lux, /\.owner-lux-btn\{overflow:visible!important\}/);
+  assert.match(lux, /\.owner-lux-btn\{min-height:72px!important/);
+  // Columns mobile: borderless pill search, big rounded cards, status pills.
+  assert.match(lux, /\.cols-filter-card\{background:transparent!important/);
+  assert.match(lux, /\.cols-search\{height:56px!important;border-radius:999px!important/);
+  assert.match(lux, /\.col-card\{border-radius:26px!important;padding:18px!important/);
+  assert.match(lux, /\.badge-delivered\{background:rgba\(20,184,166,\.18\)!important/);
+  // Report actions stack full-width on phones.
+  assert.match(lux, /\.report-actions\{flex-direction:column!important/);
+  // Personal: gold hero value and active tab win over personal.css, and
+  // the quick-action circles are tinted per kind.
+  assert.match(lux, /\.pl-shell \.pl-hero-val\{font-size:36px!important;color:var\(--own-gold-1\)!important/);
+  assert.match(lux, /\.pl-shell \.pl-tab\.is-active\{background:linear-gradient\(135deg,var\(--own-gold-1\)/);
+  assert.match(lux, /\.pl-quick-ic\.is-income\{background:rgba\(52,211,153,\.20\)!important/);
+  assert.match(lux, /\.pl-quick-ic\.is-expense\{background:rgba\(248,113,113,\.20\)!important/);
+  // Investments: fund hero spans the KPI grid; primary wins over pv rules.
+  assert.match(lux, /\.inv-section-open \.inv-shell \.inv-btn-primary\{background-image:linear-gradient\(135deg,#F3C969,#B98A2F\)!important/);
+  assert.match(lux, /\.inv-kpi-grid \.inv-kpi-card\.is-hero\{grid-column:1\/-1!important\}/);
+  // Everything stays inside @media screen: print keeps the v90 white reset.
+  assert.match(lux, /@media screen\{/);
+  assert.doesNotMatch(lux, /@media print\{[^}]*owner-hero-register\{display:block/);
+});

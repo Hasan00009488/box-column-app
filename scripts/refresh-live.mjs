@@ -1,4 +1,4 @@
-// Repack the five shipped files into snapshots/live-v90 and refresh the
+// Repack the five shipped files into snapshots/live-v91 and refresh the
 // matching hashes in release-manifest.json.
 //
 // The Cloudflare build (`[build]` command in wrangler.toml) unpacks this
@@ -31,7 +31,7 @@ const b64 = compressed.toString('base64');
 
 // Rewrite the parts from scratch: leftover parts from the previous packing
 // would be appended by the unpack script and corrupt the payload.
-const partsDir = path.join('snapshots', 'live-v90');
+const partsDir = path.join('snapshots', 'live-v91');
 for (const name of await readdir(partsDir)) {
   if (/^part-\d+\.b64$/.test(name)) await unlink(path.join(partsDir, name));
 }
