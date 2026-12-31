@@ -234,7 +234,7 @@ test('android shell exposes the mirror bridge and schedules the job on pending w
 });
 
 test('native job replays with the WebView cookie, same keys, and no retry loop on 401', () => {
-  assert.match(job, /NETWORK_TYPE_CONNECTED/);
+  assert.match(job, /NETWORK_TYPE_ANY/);
   assert.match(job, /setPersisted\(true\)/);
   assert.match(job, /BACKOFF_POLICY_EXPONENTIAL/);
   assert.match(job, /CookieManager\.getInstance\(\)\.getCookie/);

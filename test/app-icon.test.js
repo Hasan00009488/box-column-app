@@ -46,7 +46,7 @@ test('new icon everywhere + English display name Rasin Sazeh', async () => {
   assert.match(app, /brandEmblemSvg\(\)\{\s*return '<img class="inv-logo" src="\/icon-192\.png"/);
 
   // APK 3.2 embedded in the worker matches the downloadable file + manifest.
-  const apkBlock = worker.match(/var APK_3_3_B64 =\n([\s\S]*?);/)[1];
+  const apkBlock = worker.match(/var APK_3_4_B64 =\n([\s\S]*?);/)[1];
   const apk = Buffer.from([...apkBlock.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(''), 'base64');
   assert.equal(createHash('sha256').update(apk).digest('hex'), manifest.assets['/rasin-saze.apk'].sha256File);
   assert.match(worker, /apkVersion: "3\.4"/);

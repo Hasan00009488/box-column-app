@@ -65,7 +65,7 @@ public class NativeSyncJob extends JobService {
             if (scheduler == null) return;
             JobInfo job = new JobInfo.Builder(JOB_ID,
                     new ComponentName(context, NativeSyncJob.class))
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_CONNECTED)
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                     .setPersisted(true)
                     .setBackoffCriteria(30000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                     .build();
