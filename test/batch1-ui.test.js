@@ -116,6 +116,10 @@ test('owner luxury shell is primary-only, moves section entries under the dashbo
   assert.match(lux, /body\.rd #bottomNav\{border-radius:26px/);
   assert.match(lux, /body\.rd button\.inv-fab\{display:none/);
   assert.match(lux, /owner-bento-home>\.owner-lux-actions\{order:3/);
+  // v89: hero .dark-card mirrors the pv main>.card.dark-card selector so
+  // the navy/gold gradient wins instead of the white pv surface.
+  assert.match(lux, /body\.rd main>\.card\.dark-card\{background:radial-gradient/);
+  assert.match(lux, /body\.rd main>\.card\.dark-card \.big\{color:var\(--own-gold-1\)/);
   const personalJs = await readFile('public/__personal/personal.js', 'utf8');
   assert.match(personalJs, /dataset\.ownerLayout === 'bento'/);
   // No unscoped luxury selectors: nothing leaks to non-owner accounts.

@@ -1,5 +1,5 @@
 // Legacy alias kept for existing callers (test/release.test.js, older docs).
-// The old verify extracted snapshots/live-v88 and fetched missing assets
+// The old verify extracted snapshots/live-v89 and fetched missing assets
 // from the live site; verification is now fully local and offline — see
 // scripts/verify-local.mjs and scripts/build-worker.mjs.
 import { execFileSync } from 'node:child_process';

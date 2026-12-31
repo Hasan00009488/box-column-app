@@ -5,23 +5,23 @@
   "assets": {
     "/app.js": {
       "size": 595549,
-      "hash": "a1d0f6e5d260eb8b8bfe9ddbd3f35b08",
-      "sha256File": "5bbbf30dbeb55ed31f8bd6305df24a7645e1d3088d14a5fb6bd4912b7fd91f28"
+      "hash": "74e2f39ab3de388914e2c15850cb613f",
+      "sha256File": "410db9ae341c0e17d57900d38cbda75d10775d26b07094ccd97742b04a7dbd8d"
     },
     "/styles.css": {
-      "size": 219442,
-      "hash": "64968286275dea947200b46e57d302c1",
-      "sha256File": "76e968def23b5cc25b17134a82d4158c92c87745bbb82b421c8ee68a0e961679"
+      "size": 220599,
+      "hash": "0b5ce89feb795af4e726e14746682b60",
+      "sha256File": "80ab4dd889eed295650cc70cd3ee15500e6f9bd0447e5c9cfa07cf379be0145f"
     },
     "/index.html": {
       "size": 3150,
-      "hash": "5e6f5b66c3bd11788d938becc0cbedb3",
-      "sha256File": "d7e1f54db802b417752b8c913837f0ea7c24017010ad9cf73abcc2e0e91df5eb"
+      "hash": "042f2dea6fadbdbf7a3f6d22755a098d",
+      "sha256File": "87d65587c905c1ee3607036432c6b3c2e6550274f0a9b4d4557ec2b203580942"
     },
     "/sw.js": {
       "size": 22129,
-      "hash": "9bf2920981c722161b7410df852486cb",
-      "sha256File": "d20dd1f3654e9d6132f9bfbedde6c079f1b45606b49e3d06b685e803d1afd007"
+      "hash": "cc28a85487ad196ea17afbb34c2eb526",
+      "sha256File": "f75a64667557f0c32654e529f5d6545fcbe97f53766818200642979437433f17"
     },
     "/theme-init.js": {
       "size": 1193,
@@ -79,5 +79,5 @@
       "sha256File": "e655df99466f80b560696802141f56125d4783ebb4a4f5f3b055aef834ef33c9"
     }
   },
-  "workerSha256": "fb0f00e04b9ca9b9db2e56a009193925ccfc9134add210a38e0961c0381dc254"
+  "workerSha256": "1ca8141b7e2af145702682de75ff32c7a6ffbdb439fae2cd207ccda1b94cb416"
 }

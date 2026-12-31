@@ -4620,6 +4620,13 @@ html[data-owner-layout="bento"] body.rd .card,html[data-owner-layout="bento"] bo
 html[data-owner-layout="bento"] body.rd .dark-card{background:radial-gradient(520px 240px at 90% -40px,rgba(243,201,105,.22),transparent 60%),linear-gradient(145deg,#12233B,#0C1B2E)!important;color:var(--own-text)!important;border:1px solid var(--own-glass-edge)!important;border-radius:24px!important}
 html[data-owner-layout="bento"] body.rd .dark-card .muted,html[data-owner-layout="bento"] body.rd .dark-card .dash-row span,html[data-owner-layout="bento"] body.rd .dark-card .dash-row b,html[data-owner-layout="bento"] body.rd .dark-card h2,html[data-owner-layout="bento"] body.rd .dark-card h3{color:var(--own-text)!important}
 html[data-owner-layout="bento"] body.rd .dark-card .dash-row .muted{color:var(--own-text-2)!important}
+/* v89 fix: pv rules html[data-ui="v82"] body main>.card.dark-card (b3c3)
+   out-specified the v88 rd .dark-card rule (b3c2), leaving the hero white.
+   Mirror the pv selector so the navy/gold hero actually wins. */
+html[data-owner-layout="bento"] body.rd main>.card.dark-card{background:radial-gradient(520px 240px at 90% -40px,rgba(243,201,105,.22),transparent 60%),linear-gradient(145deg,#12233B,#0C1B2E)!important;color:var(--own-text)!important;border:1px solid var(--own-glass-edge)!important;border-radius:24px!important;box-shadow:0 14px 32px rgba(3,7,17,.35)!important}
+html[data-owner-layout="bento"] body.rd main>.card.dark-card h1,html[data-owner-layout="bento"] body.rd main>.card.dark-card h2,html[data-owner-layout="bento"] body.rd main>.card.dark-card h3,html[data-owner-layout="bento"] body.rd main>.card.dark-card .dash-row span,html[data-owner-layout="bento"] body.rd main>.card.dark-card .dash-row b{color:var(--own-text)!important}
+html[data-owner-layout="bento"] body.rd main>.card.dark-card .muted{color:var(--own-text-2)!important}
+html[data-owner-layout="bento"] body.rd main>.card.dark-card .big{color:var(--own-gold-1)!important}
 html[data-owner-layout="bento"] body.rd h2,html[data-owner-layout="bento"] body.rd h3{color:var(--own-text)!important}
 html[data-owner-layout="bento"] body.rd .rd-hero{background:linear-gradient(145deg,rgba(243,201,105,.18),rgba(255,255,255,.07))!important;color:var(--own-text)!important;border:1px solid var(--own-glass-edge)!important}
 html[data-owner-layout="bento"] body.rd .rd-hero-label,html[data-owner-layout="bento"] body.rd .rd-hero-foot{color:var(--own-text-2)!important}
