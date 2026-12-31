@@ -21,7 +21,7 @@ test('update is mandatory and cannot be dismissed', async () => {
   assert.match(css, /#updateBanner,#apkMandatoryBanner\{position:fixed;inset:0;z-index:900;/);
   // APK download stays available inside the forced message, and its help
   // modal renders above the overlay.
-  assert.match(app, /id="updateApkBtn">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۳\)</);
+  assert.match(app, /id="updateApkBtn">دانلود نسخه‌ی جدید برنامه \(APK ۳\.۴\)</);
   assert.match(css, /\.modal-backdrop\{[^}]*z-index:1000;/);
 });
 

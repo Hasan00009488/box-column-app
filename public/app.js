@@ -181,6 +181,64 @@ function deleteKV(key){
   try{ localStorage.removeItem(key); }catch{}
   if(idbReady&&idbHandle) idbDel(idbHandle,key);
 }
+// Native offline replay (APK 3.4): inside the Android shell the page mirrors
+// its current queues into app-private native storage after every queue write.
+// NativeSyncJob (JobScheduler, network constraint) replays that mirror with
+// the same payloads and Idempotency-Key values when connectivity returns,
+// even if the WebView process was killed. IndexedDB stays authoritative: on
+// the next load the page applies the native outcomes (sent keys removed,
+// failures parked, new ids mapped), clears them, and mirrors again. The PWA
+// service-worker path is untouched and remains the fallback.
+function nativeSyncBridge(){
+  try{ return (window.RasinNative&&typeof window.RasinNative.mirrorSync==='function')?window.RasinNative:null; }catch{ return null; }
+}
+function mirrorQueuesToNative(){
+  const b=nativeSyncBridge(); if(!b||!S||!S.me||!S.me.email) return;
+  try{
+    b.mirrorSync(JSON.stringify({
+      owner:S.me.email,
+      ops:offlineQueue().filter(i=>i.owner===S.me.email),
+      photos:photoQueue().filter(i=>i.owner===S.me.email),
+      idMap:offlineIdMap()
+    }));
+  }catch{}
+}
+function reconcileNativeSyncOutcomes(){
+  const b=nativeSyncBridge(); if(!b||!S||!S.me||!S.me.email||typeof b.nativeSyncOutcomes!=='function') return;
+  let outcome=null;
+  try{ outcome=JSON.parse(b.nativeSyncOutcomes()||'{}'); }catch{ return; }
+  if(!outcome||typeof outcome!=='object') return;
+  const sentOps=new Set(outcome.sentOpKeys||[]);
+  const sentPhotos=new Set(outcome.sentPhotoKeys||[]);
+  const failedOps=Array.isArray(outcome.failedOps)?outcome.failedOps:[];
+  const failedPhotos=Array.isArray(outcome.failedPhotos)?outcome.failedPhotos:[];
+  const incomingMap=(outcome.idMap&&typeof outcome.idMap==='object'&&!Array.isArray(outcome.idMap))?outcome.idMap:{};
+  if(!sentOps.size&&!sentPhotos.size&&!failedOps.length&&!failedPhotos.length&&!Object.keys(incomingMap).length) return;
+  const me=S.me.email;
+  saveOfflineIdMap({...offlineIdMap(),...incomingMap});
+  if(sentOps.size||failedOps.length){
+    const failedKeys=new Set(failedOps.map(f=>f&&f.item?f.item.key:null).filter(Boolean));
+    saveOfflineQueue(offlineQueue().filter(i=>i.owner!==me||(!sentOps.has(i.key)&&!failedKeys.has(i.key))));
+  }
+  if(sentPhotos.size||failedPhotos.length){
+    const failedKeys=new Set(failedPhotos.map(f=>f&&f.item?(f.item.idempotencyKey||f.item.key):null).filter(Boolean));
+    savePhotoQueue(photoQueue().filter(i=>i.owner!==me||(!sentPhotos.has(i.idempotencyKey||i.key)&&!failedKeys.has(i.idempotencyKey||i.key))));
+  }
+  if(failedOps.length||failedPhotos.length){
+    const failed=offlineFailed();
+    const park=(item,error,status,isPhoto)=>{
+      const key=item&&(item.key||item.idempotencyKey);
+      if(!key||failed.some(f=>(f.key||f.idempotencyKey)===key)) return;
+      const clean={...item}; delete clean._attempts;
+      failed.unshift({...clean,kind:isPhoto?'photo':'op',actionLabel:isPhoto?'آپلود عکس':offlineActionLabel(clean.type||''),summary:isPhoto?'':offlinePayloadSummary(clean),error:error||'ارسال نشد',status:status||0,failedAt:Date.now()});
+    };
+    for(const f of failedOps) if(f&&f.item) park(f.item,f.error,f.status,false);
+    for(const f of failedPhotos) if(f&&f.item) park(f.item,f.error,f.status,true);
+    saveOfflineFailed(failed);
+  }
+  try{ if(typeof b.clearNativeSyncOutcomes==='function') b.clearNativeSyncOutcomes(); }catch{}
+  mirrorQueuesToNative();
+}
 const readJSON=(k,f)=>{
   try{
     const raw=(k in memKV)?memKV[k]:localStorage.getItem(k);
@@ -190,13 +248,13 @@ const readJSON=(k,f)=>{
   }catch{return f;}
 };
 const offlineQueue=()=>{const q=readJSON(OFFLINE_QUEUE_KEY,[]);return Array.isArray(q)?q:[];};
-const saveOfflineQueue=q=>writeKV(OFFLINE_QUEUE_KEY,JSON.stringify(q));
+const saveOfflineQueue=q=>{const r=writeKV(OFFLINE_QUEUE_KEY,JSON.stringify(q));mirrorQueuesToNative();return r;};
 const offlineFailed=()=>{const q=readJSON(OFFLINE_FAILED_KEY,[]);return Array.isArray(q)?q:[];};
 const saveOfflineFailed=list=>writeKV(OFFLINE_FAILED_KEY,JSON.stringify(list));
 const offlineIdMap=()=>{const m=readJSON(OFFLINE_IDMAP_KEY,{});return m&&typeof m==='object'&&!Array.isArray(m)?m:{};};
-const saveOfflineIdMap=m=>writeKV(OFFLINE_IDMAP_KEY,JSON.stringify(m));
+const saveOfflineIdMap=m=>{const r=writeKV(OFFLINE_IDMAP_KEY,JSON.stringify(m));mirrorQueuesToNative();return r;};
 const photoQueue=()=>{const q=readJSON(PHOTO_QUEUE_KEY,[]);return Array.isArray(q)?q:[];};
-const savePhotoQueue=q=>writeKV(PHOTO_QUEUE_KEY,JSON.stringify(q));
+const savePhotoQueue=q=>{const r=writeKV(PHOTO_QUEUE_KEY,JSON.stringify(q));mirrorQueuesToNative();return r;};
 // Column photos are queued durably (IndexedDB) BEFORE any upload attempt, so
 // closing the app or a failed upload never silently loses them. An item is
 // removed only after the server confirms the photo row was stored.
@@ -204,6 +262,7 @@ async function queueColumnPhotos(columnId,photos){
   const items=photos.map(ph=>{const key=ph.idempotencyKey||ph.key||crypto.randomUUID();ph.idempotencyKey=key;ph.key=key;return {key,idempotencyKey:key,columnId,mimeType:ph.mimeType,dataBase64:ph.dataBase64,name:ph.name||'photo.jpg',owner:S.me.email,queuedAt:Date.now()};});
   const q=[...photoQueue(),...items];
   if(!(await writeKVCommitted(PHOTO_QUEUE_KEY,JSON.stringify(q)))) return null;
+  if(typeof mirrorQueuesToNative==='function') mirrorQueuesToNative();
   requestBackgroundSync();
   return items;
 }
@@ -211,6 +270,7 @@ let flushingPhotos=false;
 async function flushPhotoQueue(){
   if(flushingPhotos||!S||offlineMode||navigator.onLine===false) return {uploaded:0,remaining:photoQueue().filter(i=>i.owner===S?.me?.email).length};
   flushingPhotos=true;
+  if(typeof reconcileNativeSyncOutcomes==='function') reconcileNativeSyncOutcomes();
   let uploaded=0;
   try{
     const idMap=offlineIdMap();
@@ -365,6 +425,7 @@ async function queueOfflineItem(type,payload,key,localId){
   if(localId)item.localId=localId;
   q.push(item);
   if(!(await writeKVCommitted(OFFLINE_QUEUE_KEY,JSON.stringify(q)))) return null;
+  if(typeof mirrorQueuesToNative==='function') mirrorQueuesToNative();
   requestBackgroundSync();
   return item;
 }
@@ -486,6 +547,7 @@ function showCachedWhileLoading(){
 let syncing=false;
 async function syncQueue(){
   if(syncing||!S)return;
+  if(typeof reconcileNativeSyncOutcomes==='function') reconcileNativeSyncOutcomes();
   let q=offlineQueue().filter(i=>i.owner===S.me.email);
   if(!q.length)return;
   syncing=true;
@@ -586,9 +648,19 @@ window.retryOfflineSync=async()=>{
 };
 window.retryFailedItem=async key=>{
   const allFailed=offlineFailed();
-  const item=allFailed.find(i=>i.key===key);
+  const item=allFailed.find(i=>i.key===key||i.idempotencyKey===key);
   if(!item||!S)return;
-  saveOfflineFailed(allFailed.filter(i=>i.key!==key));
+  saveOfflineFailed(allFailed.filter(i=>i!==item));
+  if(item.kind==='photo'||item.dataBase64){
+    const pk=item.idempotencyKey||item.key||crypto.randomUUID();
+    const pq=photoQueue();
+    pq.push({key:pk,idempotencyKey:pk,columnId:item.columnId,mimeType:item.mimeType,dataBase64:item.dataBase64,name:item.name||'photo.jpg',owner:item.owner||S.me.email,queuedAt:Date.now()});
+    savePhotoQueue(pq);
+    toast('به صف ارسال برگشت؛ در حال تلاش مجدد…','info');
+    render();
+    if(!offlineMode)await flushPhotoQueue();
+    return;
+  }
   const q=offlineQueue();
   const nextItem={key:item.key||crypto.randomUUID(),type:item.type,payload:item.payload,owner:item.owner||S.me.email,queuedAt:Date.now()};
   if(item.localId) nextItem.localId=item.localId;
@@ -1430,7 +1502,10 @@ async function load(attempt=0){
   S=normalizeState(d)||d;
   lastStateSyncAt=fetchStartedAt;
   }
-  showingCachedWhileLoading=false; offlineMode=false; cacheState(S); offlineSavedAt=Date.now();
+  showingCachedWhileLoading=false; offlineMode=false;
+  if(typeof reconcileNativeSyncOutcomes==='function') reconcileNativeSyncOutcomes();
+  if(typeof mirrorQueuesToNative==='function') mirrorQueuesToNative();
+  cacheState(S); offlineSavedAt=Date.now();
   if(myPendingQueue().length) rebuildOfflineView(); // show not-yet-synced changes on top of fresh server data
   reportMonth=reportMonth||thisMonth(); calMonth=calMonth||thisMonth();
   let regDraft=null;
@@ -1840,6 +1915,7 @@ window.addEventListener('online',()=>{ if(offlineMode||offlineQueue().length||ph
 let resumeSyncInFlight=false;
 async function resumePendingSync(){
   if(resumeSyncInFlight||!S||document.hidden||navigator.onLine===false) return;
+  if(typeof nativeSyncBridge==='function'){ try{ const b=nativeSyncBridge(); if(b&&typeof b.nativeSyncPing==='function') b.nativeSyncPing(); }catch{} }
   if(!offlineMode&&!myPendingQueue().length&&!myPhotoQueue().length) return;
   resumeSyncInFlight=true;
   try{
@@ -4798,9 +4874,9 @@ function isAndroidWebViewApp(){
 // an Android intent:// VIEW link, and always offer a help modal with the
 // direct address + copy button as a guaranteed fallback. In a real browser
 // / PWA the plain same-origin download link works as before.
-function apkDownloadUrl(){ return location.origin+'/rasin-saze.apk?v=3.3'; }
+function apkDownloadUrl(){ return location.origin+'/rasin-saze.apk?v=3.4'; }
 function apkDownloadHref(){
-  if(!isAndroidWebViewApp()) return '/rasin-saze.apk?v=3.3';
+  if(!isAndroidWebViewApp()) return '/rasin-saze.apk?v=3.4';
   const u=new URL(apkDownloadUrl());
   return 'intent://'+u.host+u.pathname+u.search
     +'#Intent;scheme=https;action=android.intent.action.VIEW'
@@ -4826,7 +4902,7 @@ window.apkDownloadFeedback=()=>{
 };
 window.openApkDownloadHelp=()=>{
   openModal(`
-    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</h2><button type="button" class="fixed" data-ui="click:closeModal">بستن</button></div>
+    <div class="row" style="margin-bottom:10px"><h2 style="margin:0">دانلود نسخه‌ی جدید برنامه (APK ۳.۴)</h2><button type="button" class="fixed" data-ui="click:closeModal">بستن</button></div>
     <p class="muted" style="margin-top:0">نسخه‌ی فعلی برنامه روی گوشی دانلود فایل را خودش انجام نمی‌دهد؛ دکمه‌ی زیر دانلود را به مرورگر گوشی می‌سپارد.</p>
     <div style="margin:12px 0"><a class="btn primary" style="width:100%" href="${apkDownloadHref()}" data-ui="click:apkDownloadFeedback">دانلود با مرورگر گوشی</a></div>
     <p id="apkDlStatus" class="muted" style="display:none;font-size:13px"></p>
@@ -5058,13 +5134,13 @@ function pwaInstallCard(alwaysShow=false){
   // opens the help modal (browser intent + copy-link fallback). In a real
   // browser / installed PWA the direct attachment download starts at once.
   const dlBtn=webview
-    ?'<button type="button" class="primary" data-ui="click:openApkDownloadHelp">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</button>'
-    :`<a class="btn primary" ${apkDownloadAttrs()} data-ui="click:apkDownloadFeedback">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</a>`;
+    ?'<button type="button" class="primary" data-ui="click:openApkDownloadHelp">دانلود نسخه‌ی جدید برنامه (APK ۳.۴)</button>'
+    :`<a class="btn primary" ${apkDownloadAttrs()} data-ui="click:apkDownloadFeedback">دانلود نسخه‌ی جدید برنامه (APK ۳.۴)</a>`;
   const installBtn=(!webview&&!isStandaloneMode())
     ?`<button type="button" data-ui="click:triggerPwaInstall">${hasNative?'نصب اپلیکیشن':'راهنمای نصب'}</button>`:'';
   return `<div class="card install-card no-print" data-pwa-install="1"${alwaysAttr}>
     <div class="install-card-info">
-      <div class="install-card-title">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</div>
+      <div class="install-card-title">دانلود نسخه‌ی جدید برنامه (APK ۳.۴)</div>
       <div class="muted" style="font-size:13px">${sub}</div>
     </div>
     <div class="install-card-actions">
@@ -5172,7 +5248,7 @@ function renderUpdateBanner(){
   el.innerHTML='<div class="update-banner-text"><b>نسخه‌ی جدید برنامه آماده است</b>'
     +'<span>این بروزرسانی اجباری است و تا انجامش ادامه‌ی کار با نسخه‌ی قدیمی ممکن نیست. بروزرسانی داخل برنامه فایل دانلود نمی‌کند؛ با زدن دکمه، نسخه‌ی تازه همین‌جا بارگذاری می‌شود.'+apkHint+'</span></div>'
     +'<div class="update-banner-actions"><button type="button" class="primary" id="updateNowBtn">بروزرسانی همین‌جا</button>'
-    +(webview?'<button type="button" class="btn" id="updateApkBtn">دانلود نسخه‌ی جدید برنامه (APK ۳.۳)</button>':'')
+    +(webview?'<button type="button" class="btn" id="updateApkBtn">دانلود نسخه‌ی جدید برنامه (APK ۳.۴)</button>':'')
     +'</div>';
   el.style.display='flex';
   el.querySelector('#updateNowBtn').onclick=()=>applyAppUpdate();
@@ -5208,20 +5284,20 @@ function pendingWorkSummary(){
 }
 
 // Mandatory APK install (Hasan: «نصب APK تازه رو هم اجباری کن»): inside an
-// APK older than 3.3 the app is blocked full-screen until APK 3.3 is
+// APK older than 3.4 the app is blocked full-screen until APK 3.4 is
 // installed. The current APK identifies itself in the user agent
-// (RasinSaze/3.3, and it also exposes the RasinNative bridge); older APKs
+// (RasinSaze/3.4, and it also exposes the RasinNative bridge); older APKs
 // are plain Android WebViews («; wv)») with no version signal, and that
 // absence means old. A real browser, the installed PWA and iPhone have
 // neither signal and are never blocked.
-const REQUIRED_APK_VERSION='3.3';
+const REQUIRED_APK_VERSION='3.4';
 function installedApkVersion(){
   const m=String(navigator.userAgent||'').match(/RasinSaze\/(\d+)\.(\d+)/i);
   return m?[Number(m[1]),Number(m[2])]:null;
 }
 function apkInstallRequired(){
   const v=installedApkVersion();
-  if(v) return v[0]<3||(v[0]===3&&v[1]<3);
+  if(v) return v[0]<3||(v[0]===3&&v[1]<4);
   if(nativeNotifyBridge()) return false;
   return isAndroidWebViewApp();
 }
@@ -5238,7 +5314,7 @@ function renderApkMandatoryBanner(){
     ?'<span>'+svgIcon('alert','ui-ic')+'الان '+pending.join(' و ')+' دارید. صف آفلاین و عکس‌ها روی گوشی نگه داشته می‌شوند؛ پیش از حذف نسخه‌ی قبلی به اینترنت وصل شوید تا ارسال شوند، چون با حذف برنامه صف‌های ارسال‌نشده و فرم نیمه‌پرشده پاک می‌شوند.</span>'
     :'';
   el.innerHTML='<div class="update-banner-text"><b>نصب نسخه‌ی جدید برنامه اجباری است</b>'
-    +'<span>این نسخه‌ی قدیمی برنامه دیگر قابل استفاده نیست. برای ادامه‌ی کار باید نسخه‌ی جدید (APK ۳.۳) را دانلود و نصب کنید؛ تا نصب آن ادامه‌ی کار ممکن نیست.</span>'
+    +'<span>این نسخه‌ی قدیمی برنامه دیگر قابل استفاده نیست. برای ادامه‌ی کار باید نسخه‌ی جدید (APK ۳.۴) را دانلود و نصب کنید؛ تا نصب آن ادامه‌ی کار ممکن نیست.</span>'
     +pendingHtml
     +'<span>راهنمای نصب: دکمه‌ی «دانلود با مرورگر گوشی» را بزنید، دانلود که تمام شد فایل را باز و نصب کنید. اگر نصب روی نسخه‌ی قبلی نشد، اول نسخه‌ی قبلی را حذف و بعد فایل تازه را نصب کنید؛ داده‌های کارگاه روی سرور است و پاک نمی‌شود.</span></div>'
     +'<div class="update-banner-actions">'
@@ -5324,7 +5400,7 @@ try{
   const appliedTo=sessionStorage.getItem('rasinUpdateAppliedTo');
   if(appliedTo){
     sessionStorage.removeItem('rasinUpdateAppliedTo');
-    if(appliedTo===SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۳ را از تنظیمات دانلود و نصب کنید؛ اگر نصب نشد، اول نسخه‌ی قبلی را حذف کنید (داده‌ها روی سرور است)':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
+    if(appliedTo===SHELL_VERSION) setTimeout(()=>toast(isAndroidWebViewApp()?'برنامه به نسخه‌ی جدید بروزرسانی شد؛ برای آیکون و نام تازه، APK ۳.۴ را از تنظیمات دانلود و نصب کنید؛ اگر نصب نشد، اول نسخه‌ی قبلی را حذف کنید (داده‌ها روی سرور است)':'برنامه به نسخه‌ی جدید بروزرسانی شد','success'),600);
   }
 }catch{}
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ checkServerVersion(); renderUpdateBanner(); } });

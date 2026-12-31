@@ -20,7 +20,7 @@ test('server records notification events and serves them to the APK', async () =
   assert.match(worker, /audience='primary' AND \? = 1/);
   // First poll only sets the baseline; old events are not replayed.
   assert.match(worker, /if \(!Number\.isFinite\(afterId\) \|\| afterId <= 0\) return \{ events: \[\], latestId \}/);
-  assert.match(worker, /version: "82", apkUrl: "\/rasin-saze\.apk", apkVersion: "3\.3"/);
+  assert.match(worker, /version: "82", apkUrl: "\/rasin-saze\.apk", apkVersion: "3\.4"/);
 });
 
 test('web settings card uses the native bridge inside the APK', async () => {
@@ -42,13 +42,13 @@ test('android shell polls in background and shows native notifications', async (
   const poller = await readFile('android/app/src/main/java/com/boxcolumn/app/NotificationPoller.java', 'utf8');
   assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/);
   assert.match(manifest, /android\.permission\.RECEIVE_BOOT_COMPLETED/);
-  assert.match(manifest, /versionCode="7"/);
-  assert.match(manifest, /versionName="3\.3"/);
+  assert.match(manifest, /versionCode="8"/);
+  assert.match(manifest, /versionName="3\.4"/);
   assert.match(manifest, /android:label="Rasin Sazeh"/);
   assert.match(main, /addJavascriptInterface/);
   assert.match(main, /"RasinNative"/);
   assert.match(main, /enableNotifications\(\)/);
-  assert.match(main, /RasinSaze\/3\.3/);
+  assert.match(main, /RasinSaze\/3\.4/);
   assert.match(poller, /setPeriodic\(15 \* 60 \* 1000L\)/);
   assert.match(poller, /setPersisted\(true\)/);
   assert.match(poller, /api\/notifications/);

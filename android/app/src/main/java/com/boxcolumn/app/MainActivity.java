@@ -34,6 +34,8 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
+import org.json.JSONObject;
+
 /**
  * Rasin Sazeh Android shell: opens the live site in a WebView.
  *
@@ -81,7 +83,7 @@ public class MainActivity extends Activity {
         // as the old gallery-only APK, and identify the new shell instead.
         String ua = settings.getUserAgentString();
         if (ua != null) {
-            settings.setUserAgentString(ua.replace("; wv", "") + " RasinSaze/3.3");
+            settings.setUserAgentString(ua.replace("; wv", "") + " RasinSaze/3.4");
         }
 
         CookieManager cookieManager = CookieManager.getInstance();
@@ -228,6 +230,46 @@ public class MainActivity extends Activity {
                 });
             }
 
+
+            // Native offline replay mirror (APK 3.4): the page pushes its
+            // current offline queues here (same payloads and idempotency
+            // keys); NativeSyncJob replays them when the network returns,
+            // even after this process was killed. Only the existing WebView
+            // session cookie is used at replay time; no password or cookie
+            // is stored in the native mirror.
+            @JavascriptInterface
+            public String mirrorSync(String json) {
+                try {
+                    JSONObject snapshot = new JSONObject(json);
+                    NativeSyncStore.replaceMirror(MainActivity.this, snapshot);
+                    NativeSyncStore.touchPage(MainActivity.this);
+                    int pending = NativeSyncStore.pendingCount(MainActivity.this);
+                    if (pending > 0) {
+                        NativeSyncJob.schedule(MainActivity.this);
+                    } else {
+                        NativeSyncJob.cancel(MainActivity.this);
+                    }
+                    return "{\"ok\":true,\"pending\":" + pending + "}";
+                } catch (Exception e) {
+                    return "{\"ok\":false}";
+                }
+            }
+
+            @JavascriptInterface
+            public String nativeSyncOutcomes() {
+                return NativeSyncStore.outcomesJson(MainActivity.this);
+            }
+
+            @JavascriptInterface
+            public void clearNativeSyncOutcomes() {
+                NativeSyncStore.clearOutcomes(MainActivity.this);
+            }
+
+            @JavascriptInterface
+            public void nativeSyncPing() {
+                NativeSyncStore.touchPage(MainActivity.this);
+            }
+
             @JavascriptInterface
             public void testNotification() {
                 NotificationPoller.showNotification(MainActivity.this, 990001,
@@ -239,6 +281,10 @@ public class MainActivity extends Activity {
 
         if (NotificationPoller.isEnabled(this)) {
             NotificationPoller.schedule(this);
+        }
+
+        if (NativeSyncStore.pendingCount(this) > 0) {
+            NativeSyncJob.schedule(this);
         }
 
         if (savedInstanceState == null) {
@@ -501,6 +547,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        NativeSyncStore.touchPage(this);
         if (webView != null) {
             webView.onResume();
         }

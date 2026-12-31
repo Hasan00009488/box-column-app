@@ -4,20 +4,20 @@ import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 
 // Mandatory APK install (Hasan: «نصب APK تازه رو هم اجباری کن»): inside an
-// APK older than 3.3 a full-screen blocking Persian message requires
-// installing APK 3.3; there is no dismiss. APK 3.3 identifies itself with
-// RasinSaze/3.3 in the user agent (and the RasinNative bridge); older APKs
+// APK older than 3.4 a full-screen blocking Persian message requires
+// installing APK 3.4; there is no dismiss. APK 3.4 identifies itself with
+// RasinSaze/3.4 in the user agent (and the RasinNative bridge); older APKs
 // are plain Android WebViews with no version signal, and that absence means
 // old. Browser, installed PWA and iPhone are never blocked.
-test('old APK is blocked until APK 3.3 is installed', async () => {
+test('old APK is blocked until APK 3.4 is installed', async () => {
   const app = await readFile('public/app.js', 'utf8');
   const css = await readFile('public/styles.css', 'utf8');
-  assert.match(app, /const REQUIRED_APK_VERSION='3\.3';/);
+  assert.match(app, /const REQUIRED_APK_VERSION='3\.4';/);
   assert.match(app, /RasinSaze\\\/\(\\d\+\)\\\.\(\\d\+\)/);
   assert.match(app, /function apkInstallRequired\(\)/);
-  // Version signal present: only older than 3.3 is blocked.
-  assert.match(app, /if\(v\) return v\[0\]<3\|\|\(v\[0\]===3&&v\[1\]<3\);/);
-  // No version signal but native bridge (APK 3.3): not blocked.
+  // Version signal present: only older than 3.4 is blocked.
+  assert.match(app, /if\(v\) return v\[0\]<3\|\|\(v\[0\]===3&&v\[1\]<4\);/);
+  // No version signal but native bridge (APK 3.4): not blocked.
   assert.match(app, /if\(nativeNotifyBridge\(\)\) return false;/);
   // No signal at all: only the Android WebView (old APK) is blocked, so
   // browser / PWA / iPhone keep working.
@@ -43,6 +43,6 @@ test('mandatory install still warns about unsaved work and queues', async () => 
   assert.match(app, /صف‌های ارسال‌نشده و فرم نیمه‌پرشده پاک می‌شوند/);
   // Forced in-app update and permanent download card stay.
   assert.match(app, /این بروزرسانی اجباری است/);
-  assert.match(app, /دانلود نسخه‌ی جدید برنامه \(APK ۳\.۳\)/);
+  assert.match(app, /دانلود نسخه‌ی جدید برنامه \(APK ۳\.۴\)/);
   assert.match(app, /const APP_SHELL_VERSION='82';/);
 });

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Native offline-sync mirror: app-private only, never backed up. -->
+    <exclude domain="file" path="native_sync" />
+</full-backup-content>

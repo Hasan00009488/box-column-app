@@ -49,6 +49,6 @@ test('new icon everywhere + English display name Rasin Sazeh', async () => {
   const apkBlock = worker.match(/var APK_3_3_B64 =\n([\s\S]*?);/)[1];
   const apk = Buffer.from([...apkBlock.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(''), 'base64');
   assert.equal(createHash('sha256').update(apk).digest('hex'), manifest.assets['/rasin-saze.apk'].sha256File);
-  assert.match(worker, /apkVersion: "3\.3"/);
-  assert.match(app, /rasin-saze\.apk\?v=3\.3/);
+  assert.match(worker, /apkVersion: "3\.4"/);
+  assert.match(app, /rasin-saze\.apk\?v=3\.4/);
 });

@@ -159,7 +159,7 @@ public class NotificationPoller extends JobService {
         conn.setReadTimeout(15000);
         conn.setRequestProperty("Cookie", cookie);
         conn.setRequestProperty("x-box-app", "1");
-        conn.setRequestProperty("User-Agent", "RasinSaze/3.3 Android");
+        conn.setRequestProperty("User-Agent", "RasinSaze/3.4 Android");
         if (conn.getResponseCode() != 200) return;
         StringBuilder sb = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(

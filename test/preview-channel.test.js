@@ -41,8 +41,8 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
 
   // Version endpoint: preview version ONLY for the preview admin session; the
   // stable version (and channel "stable") for everyone else, always.
-  assert.ok(worker.includes('if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });'));
-  assert.ok(worker.includes('return json({ version: "82", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });'));
+  assert.ok(worker.includes('if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.4" });'));
+  assert.ok(worker.includes('return json({ version: "82", apkUrl: "/rasin-saze.apk", apkVersion: "3.4", channel: "stable" });'));
 
   // State tells admins whether the channel is available/enabled; non-admins
   // only ever hear "stable" (no preview version leaks to them).

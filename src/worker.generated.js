@@ -8398,8 +8398,8 @@ var worker_default = {
         // is returned ONLY to the admin session that turned the preview channel
         // on; everyone else always gets the stable version.
         const pv = await previewContext(request, env);
-        if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.3" });
-        return json({ version: "82", apkUrl: "/rasin-saze.apk", apkVersion: "3.3", channel: "stable" });
+        if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.4" });
+        return json({ version: "82", apkUrl: "/rasin-saze.apk", apkVersion: "3.4", channel: "stable" });
       }
       if (url.pathname === "/api/auth/status" && request.method === "GET") {
         const needsSetup = await setupRequired(env);
