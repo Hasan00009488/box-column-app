@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const destRoot = process.env.SNAPSHOT_DEST ? path.resolve(process.env.SNAPSHOT_DEST) : projectRoot;
-const partsDir = path.join(projectRoot, 'snapshots', 'live-v75');
+const partsDir = path.join(projectRoot, 'snapshots', 'live-v82');
 const names = (await readdir(partsDir)).filter((n) => /^part-\d+\.b64$/.test(n)).sort();
 if (!names.length) throw new Error('Live export snapshot parts are missing');
 const b64 = (await Promise.all(names.map((n) => readFile(path.join(partsDir, n), 'utf8')))).join('').replace(/\s+/g, '');
@@ -15,4 +15,4 @@ for (const [rel, entry] of Object.entries(payload.files)) {
   await mkdir(path.dirname(dest), { recursive: true });
   await writeFile(dest, entry.text);
 }
-console.log('Live v75 snapshot extracted.');
+console.log('Live v82 snapshot extracted.');

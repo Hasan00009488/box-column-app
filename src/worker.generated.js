@@ -3696,7 +3696,7 @@ async function previewStateFor(env, user, sessionId) {
       enabled = false;
     }
   }
-  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "82", stableVersion: "80", previewVersion: PREVIEW_VERSION };
+  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "82", stableVersion: "82", previewVersion: PREVIEW_VERSION };
 }
 __name(previewStateFor, "previewStateFor");
 // Injected only into HTML served to an admin preview session: the preview
@@ -8310,7 +8310,7 @@ var worker_default = {
         }
         await event(env, actor, enabled ? "preview.channel.on" : "preview.channel.off", "").catch(() => {
         });
-        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "82", stableVersion: "80", previewVersion: PREVIEW_VERSION } });
+        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "82", stableVersion: "82", previewVersion: PREVIEW_VERSION } });
       }
       const { user, sessionId } = await sessionUser(request, env);
       const email = user.email;

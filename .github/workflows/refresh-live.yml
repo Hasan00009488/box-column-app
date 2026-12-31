@@ -1,4 +1,4 @@
-# After a source change is pushed, repack snapshots/live-v75 (the build unpacks
+# After a source change is pushed, repack snapshots/live-v82 (the build unpacks
 # it over public/ before every deploy, so the snapshot must carry the edit),
 # refresh the release-manifest.json hashes, then run the full build: hash
 # verification, typecheck and the test suite. The refreshed snapshot is pushed

@@ -1,5 +1,5 @@
 {
-  "release": "v75-live-export",
+  "release": "v82-live-export",
   "deployedVersionId": "f3e3a8aa-5ac2-425a-b901-ccd86ceabc82",
   "baseUrl": "https://boxcolumnapp.dpdns.org",
   "assets": {
@@ -79,5 +79,5 @@
       "sha256File": "2b7b91146f09749f71ab7ec712d2e0e78d78aed230fe3ce212725bf579ce3cdd"
     }
   },
-  "workerSha256": "a829660921fb3de8377c6e0febf6bcd5fd514b8a9e7bfd2f01ad53157f41eb04"
+  "workerSha256": "b224c7accf4e7f3d98ffa9c42a0d759aadf9f729982dbac75a371bffdf61e51f"
 }

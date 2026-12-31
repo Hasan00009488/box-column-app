@@ -15,14 +15,14 @@
 | `public/` | فرانت‌اند PWA، Service Worker و فایل‌های ایستا |
 | `public/__preview/` و `public/__personal/` | ماژول‌های پیش‌نمایش سرمایه‌گذاری و دفتر شخصی |
 | `migrations/` | تغییرات schema دیتابیس D1 (۰۰۰۱ تا ۰۰۰۹) |
-| `snapshots/live-v75/` | آرشیو بی‌اتلاف Brotli/Base64 فایل‌های متنی بزرگ (نام پوشه از نسخه v75 مانده، ولی محتوا همیشه آخرین نسخه است) |
+| `snapshots/live-v82/` | آرشیو بی‌اتلاف Brotli/Base64 فایل‌های متنی بزرگ (محتوا همیشه آخرین نسخه است) |
 | `android/` | پوسته اندروید و ساخت APK |
 | `backup/` | ورک‌فلو پشتیبان D1 به KV (هر شب ساعت ۰۰:۱۵ به وقت تهران) |
 | `test/` | تست‌های خودکار (`node --test`) |
 
 ## بازکردن سورس و ساخت
 
-فایل‌های متنی بزرگ (`public/app.js`، `public/styles.css`، `public/index.html`، `public/sw.js` و `src/worker.generated.js`) در `snapshots/live-v75/` نگهداری می‌شوند.
+فایل‌های متنی بزرگ (`public/app.js`، `public/styles.css`، `public/index.html`، `public/sw.js` و `src/worker.generated.js`) در `snapshots/live-v82/` نگهداری می‌شوند.
 
 ```bash
 npm install
