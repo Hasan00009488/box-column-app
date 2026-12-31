@@ -7,7 +7,7 @@
 //   public/ must match its recorded SHA-256.
 // - Assets missing from this checkout are reported as warnings, not
 //   silently fetched: the build never downloads from the live site or
-//   unpacks snapshots/live-v93 any more. (Today the missing ones on a clean
+//   unpacks snapshots/live-v94 any more. (Today the missing ones on a clean
 //   clone are the untracked, non-embedded /fonts/Vazirmatn.woff2 and
 //   /theme-init.js; the icons/APK are recreated by
 //   scripts/materialize-embedded-assets.mjs from the bundle.)

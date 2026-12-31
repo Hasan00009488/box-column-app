@@ -137,7 +137,13 @@ async function startServer() {
   }
   const setupRes = await wCall('/api/auth/setup', { method: 'POST', body: { email: 'hasan@rasin.test', password: 'correct horse battery' } });
   assert.equal(setupRes.status, 200);
-  const m = /__Host-box-session=([^;]+)/.exec(setupRes.headers.get('set-cookie') || '');
+  const m0 = /__Host-box-session=([^;]+)/.exec(setupRes.headers.get('set-cookie') || '');
+  const primaryCookie = '__Host-box-session=' + m0[1];
+  assert.equal((await wCall('/api/action', { method: 'POST', cookie: primaryCookie, body: { type: 'user.create', payload: { email: 'admin2@rasin.test', display_name: 'مدیر دوم', role: 'admin', password: 'SecondAdminPassword123!' } } })).status, 200);
+  await db.prepare('UPDATE users SET must_change_password=0 WHERE email=?').bind('admin2@rasin.test').run();
+  const loginRes = await wCall('/api/auth/login', { method: 'POST', body: { email: 'admin2@rasin.test', password: 'SecondAdminPassword123!' } });
+  assert.equal(loginRes.status, 200);
+  const m = /__Host-box-session=([^;]+)/.exec(loginRes.headers.get('set-cookie') || '');
   const adminCookie = '__Host-box-session=' + m[1];
   assert.equal((await wCall('/api/preview-channel', { method: 'POST', cookie: adminCookie, body: { enabled: true } })).status, 200);
 

@@ -313,6 +313,7 @@
           '<div class="pl-title-wrap"><h1 class="pl-title">حساب شخصی</h1><span class="pl-sub">دفتر خصوصی طلب و بدهی (فقط برای شما)</span></div>' +
         '</div>' +
         '<div class="pl-header-actions">' +
+          '<span class="or-lock-badge pl-owner-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="13" height="13" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>فقط مالک</span></span>' +
           '<button type="button" class="pl-btn pl-btn-icon" data-pl-action="toggle-mask" aria-label="' + (st.hideAmounts ? 'نمایش مبالغ' : 'پنهان کردن مبالغ') + '" title="' + (st.hideAmounts ? 'نمایش مبالغ' : 'پنهان کردن مبالغ') + '">' + ic(st.hideAmounts ? 'eyeOff' : 'eye') + '</button>' +
         '</div>' +
       '</div>';
@@ -478,32 +479,52 @@
     '</div>';
   }
 
+  function svgBuildingCrane() {
+    return '<svg viewBox="0 0 150 92" fill="none" aria-hidden="true">' +
+      '<defs>' +
+        '<linearGradient id="plBldGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fcd34d"/><stop offset="100%" stop-color="#d97706"/></linearGradient>' +
+        '<linearGradient id="plBldFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1e3a5f" stop-opacity="0.88"/><stop offset="100%" stop-color="#0b1628" stop-opacity="0.95"/></linearGradient>' +
+      '</defs>' +
+      '<path d="M52 10h68M78 10v72M78 10L56 26M78 18l32-8M112 10v24" stroke="url(#plBldGold)" stroke-width="2" stroke-linecap="round"/>' +
+      '<rect x="14" y="42" width="26" height="40" rx="2" fill="url(#plBldFill)" stroke="url(#plBldGold)" stroke-opacity="0.65"/>' +
+      '<rect x="44" y="28" width="32" height="54" rx="2" fill="url(#plBldFill)" stroke="url(#plBldGold)" stroke-opacity="0.8"/>' +
+      '<rect x="82" y="38" width="30" height="44" rx="2" fill="url(#plBldFill)" stroke="#2dd4bf" stroke-opacity="0.6"/>' +
+      '<path d="M20 50h14M20 58h14M20 66h14M50 36h20M50 44h20M50 52h20M50 60h20M88 46h18M88 54h18M88 62h18" stroke="#f6c453" stroke-opacity="0.45" stroke-width="1.6"/>' +
+      '<ellipse cx="64" cy="84" rx="58" ry="5" fill="#f6c453" opacity="0.24"/>' +
+    '</svg>';
+  }
+
   function renderDashboard() {
     var d = st.dashboard;
     if (!d) return '<div class="pl-empty"><p>در حال بارگذاری داشبورد...</p></div>';
     var k = d.kpi || {};
-    var periodHtml =
-      '<div class="pl-dash-top">' +
-        '<div><h2 class="pl-dash-title">نمای کلی مالی</h2><span class="pl-entry-sub">امروز ' + esc(fmtDate(d.today)) + ' • فقط برای شما</span></div>' +
-        '<div class="pl-period" role="group" aria-label="بازه نمودار">' +
-          [3, 6, 12].map(function (m) {
-            return '<button type="button" class="pl-period-btn' + (Number(d.months) === m ? ' is-active' : '') + '" data-pl-months="' + m + '">' + toFa(m) + ' ماه</button>';
-          }).join('') +
-        '</div>' +
+    var periodPills =
+      '<div class="pl-period pl-v83-periods" role="group" aria-label="بازه نمودار">' +
+        [3, 6, 12].map(function (m) {
+          return '<button type="button" class="pl-period-btn' + (Number(d.months) === m ? ' is-active' : '') + '" data-pl-months="' + m + '">' + toFa(m) + ' ماه</button>';
+        }).join('') +
       '</div>';
 
+    var periodHtml = '';
+
     var heroMobile =
-      '<section class="pl-hero" aria-label="ارزش خالص">' +
-        '<span class="pl-hero-label">ارزش خالص</span>' +
-        '<div class="pl-hero-val">' + money(k.net_worth || 0) + '</div>' +
-        (k.overdue_count ? '<span class="pl-badge pl-badge-danger pl-hero-badge">' + toFa(k.overdue_count) + ' سررسید گذشته</span>' : '<span class="pl-hero-badge is-ok">بدون سررسید گذشته</span>') +
-        '<div class="pl-quick">' +
-          '<button type="button" data-pl-fin="income"><span class="pl-quick-ic is-income">' + arrowIcon('down') + '</span>درآمد</button>' +
-          '<button type="button" data-pl-fin="expense"><span class="pl-quick-ic is-expense">' + arrowIcon('up') + '</span>هزینه</button>' +
-          '<button type="button" data-pl-fin="transfer"><span class="pl-quick-ic is-transfer">' + arrowIcon('swap') + '</span>انتقال</button>' +
-          '<button type="button" data-pl-action="open-new-entry"><span class="pl-quick-ic is-person">' + ic('plus') + '</span>طلب/بدهی</button>' +
+      '<section class="pl-hero pl-v83-hero" aria-label="ارزش خالص">' +
+        '<div class="pl-v83-hero-row">' +
+          '<div class="pl-v83-hero-txt">' +
+            '<span class="pl-hero-label">ارزش خالص</span>' +
+            '<div class="pl-hero-val">' + money(k.net_worth || 0) + '</div>' +
+            periodPills +
+          '</div>' +
+          '<div class="pl-v83-hero-art">' + svgBuildingCrane() + '</div>' +
         '</div>' +
       '</section>';
+    var quickLater =
+      '<div class="pl-quick pl-quick-compact">' +
+        '<button type="button" data-pl-fin="income"><span class="pl-quick-ic is-income">' + arrowIcon('down') + '</span>درآمد</button>' +
+        '<button type="button" data-pl-fin="expense"><span class="pl-quick-ic is-expense">' + arrowIcon('up') + '</span>هزینه</button>' +
+        '<button type="button" data-pl-fin="transfer"><span class="pl-quick-ic is-transfer">' + arrowIcon('swap') + '</span>انتقال</button>' +
+        '<button type="button" data-pl-action="open-new-entry"><span class="pl-quick-ic is-person">' + ic('plus') + '</span>طلب/بدهی</button>' +
+      '</div>';
 
     function delta(cur, prev) {
       if (!prev) return cur ? 'اولین ثبت این ماه' : 'بدون تغییر';
@@ -569,7 +590,66 @@
         '<button type="button" class="pl-btn" data-pl-action="open-add-person">افزودن شخص</button>' +
       '</div>';
 
-    return '<div class="pl-dash">' + periodHtml + heroMobile + kpis + deskActions + stats2 + charts +
+    var accKindBuckets = [
+      { kind: 'bank', label: 'بانک', ic: '🏦' },
+      { kind: 'cash', label: 'صندوق', ic: '🗃️' },
+      { kind: 'wallet', label: 'کیف پول', ic: '👛' }
+    ];
+    var allAccs = d.accounts || [];
+    var accCardsHtml =
+      '<section class="pl-card pl-v83-acc-sec"><div class="pl-card-head"><h2>حساب‌های من</h2><button type="button" class="pl-btn pl-btn-sm" data-pl-tab="accounts">مدیریت حساب‌ها</button></div>' +
+      '<div class="pl-v83-acc-grid">' +
+      accKindBuckets.map(function (bk) {
+        var sum = allAccs.filter(function (a) { return a.kind === bk.kind; }).reduce(function (s, a) { return s + (Number(a.balance) || 0); }, 0);
+        return '<button type="button" class="pl-v83-acc-tile" data-pl-tab="accounts">' +
+          '<span class="pl-v83-acc-ic">' + bk.ic + '</span>' +
+          '<span class="pl-v83-acc-info"><b>' + bk.label + '</b><span>' + money(sum) + '</span></span>' +
+        '</button>';
+      }).join('') +
+      '</div></section>';
+
+    var settleRowsHtml =
+      '<section class="pl-card pl-v83-settle"><div class="pl-card-head"><h2>تسویه حساب افراد</h2><button type="button" class="pl-btn pl-btn-sm" data-pl-tab="people">اشخاص</button></div>' +
+      (people.length ? people.slice(0, 4).map(function (p) {
+        var isRec = p.balance >= 0;
+        var pillLbl = isRec ? 'پول گرفتم' : 'پول دادم';
+        var pillCls = isRec ? 'is-teal' : 'is-gold';
+        var pct = Math.max(8, Math.min(100, Number(p.progress_pct) || 50));
+        var due = p.next_due_date ? '<span class="pl-v83-due' + (p.is_overdue ? ' is-overdue' : '') + '">تا ' + esc(fmtDate(p.next_due_date)) + '</span>' : '<span class="pl-v83-settle-name">' + esc(p.name) + '</span>';
+        return '<button type="button" class="pl-v83-settle-row" data-pl-open-person="' + esc(p.id) + '" title="' + esc(p.name) + '">' +
+          '<span class="pl-v83-pill ' + pillCls + '">' + pillLbl + '</span>' +
+          due +
+          '<span class="pl-v83-bar"><i class="' + pillCls + '" style="width:' + pct + '%"></i></span>' +
+          '<b class="pl-v83-settle-amt">' + money(Math.abs(p.balance || 0)) + '</b>' +
+          '<span class="pl-v83-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" width="14" height="14"><path d="m15 6-6 6 6 6"/></svg></span>' +
+        '</button>';
+      }).join('') : '<p class="pl-entry-sub">حساب باز با اشخاص ندارید.</p>') +
+      '</section>';
+
+    var pf = d.portfolio || { total_value: 0, total_profit: 0, growth_pct: 0, mix: [] };
+    var pfMix = (pf.mix || []).map(function (m) { return { name: m.label, value: m.value }; });
+    var pfCardHtml =
+      '<section class="or-inv-link-card" data-pl-open-portfolio="1" role="button" tabindex="0">' +
+        '<div class="pl-card-head" style="margin-bottom:8px"><h2 style="margin:0;font-size:15px">سرمایه‌گذاری من</h2><span class="or-lock-badge">فقط مالک</span></div>' +
+        '<div class="pl-v83-pf-grid">' +
+          '<div>' +
+            '<div style="font-size:12px;color:var(--or-muted,var(--muted))">سود من</div>' +
+            '<div style="font-size:24px;font-weight:900;color:var(--or-teal,var(--ok-text))">' + money(pf.total_profit || 0) + '</div>' +
+            '<div style="font-size:12px;color:var(--or-text-2,var(--text-2));margin-top:4px">ارزش پرتفوی: <b>' + money(pf.total_value || 0) + '</b></div>' +
+          '</div>' +
+          '<div>' + donut(pfMix, pf.total_value || 0, 'پرتفوی', 'برای ثبت طلا، دلار یا صندوق کلیک کنید') + '</div>' +
+        '</div>' +
+      '</section>';
+
+    var incomeChart =
+      '<section class="pl-card pl-chart-card"><div class="pl-card-head"><h2>درآمد و هزینه (' + toFa(d.months) + ' ماه)</h2>' +
+        '<div class="pl-legend-inline"><span><i class="is-income"></i>درآمد</span><span><i class="is-expense"></i>هزینه</span></div></div>' +
+        areaChart(d.trend || []) + '</section>';
+    var catDonut =
+      '<section class="pl-card pl-donut-card"><div class="pl-card-head"><h2>هزینه بر اساس دسته (این ماه)</h2></div>' +
+        donut((d.expense_by_category || []).map(function (c) { return { name: c.name, value: c.amount }; }), d.expense_total || 0, 'تومان هزینه', 'این ماه هزینه‌ای ثبت نشده است.') + '</section>';
+
+    return '<div class="pl-dash">' + periodHtml + heroMobile + incomeChart + settleRowsHtml + accCardsHtml + pfCardHtml + quickLater + catDonut + kpis + deskActions + stats2 +
       '<div class="pl-bottom-grid">' + recentHtml + '<div class="pl-side-stack">' + dist + side + '</div></div></div>';
   }
 
@@ -1085,6 +1165,17 @@
       return;
     }
 
+    var openPf = t.closest('[data-pl-open-portfolio]');
+    if (openPf) {
+      if (window.__rasinOwnerUI && window.__rasinOwnerUI.openPortfolio) {
+        st.open = false;
+        syncChrome();
+        var pr = document.getElementById('plRoot');
+        if (pr) pr.innerHTML = '';
+        window.__rasinOwnerUI.openPortfolio(true);
+      }
+      return;
+    }
     var openP = t.closest('[data-pl-open-person]');
     if (openP) {
       openPerson(openP.getAttribute('data-pl-open-person'), true);

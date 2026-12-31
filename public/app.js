@@ -1439,6 +1439,7 @@ window.logout=async()=>{
   offlineMode=false; offlineSavedAt=null;
   supportTicketsList=null; supportTicketsError='';
   if(window.__rasinInvestments&&window.__rasinInvestments.cleanupOnLogout)try{window.__rasinInvestments.cleanupOnLogout();}catch{}
+  if(window.__rasinOwnerUI&&window.__rasinOwnerUI.cleanup)try{window.__rasinOwnerUI.cleanup();}catch{}
   if(IS_PREVIEW_SHELL){ S=null; try{delete document.documentElement.dataset.ownerLayout;}catch{} await dropShellCaches(); location.replace('/?t='+Date.now()); return; }
   S=null; page='home'; try{delete document.documentElement.dataset.ownerLayout;}catch{} document.body.classList.remove('rd'); await load();
 };
@@ -1934,6 +1935,7 @@ function render(){
   // page) blink on phones when load()/sync triggers fired. Skip the DOM swap.
   if(appEl&&nextHtml===lastRenderedHtml&&page===lastRenderedPage&&lastRenderedMain&&appEl.querySelector('main')===lastRenderedMain){
     if(window.__pvHooks&&window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,false);}catch{}
+    if(window.__rasinOwnerUI&&window.__rasinOwnerUI.onAfterRender&&isPrimaryMe()){try{if(!appEl.querySelector('[data-or-panel]')&&(page==='payments'||page==='report'||page==='columns'))window.__rasinOwnerUI.onAfterRender(page);}catch{}}
     return;
   }
   // Detach the personal home card so the very same node survives this render
@@ -1954,6 +1956,7 @@ function render(){
   if(page==='columns'){ bindColSelectBar(); bindColChecks(); }
   if(page==='settings')refreshPushState();
   if(window.__pvHooks&&window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,false);}catch{}
+  if(window.__rasinOwnerUI&&window.__rasinOwnerUI.onAfterRender&&isPrimaryMe())try{window.__rasinOwnerUI.onAfterRender(page);}catch{}
 }
 window.addEventListener('online',()=>{ if(offlineMode||offlineQueue().length||photoQueue().length){ toast('اینترنت وصل شد؛ در حال همگام‌سازی…'); load().then(()=>flushPhotoQueue()); } });
 let resumeSyncInFlight=false;
@@ -5286,7 +5289,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='93';
+const APP_SHELL_VERSION='94';
 // On the preview channel the shell's own version is the preview version the
 // Worker stamped into the HTML; the stable shell keeps APP_SHELL_VERSION.
 const SHELL_VERSION=IS_PREVIEW_SHELL&&PREVIEW_META.version?PREVIEW_META.version:APP_SHELL_VERSION;
@@ -9537,27 +9540,85 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
   };
 })();
 
-/* === v82 OWNER-ONLY PERSONAL LEDGER LOADER === */
+/* === v82/v94 OWNER-ONLY PERSONAL LEDGER & REDESIGN LOADER === */
 (function(){
   window.__rasinIsPrimaryOwner = function(){
     try { return !!(S && S.me && S.me.role === 'admin' && Number(S.me.is_primary) === 1); } catch(e){ return false; }
+  };
+  window.__rasinOwnerBridge = function(){
+    if (!window.__rasinIsPrimaryOwner()) return null;
+    return {
+      S: S,
+      page: page,
+      reportMonth: reportMonth,
+      search: search,
+      filters: filters,
+      payFilters: payFilters,
+      STATUS: STATUS,
+      todayJalali: todayJalali(),
+      thisMonth: thisMonth(),
+      fmt: fmt,
+      kg: kg,
+      esc: esc,
+      sums: sums,
+      projectName: projectName,
+      phaseName: phaseName,
+      priorityName: priorityName,
+      partnerName: partnerName,
+      datePlain: datePlain,
+      dateHtml: dateHtml,
+      monthOfDate: monthOfDate,
+      shiftMonth: shiftMonth,
+      filteredColumns: filteredColumns,
+      go: window.go,
+      render: render,
+      toast: toast,
+      openModal: openModal,
+      closeModal: closeModal,
+      bindForms: bindForms,
+      uiColStatus: window.uiColStatus,
+      uiColSearch: window.uiColSearch,
+      openColsActionsSheet: window.openColsActionsSheet,
+      downloadReportCsv: window.downloadReportCsv,
+      copyReport: window.copyReport,
+      openMonthlyStatementPrint: window.openMonthlyStatementPrint,
+      editColumn: window.editColumn,
+      editPayment: window.editPayment
+    };
   };
   var loaded = false;
   function maybeLoadPersonal(){
     if (loaded || !window.__rasinIsPrimaryOwner()) return;
     loaded = true;
-    var link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = '/__personal/personal.css?v=' + APP_SHELL_VERSION;
-    document.head.appendChild(link);
-    var sc = document.createElement('script');
-    sc.src = '/__personal/personal.js?v=' + APP_SHELL_VERSION;
-    sc.defer = true;
-    document.body.appendChild(sc);
+    var assets = [
+      { type: 'css', href: '/__personal/personal.css?v=' + APP_SHELL_VERSION },
+      { type: 'css', href: '/__personal/owner-redesign.css?v=' + APP_SHELL_VERSION },
+      { type: 'js', src: '/__personal/personal.js?v=' + APP_SHELL_VERSION },
+      { type: 'js', src: '/__personal/owner-redesign.js?v=' + APP_SHELL_VERSION }
+    ];
+    for (var i = 0; i < assets.length; i++) {
+      var a = assets[i];
+      if (a.type === 'css') {
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = a.href;
+        link.setAttribute('data-owner-asset', '1');
+        document.head.appendChild(link);
+      } else {
+        var sc = document.createElement('script');
+        sc.src = a.src;
+        sc.defer = true;
+        sc.setAttribute('data-owner-asset', '1');
+        document.body.appendChild(sc);
+      }
+    }
   }
   var mo = new MutationObserver(function(){
     if (window.__rasinIsPrimaryOwner()) maybeLoadPersonal();
-    else if (window.__rasinPersonal && window.__rasinPersonal.cleanup) window.__rasinPersonal.cleanup();
+    else {
+      if (window.__rasinPersonal && window.__rasinPersonal.cleanup) window.__rasinPersonal.cleanup();
+      if (window.__rasinOwnerUI && window.__rasinOwnerUI.cleanup) window.__rasinOwnerUI.cleanup();
+    }
   });
   if (document.body) mo.observe(document.body, { childList: true, subtree: true });
   setTimeout(maybeLoadPersonal, 150);

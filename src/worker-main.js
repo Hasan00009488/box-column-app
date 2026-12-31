@@ -2163,8 +2163,39 @@ async function ensurePersonalLedgerTables(env) {
     )`),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_jl_je ON finance_journal_lines(journal_entry_id)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_jl_account ON finance_journal_lines(account_id)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_jl_person ON finance_journal_lines(person_id)")
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_jl_person ON finance_journal_lines(person_id)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS personal_portfolio_assets (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL UNIQUE,
+      asset_kind TEXT NOT NULL CHECK(asset_kind IN ('gold','usd','fund','other')),
+      unit_label TEXT NOT NULL DEFAULT 'واحد',
+      quantity REAL NOT NULL DEFAULT 0,
+      cost_basis INTEGER NOT NULL DEFAULT 0 CHECK(cost_basis >= 0),
+      current_value INTEGER NOT NULL DEFAULT 0 CHECK(current_value >= 0),
+      note TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ppa_kind ON personal_portfolio_assets(asset_kind, deleted_at)"),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS personal_portfolio_txns (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('buy','sell','revalue')),
+      amount INTEGER NOT NULL CHECK(amount >= 0),
+      quantity REAL NOT NULL DEFAULT 0,
+      tx_date TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      idempotency_key TEXT UNIQUE,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    )`),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ppt_asset ON personal_portfolio_txns(asset_id, deleted_at, tx_date)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_ppt_date ON personal_portfolio_txns(tx_date, deleted_at)")
   ]);
+
   try {
     await env.DB.prepare("ALTER TABLE personal_entries ADD COLUMN account_id TEXT").run();
   } catch {}
@@ -2375,7 +2406,7 @@ __name(plComputeSummary, "plComputeSummary");
 
 async function createPersonalPrivateSnapshot(env, reason = "auto") {
   await ensurePersonalLedgerTables(env);
-  const [people, entries, history, fAccounts, fCategories, fTxs, fJournal, fLines] = await Promise.all([
+  const [people, entries, history, fAccounts, fCategories, fTxs, fJournal, fLines, pAssets, pTxns] = await Promise.all([
     all(env, "SELECT * FROM personal_people ORDER BY created_at ASC"),
     all(env, "SELECT * FROM personal_entries ORDER BY created_at ASC"),
     all(env, "SELECT * FROM personal_entry_history ORDER BY created_at ASC"),
@@ -2383,7 +2414,9 @@ async function createPersonalPrivateSnapshot(env, reason = "auto") {
     all(env, "SELECT * FROM finance_categories ORDER BY created_at ASC"),
     all(env, "SELECT * FROM finance_transactions ORDER BY created_at ASC"),
     all(env, "SELECT * FROM finance_journal_entries ORDER BY created_at ASC"),
-    all(env, "SELECT * FROM finance_journal_lines ORDER BY created_at ASC")
+    all(env, "SELECT * FROM finance_journal_lines ORDER BY created_at ASC"),
+    all(env, "SELECT * FROM personal_portfolio_assets ORDER BY created_at ASC"),
+    all(env, "SELECT * FROM personal_portfolio_txns ORDER BY created_at ASC")
   ]);
   const ts = now();
   const payloadObj = {
@@ -2393,7 +2426,8 @@ async function createPersonalPrivateSnapshot(env, reason = "auto") {
     data: {
       personal_people: people, personal_entries: entries, personal_entry_history: history,
       finance_accounts: fAccounts, finance_categories: fCategories, finance_transactions: fTxs,
-      finance_journal_entries: fJournal, finance_journal_lines: fLines
+      finance_journal_entries: fJournal, finance_journal_lines: fLines,
+      personal_portfolio_assets: pAssets, personal_portfolio_txns: pTxns
     }
   };
   const payload = JSON.stringify(payloadObj);
@@ -3114,7 +3148,7 @@ async function handlePersonalApi(request, env, url, user) {
       parsed = body;
     }
     const d = parsed && parsed.data;
-    if (!d || (parsed.schema !== "rasin-personal-ledger-v1" && parsed.schema !== "rasin-personal-ledger-v2") || !Array.isArray(d.personal_people) || !Array.isArray(d.personal_entries)) {
+    if (!d || (parsed.schema !== "rasin-personal-ledger-v1" && parsed.schema !== "rasin-personal-ledger-v2" && parsed.schema !== "rasin-personal-ledger-v3") || !Array.isArray(d.personal_people) || !Array.isArray(d.personal_entries)) {
       throw httpError("ساختار فایل پشتیبان حساب شخصی معتبر نیست", 400);
     }
     await createPersonalPrivateSnapshot(env, "pre-restore").catch(() => {});
@@ -3126,7 +3160,9 @@ async function handlePersonalApi(request, env, url, user) {
       env.DB.prepare("DELETE FROM finance_journal_entries"),
       env.DB.prepare("DELETE FROM finance_transactions"),
       env.DB.prepare("DELETE FROM finance_categories"),
-      env.DB.prepare("DELETE FROM finance_accounts")
+      env.DB.prepare("DELETE FROM finance_accounts"),
+      env.DB.prepare("DELETE FROM personal_portfolio_txns"),
+      env.DB.prepare("DELETE FROM personal_portfolio_assets")
     ];
     for (const p of d.personal_people) {
       stmts.push(
@@ -3170,6 +3206,14 @@ async function handlePersonalApi(request, env, url, user) {
       stmts.push(env.DB.prepare("INSERT INTO finance_journal_lines(id,journal_entry_id,ledger,account_id,person_id,category_id,debit,credit,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
         .bind(String(l.id), String(l.journal_entry_id), String(l.ledger), l.account_id ?? null, l.person_id ?? null, l.category_id ?? null, Number(l.debit) || 0, Number(l.credit) || 0, Number(l.created_at) || now()));
     }
+    for (const pa of arr(d.personal_portfolio_assets)) {
+      stmts.push(env.DB.prepare("INSERT INTO personal_portfolio_assets(id,name,normalized_name,asset_kind,unit_label,quantity,cost_basis,current_value,note,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(String(pa.id), String(pa.name), String(pa.normalized_name || plNormalizeName(pa.name)), ["gold","usd","fund","other"].includes(pa.asset_kind) ? pa.asset_kind : "other", String(pa.unit_label || "واحد"), Number(pa.quantity) || 0, Math.max(0, Math.round(Number(pa.cost_basis) || 0)), Math.max(0, Math.round(Number(pa.current_value) || 0)), String(pa.note || ""), Number(pa.created_at) || now(), Number(pa.updated_at) || now(), pa.deleted_at ?? null));
+    }
+    for (const pt of arr(d.personal_portfolio_txns)) {
+      stmts.push(env.DB.prepare("INSERT INTO personal_portfolio_txns(id,asset_id,kind,amount,quantity,tx_date,note,idempotency_key,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(String(pt.id), String(pt.asset_id), ["buy","sell","revalue"].includes(pt.kind) ? pt.kind : "buy", Math.max(0, Math.round(Number(pt.amount) || 0)), Number(pt.quantity) || 0, String(pt.tx_date), String(pt.note || ""), pt.idempotency_key ?? null, Number(pt.created_at) || now(), Number(pt.updated_at) || now(), pt.deleted_at ?? null));
+    }
     await env.DB.batch(stmts);
     // v1 backups carry no journal: rebuild postings from the restored entries.
     personalTablesReady.delete(env.DB);
@@ -3182,14 +3226,275 @@ async function handlePersonalApi(request, env, url, user) {
   }
 
   // ---- Personal finance (owner-only) ----
+  const PORTFOLIO_KIND_LABELS = { gold: "طلا", usd: "دلار", fund: "صندوق", other: "سایر" };
+  function buildPersonalPortfolioSummary(assets, txns) {
+    const activeAssets = assets.filter((a) => !a.deleted_at);
+    const activeTxns = txns.filter((t) => !t.deleted_at);
+    const byAssetTx = new Map();
+    for (const t of activeTxns) {
+      if (!byAssetTx.has(t.asset_id)) byAssetTx.set(t.asset_id, []);
+      byAssetTx.get(t.asset_id).push(t);
+    }
+    const assetNameMap = new Map(assets.map((a) => [a.id, a.name]));
+    const assetKindMap = new Map(assets.map((a) => [a.id, a.asset_kind]));
+    let totalValue = 0, totalCost = 0;
+    const kindSums = new Map();
+    const enrichedAssets = activeAssets.map((a) => {
+      const val = Math.max(0, Math.round(Number(a.current_value) || 0));
+      const cost = Math.max(0, Math.round(Number(a.cost_basis) || 0));
+      const profit = val - cost;
+      const changePct = cost > 0 ? Math.round((profit / cost) * 1000) / 10 : (val > 0 ? 100 : 0);
+      totalValue += val;
+      totalCost += cost;
+      kindSums.set(a.asset_kind, (kindSums.get(a.asset_kind) || 0) + val);
+      const tList = (byAssetTx.get(a.id) || []).slice().sort((x, y) => String(x.tx_date).localeCompare(String(y.tx_date)) || (x.created_at - y.created_at));
+      let running = 0;
+      const pts = [];
+      for (const tx of tList) {
+        if (tx.kind === "buy") running += Number(tx.amount) || 0;
+        else if (tx.kind === "sell") running = Math.max(0, running - (Number(tx.amount) || 0));
+        else if (tx.kind === "revalue") running = Number(tx.amount) || 0;
+        pts.push(running);
+      }
+      if (!pts.length) pts.push(cost || val, val);
+      else if (pts[pts.length - 1] !== val) pts.push(val);
+      return {
+        ...a,
+        current_value: val,
+        cost_basis: cost,
+        profit,
+        change_pct: changePct,
+        kind_label: PORTFOLIO_KIND_LABELS[a.asset_kind] || a.asset_kind,
+        sparkline: pts.slice(-8)
+      };
+    }).sort((a, b) => b.current_value - a.current_value);
+    const totalProfit = totalValue - totalCost;
+    const growthPct = totalCost > 0 ? Math.round((totalProfit / totalCost) * 1000) / 10 : 0;
+    const mix = ["gold", "usd", "fund", "other"]
+      .map((k) => {
+        const value = kindSums.get(k) || 0;
+        const pct = totalValue > 0 ? Math.round((value / totalValue) * 100) : 0;
+        return { kind: k, label: PORTFOLIO_KIND_LABELS[k], value, pct };
+      })
+      .filter((m) => m.value > 0 || (m.kind !== "other" && enrichedAssets.length === 0));
+    const sortedTxAsc = activeTxns.slice().sort((x, y) => String(x.tx_date).localeCompare(String(y.tx_date)) || (x.created_at - y.created_at));
+    const assetState = new Map();
+    const trend = [];
+    for (const tx of sortedTxAsc) {
+      let cur = assetState.get(tx.asset_id) || 0;
+      if (tx.kind === "buy") cur += Number(tx.amount) || 0;
+      else if (tx.kind === "sell") cur = Math.max(0, cur - (Number(tx.amount) || 0));
+      else if (tx.kind === "revalue") cur = Number(tx.amount) || 0;
+      assetState.set(tx.asset_id, cur);
+      let snap = 0;
+      for (const v of assetState.values()) snap += v;
+      trend.push({ date: tx.tx_date, value: snap });
+    }
+    if (!trend.length && totalValue > 0) trend.push({ date: todayJalali, value: totalValue });
+    else if (trend.length && trend[trend.length - 1].value !== totalValue) trend.push({ date: todayJalali, value: totalValue });
+    const recentTxns = activeTxns
+      .slice()
+      .sort((x, y) => String(y.tx_date).localeCompare(String(x.tx_date)) || (y.created_at - x.created_at))
+      .slice(0, 40)
+      .map((t) => ({
+        ...t,
+        asset_name: assetNameMap.get(t.asset_id) || "دارایی",
+        asset_kind: assetKindMap.get(t.asset_id) || "other"
+      }));
+    return {
+      total_value: totalValue,
+      total_cost: totalCost,
+      total_profit: totalProfit,
+      growth_pct: growthPct,
+      mix,
+      assets: enrichedAssets,
+      transactions: recentTxns,
+      trend: trend.slice(-16)
+    };
+  }
+  async function loadPersonalPortfolio(env) {
+    const [assets, txns] = await Promise.all([
+      all(env, "SELECT * FROM personal_portfolio_assets ORDER BY created_at ASC"),
+      all(env, "SELECT * FROM personal_portfolio_txns ORDER BY tx_date ASC, created_at ASC")
+    ]);
+    return buildPersonalPortfolioSummary(assets, txns);
+  }
+  async function recomputePortfolioAssetFromTxns(env, assetId) {
+    const txns = await all(env, "SELECT * FROM personal_portfolio_txns WHERE asset_id=? AND deleted_at IS NULL ORDER BY tx_date ASC, created_at ASC", assetId);
+    let cost = 0, val = 0, qty = 0;
+    for (const tx of txns) {
+      const amt = Math.max(0, Math.round(Number(tx.amount) || 0));
+      const q = Number(tx.quantity) || 0;
+      if (tx.kind === "buy") {
+        cost += amt;
+        val += amt;
+        qty += q;
+      } else if (tx.kind === "sell") {
+        const ratio = val > 0 ? Math.max(0, (val - amt) / val) : 0;
+        cost = val > 0 ? Math.round(cost * ratio) : Math.max(0, cost - amt);
+        val = Math.max(0, val - amt);
+        qty = Math.max(0, qty - q);
+      } else if (tx.kind === "revalue") {
+        val = amt;
+      }
+    }
+    const ts = now();
+    await env.DB.prepare("UPDATE personal_portfolio_assets SET cost_basis=?, current_value=?, quantity=?, updated_at=? WHERE id=?")
+      .bind(cost, val, qty, ts, assetId).run();
+  }
+
   if (url.pathname === "/api/personal/dashboard" && request.method === "GET") {
     const data = await finLoadAll(env);
-    const [people, entries] = await Promise.all([
+    const [people, entries, portfolio] = await Promise.all([
       all(env, "SELECT * FROM personal_people WHERE deleted_at IS NULL"),
-      all(env, "SELECT * FROM personal_entries WHERE deleted_at IS NULL")
+      all(env, "SELECT * FROM personal_entries WHERE deleted_at IS NULL"),
+      loadPersonalPortfolio(env)
     ]);
     const months = Number(url.searchParams.get("months") || 6);
-    return personalJson({ ok: true, ...finBuildDashboard({ ...data, people, entries, today: todayJalali, months }) });
+    const dash = finBuildDashboard({ ...data, people, entries, today: todayJalali, months });
+    dash.portfolio = portfolio;
+    if (dash.kpi && portfolio.total_value > 0) {
+      dash.kpi.portfolio_value = portfolio.total_value;
+      dash.kpi.portfolio_profit = portfolio.total_profit;
+      dash.kpi.net_worth = (Number(dash.kpi.net_worth) || 0) + portfolio.total_value;
+    } else if (dash.kpi) {
+      dash.kpi.portfolio_value = 0;
+      dash.kpi.portfolio_profit = 0;
+    }
+    return personalJson({ ok: true, ...dash });
+  }
+
+  // ---- Owner-only Personal Portfolio (سرمایه‌گذاری من — isolated from partner fund) ----
+  if (url.pathname === "/api/personal/portfolio" && request.method === "GET") {
+    const portfolio = await loadPersonalPortfolio(env);
+    return personalJson({ ok: true, ...portfolio });
+  }
+
+  if (url.pathname === "/api/personal/portfolio/assets" && request.method === "POST") {
+    const body = await readJson(request);
+    const name = plCleanName(body && body.name);
+    if (!name || name.length > 80) throw httpError("نام دارایی معتبر نیست", 400);
+    const assetKind = ["gold", "usd", "fund", "other"].includes(body && body.asset_kind) ? body.asset_kind : "other";
+    const norm = plNormalizeName(name);
+    const currentValue = Math.max(0, Math.round(Number(body && body.current_value) || 0));
+    const costBasis = Math.max(0, Math.round(Number(body && body.cost_basis) || currentValue));
+    const quantity = Math.max(0, Number(body && body.quantity) || 0);
+    const unitLabel = String(body && body.unit_label || "واحد").trim().slice(0, 24) || "واحد";
+    const note = String(body && body.note || "").trim().slice(0, 300);
+    const existing = await env.DB.prepare("SELECT * FROM personal_portfolio_assets WHERE normalized_name=?").bind(norm).first();
+    const ts = now();
+    if (existing && !existing.deleted_at) throw httpError("این دارایی قبلاً ثبت شده است", 409);
+    let id;
+    if (existing && existing.deleted_at) {
+      id = existing.id;
+      await env.DB.prepare("UPDATE personal_portfolio_assets SET name=?, asset_kind=?, unit_label=?, quantity=?, cost_basis=?, current_value=?, note=?, updated_at=?, deleted_at=NULL WHERE id=?")
+        .bind(name, assetKind, unitLabel, quantity, costBasis, currentValue, note, ts, id).run();
+    } else {
+      id = uid();
+      await env.DB.prepare("INSERT INTO personal_portfolio_assets(id,name,normalized_name,asset_kind,unit_label,quantity,cost_basis,current_value,note,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)")
+        .bind(id, name, norm, assetKind, unitLabel, quantity, costBasis, currentValue, note, ts, ts).run();
+    }
+    const portfolio = await loadPersonalPortfolio(env);
+    return personalJson({ ok: true, id, ...portfolio }, 201);
+  }
+
+  const pfAssetMatch = url.pathname.match(/^\/api\/personal\/portfolio\/assets\/([^/]+)$/);
+  if (pfAssetMatch) {
+    const aid = decodeURIComponent(pfAssetMatch[1]);
+    const existing = await env.DB.prepare("SELECT * FROM personal_portfolio_assets WHERE id=? AND deleted_at IS NULL").bind(aid).first();
+    if (!existing) throw httpError("دارایی پیدا نشد", 404);
+    if (request.method === "PUT") {
+      const body = await readJson(request);
+      const name = body && body.name != null ? plCleanName(body.name) : existing.name;
+      if (!name || name.length > 80) throw httpError("نام دارایی معتبر نیست", 400);
+      const norm = plNormalizeName(name);
+      const dup = await env.DB.prepare("SELECT id FROM personal_portfolio_assets WHERE normalized_name=? AND id<>? AND deleted_at IS NULL").bind(norm, aid).first();
+      if (dup) throw httpError("دارایی با این نام قبلاً وجود دارد", 409);
+      const assetKind = body && ["gold", "usd", "fund", "other"].includes(body.asset_kind) ? body.asset_kind : existing.asset_kind;
+      const currentValue = body && body.current_value != null ? Math.max(0, Math.round(Number(body.current_value) || 0)) : existing.current_value;
+      const costBasis = body && body.cost_basis != null ? Math.max(0, Math.round(Number(body.cost_basis) || 0)) : existing.cost_basis;
+      const note = body && body.note != null ? String(body.note).trim().slice(0, 300) : existing.note;
+      const ts = now();
+      const stmts = [
+        env.DB.prepare("UPDATE personal_portfolio_assets SET name=?, normalized_name=?, asset_kind=?, cost_basis=?, current_value=?, note=?, updated_at=? WHERE id=?")
+          .bind(name, norm, assetKind, costBasis, currentValue, note, ts, aid)
+      ];
+      if (body && body.current_value != null && currentValue !== existing.current_value) {
+        stmts.push(
+          env.DB.prepare("INSERT INTO personal_portfolio_txns(id,asset_id,kind,amount,quantity,tx_date,note,idempotency_key,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,NULL)")
+            .bind(uid(), aid, "revalue", currentValue, 0, todayJalali, "به‌روزرسانی ارزش روز", null, ts, ts)
+        );
+      }
+      await env.DB.batch(stmts);
+      const portfolio = await loadPersonalPortfolio(env);
+      return personalJson({ ok: true, ...portfolio });
+    }
+    if (request.method === "DELETE") {
+      const ts = now();
+      await env.DB.batch([
+        env.DB.prepare("UPDATE personal_portfolio_assets SET deleted_at=?, updated_at=? WHERE id=?").bind(ts, ts, aid),
+        env.DB.prepare("UPDATE personal_portfolio_txns SET deleted_at=?, updated_at=? WHERE asset_id=? AND deleted_at IS NULL").bind(ts, ts, aid)
+      ]);
+      const portfolio = await loadPersonalPortfolio(env);
+      return personalJson({ ok: true, ...portfolio });
+    }
+  }
+
+  if (url.pathname === "/api/personal/portfolio/txns" && request.method === "POST") {
+    const body = await readJson(request);
+    const kind = body && ["buy", "sell", "revalue"].includes(body.kind) ? body.kind : null;
+    if (!kind) throw httpError("نوع تراکنش معتبر نیست", 400);
+    const amount = Math.round(Number(body && body.amount));
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 1e14) throw httpError("مبلغ باید عدد صحیح مثبت باشد", 400);
+    const txDate = String(body && body.tx_date || todayJalali).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(txDate)) throw httpError("تاریخ شمسی معتبر نیست", 400);
+    const quantity = Math.max(0, Number(body && body.quantity) || 0);
+    const note = String(body && body.note || "").trim().slice(0, 300);
+    const idemKey = body && body.idempotency_key ? String(body.idempotency_key).trim().slice(0, 120) : null;
+    if (idemKey) {
+      const dup = await env.DB.prepare("SELECT * FROM personal_portfolio_txns WHERE idempotency_key=?").bind(idemKey).first();
+      if (dup) {
+        const portfolio = await loadPersonalPortfolio(env);
+        return personalJson({ ok: true, duplicate: true, txn: dup, ...portfolio });
+      }
+    }
+    const ts = now();
+    let assetId = body && body.asset_id ? String(body.asset_id).trim() : "";
+    let asset = assetId ? await env.DB.prepare("SELECT * FROM personal_portfolio_assets WHERE id=? AND deleted_at IS NULL").bind(assetId).first() : null;
+    if (!asset) {
+      const assetKind = ["gold", "usd", "fund", "other"].includes(body && body.asset_kind) ? body.asset_kind : "gold";
+      const assetName = plCleanName((body && body.asset_name) || PORTFOLIO_KIND_LABELS[assetKind] || "طلا");
+      const norm = plNormalizeName(assetName);
+      asset = await env.DB.prepare("SELECT * FROM personal_portfolio_assets WHERE normalized_name=?").bind(norm).first();
+      if (asset && asset.deleted_at) {
+        await env.DB.prepare("UPDATE personal_portfolio_assets SET deleted_at=NULL, asset_kind=?, updated_at=? WHERE id=?").bind(assetKind, ts, asset.id).run();
+        assetId = asset.id;
+      } else if (asset) {
+        assetId = asset.id;
+      } else {
+        assetId = uid();
+        await env.DB.prepare("INSERT INTO personal_portfolio_assets(id,name,normalized_name,asset_kind,unit_label,quantity,cost_basis,current_value,note,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)")
+          .bind(assetId, assetName, norm, assetKind, "واحد", 0, 0, 0, "", ts, ts).run();
+      }
+    }
+    const txId = uid();
+    await env.DB.prepare("INSERT INTO personal_portfolio_txns(id,asset_id,kind,amount,quantity,tx_date,note,idempotency_key,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?,?,?,NULL)")
+      .bind(txId, assetId, kind, amount, quantity, txDate, note, idemKey, ts, ts).run();
+    await recomputePortfolioAssetFromTxns(env, assetId);
+    const portfolio = await loadPersonalPortfolio(env);
+    return personalJson({ ok: true, id: txId, asset_id: assetId, ...portfolio }, 201);
+  }
+
+  const pfTxnMatch = url.pathname.match(/^\/api\/personal\/portfolio\/txns\/([^/]+)$/);
+  if (pfTxnMatch && request.method === "DELETE") {
+    const tid = decodeURIComponent(pfTxnMatch[1]);
+    const existing = await env.DB.prepare("SELECT * FROM personal_portfolio_txns WHERE id=? AND deleted_at IS NULL").bind(tid).first();
+    if (!existing) throw httpError("تراکنش پیدا نشد", 404);
+    const ts = now();
+    await env.DB.prepare("UPDATE personal_portfolio_txns SET deleted_at=?, updated_at=? WHERE id=?").bind(ts, ts, tid).run();
+    await recomputePortfolioAssetFromTxns(env, existing.asset_id);
+    const portfolio = await loadPersonalPortfolio(env);
+    return personalJson({ ok: true, ...portfolio });
   }
 
   if (url.pathname === "/api/personal/accounts" && request.method === "GET") {
@@ -3549,7 +3854,7 @@ async function previewStateFor(env, user, sessionId) {
       enabled = false;
     }
   }
-  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "93", stableVersion: "93", previewVersion: PREVIEW_VERSION };
+  return { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "94", stableVersion: "94", previewVersion: PREVIEW_VERSION };
 }
 __name(previewStateFor, "previewStateFor");
 // Injected only into HTML served to an admin preview session: the preview
@@ -3558,7 +3863,7 @@ __name(previewStateFor, "previewStateFor");
 // requested with the preview version too so every preview deploy reaches the
 // admin session fresh without changing the stable shell for anyone else.
 function injectPreviewShell(html) {
-  let out = String(html).replace(/\?v=93\b/g, "?v=" + PREVIEW_VERSION);
+  let out = String(html).replace(/\?v=94\b/g, "?v=" + PREVIEW_VERSION);
   // Inline guard: if a cached preview shell is shown after this session left the
   // preview channel, /__preview/preview.js is 403 and cannot recover the page.
   // This inline check asks the server and, when the session is back on stable,
@@ -8400,7 +8705,7 @@ var worker_default = {
         // on; everyone else always gets the stable version.
         const pv = await previewContext(request, env);
         if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.4" });
-        return json({ version: "93", apkUrl: "/rasin-saze.apk", apkVersion: "3.4", channel: "stable" });
+        return json({ version: "94", apkUrl: "/rasin-saze.apk", apkVersion: "3.4", channel: "stable" });
       }
       if (url.pathname === "/api/auth/status" && request.method === "GET") {
         const needsSetup = await setupRequired(env);
@@ -8588,7 +8893,7 @@ var worker_default = {
         }
         await event(env, actor, enabled ? "preview.channel.on" : "preview.channel.off", "").catch(() => {
         });
-        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "93", stableVersion: "93", previewVersion: PREVIEW_VERSION } });
+        return json({ ok: true, preview: { available: true, enabled, channel: enabled ? "preview" : "stable", version: enabled ? PREVIEW_VERSION : "94", stableVersion: "94", previewVersion: PREVIEW_VERSION } });
       }
       const { user, sessionId } = await sessionUser(request, env);
       const email = user.email;
