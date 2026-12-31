@@ -12,7 +12,6 @@ import { execFileSync } from 'node:child_process';
 // WebView button must open the help modal (browser intent + copy link),
 // and every download tap must give visible in-app feedback.
 test('permanent APK download card + tap feedback in every environment', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const sw = await readFile('public/sw.js', 'utf8');

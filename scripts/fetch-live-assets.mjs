@@ -1,3 +1,7 @@
+// DEPRECATED (manual use only): downloads missing assets from the live site.
+// The build no longer fetches anything from production; embedded assets are
+// materialized offline by scripts/materialize-embedded-assets.mjs. Kept only
+// as an explicit, manual repair tool.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';

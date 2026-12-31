@@ -4,7 +4,10 @@ compatibility_date = "2025-01-01"
 workers_dev = true
 
 [build]
-command = "node scripts/unpack-live-snapshot.mjs && node scripts/fetch-live-assets.mjs"
+# Offline build from repo text sources only: regenerate the Worker bundle
+# from src/, materialize embedded assets from the bundle, then verify hashes.
+# No snapshot unpacking and no downloads from the live site.
+command = "node scripts/build-worker.mjs && node scripts/materialize-embedded-assets.mjs && node scripts/verify-local.mjs"
 
 [assets]
 directory = "./public"

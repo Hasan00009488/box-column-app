@@ -10,7 +10,6 @@ import { execFileSync } from 'node:child_process';
 // intent:// VIEW link, with a help modal + copy-link fallback; in a real
 // browser/PWA the plain same-origin download stays.
 test('apk download escapes the old WebView via browser intent + fallback', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
 

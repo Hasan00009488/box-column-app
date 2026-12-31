@@ -10,7 +10,6 @@ import { execFileSync } from 'node:child_process';
 // Half-filled forms and the durable offline/photo queues still get the
 // Persian warning + safe choice before applying.
 test('update is mandatory and cannot be dismissed', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const css = await readFile('public/styles.css', 'utf8');
   assert.match(app, /این بروزرسانی اجباری است و تا انجامش ادامه‌ی کار با نسخه‌ی قدیمی ممکن نیست/);

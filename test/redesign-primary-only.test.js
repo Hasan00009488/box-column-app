@@ -5,7 +5,6 @@ import { execFileSync } from 'node:child_process';
 
 // Redesign released to all users.
 test('redesign is on for every signed-in user', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const css = await readFile('public/styles.css', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');

@@ -6,7 +6,6 @@ import { execFileSync } from 'node:child_process';
 // Username + 5-digit PIN login; legacy username/password login must stay
 // until every user has set a PIN. No phone number, no SMS.
 test('username PIN login and legacy fallback are wired', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
   // UI: username+PIN form is the default, legacy path reachable.

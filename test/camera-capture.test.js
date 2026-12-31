@@ -9,7 +9,6 @@ import { execFileSync } from 'node:child_process';
 // and has no CAMERA permission, so the UI must say so inside the WebView
 // and point to Chrome / the installed PWA, without breaking gallery picks.
 test('camera inputs capture directly and gallery inputs stay separate', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const cameraInputs = app.match(/<input type="file" id="(?:inputTakePhoto|quickTakePhotoInput)"[^>]*>/g) || [];
   assert.equal(cameraInputs.length, 2, 'both camera inputs exist (form + quick chooser)');

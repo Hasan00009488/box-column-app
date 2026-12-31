@@ -6,7 +6,6 @@ import { execFileSync } from 'node:child_process';
 // Last visit per user: persisted on the user row, stamped on login and on
 // throttled session activity, and exposed ONLY to the primary owner.
 test('last visit is recorded and primary-owner only', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
   // Persisted column + seeding from live sessions.

@@ -6,7 +6,6 @@ import { execFileSync } from 'node:child_process';
 // میانگین روزانه: مبلغ به میلیون تومان و وزن به تن، جدا بر اساس روزهای
 // کاری دارای ثبت و روزهای تقویمی، در صفحه‌ی اصلی و گزارش ماهانه.
 test('daily average math: workdays vs calendar days, best day', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
 
   const start = app.indexOf('function dailyAverageStats');

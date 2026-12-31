@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 
 test('heavy and infinite idle animations are completely removed from Stable and Preview', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const [index, styles, pvCss] = await Promise.all([
     readFile('public/index.html', 'utf8'),
     readFile('public/styles.css', 'utf8'),

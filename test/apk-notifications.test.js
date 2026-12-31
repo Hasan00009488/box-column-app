@@ -10,7 +10,6 @@ import { execFileSync } from 'node:child_process';
 // session cookie, then shows a native notification. The actor never gets
 // their own event and the last seen id prevents repeats.
 test('server records notification events and serves them to the APK', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const worker = await readFile('src/worker.generated.js', 'utf8');
   assert.match(worker, /CREATE TABLE IF NOT EXISTS notification_events/);
   assert.match(worker, /async function recordNotificationEvent/);

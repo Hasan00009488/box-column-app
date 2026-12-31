@@ -9,7 +9,6 @@ import { execFileSync } from 'node:child_process';
 // synchronous whole-state JSON.stringify, and the columns list rendering
 // every column twice with no pagination.
 test('register/date path is light', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const index = await readFile('public/index.html', 'utf8');
 

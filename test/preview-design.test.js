@@ -7,7 +7,6 @@ import { execFileSync } from 'node:child_process';
 // html[data-channel="preview"], so the stable shell that normal users receive
 // is untouched. No infinite animations and no backdrop blur (performance).
 test('preview design system is scoped to the preview channel', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const css = await readFile('public/__preview/preview.css', 'utf8');
   const init = await readFile('public/__preview/preview-init.js', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');

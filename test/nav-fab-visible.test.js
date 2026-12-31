@@ -9,7 +9,6 @@ import { execFileSync } from 'node:child_process';
 // top half of the circle. The redesign nav must opt out of that clipping
 // and keep a safe bottom offset so the whole button is visible and tappable.
 test('register fab in redesign nav is fully visible, not clipped', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const css = await readFile('public/styles.css', 'utf8');
   const index = await readFile('public/index.html', 'utf8');
   // The clipping source this guards against.

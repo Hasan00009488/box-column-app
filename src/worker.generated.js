@@ -1,81 +1,77 @@
+// GENERATED FILE — do not edit directly.
+// Built deterministically by scripts/build-worker.mjs from canonical text
+// sources: src/lib.js, src/auth.js, src/worker-main.js.
+// Edit those sources and run: npm run build:worker
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
 // src/lib.js
 function splitShares(total) {
-  if (!Number.isInteger(total)) throw new Error("total must be integer tomans");
+  if (!Number.isInteger(total)) throw new Error('total must be integer tomans');
   const sign = total < 0 ? -1 : 1;
   const abs = Math.abs(total);
   const base = Math.floor(abs / 3);
   const rem = abs % 3;
-  return [0, 1, 2].map((i) => sign * (base + (i < rem ? 1 : 0)));
+  return [0,1,2].map(i => sign * (base + (i < rem ? 1 : 0)));
 }
 __name(splitShares, "splitShares");
 function normalizeCode(code) {
-  return String(code ?? "").replace(/[۰-۹]/g, (d) => "\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9".indexOf(d)).replace(/[٠-٩]/g, (d) => "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669".indexOf(d)).replace(/ي/g, "\u06CC").replace(/ك/g, "\u06A9").trim().replace(/\s+/g, " ").toUpperCase();
+  return String(code ?? '').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/ي/g,'ی').replace(/ك/g,'ک').trim().replace(/\s+/g,' ').toUpperCase();
 }
 __name(normalizeCode, "normalizeCode");
 function amountFor(weightKg, pricePerKg) {
-  const grams = Math.round(Number(weightKg) * 1e3);
-  if (!Number.isFinite(grams) || grams <= 0) throw Object.assign(new Error("\u0648\u0632\u0646 \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A"), { status: 400 });
-  if (!Number.isInteger(pricePerKg) || pricePerKg <= 0) throw Object.assign(new Error("\u0642\u06CC\u0645\u062A \u0645\u0639\u062A\u0628\u0631 \u0646\u06CC\u0633\u062A"), { status: 400 });
-  return { grams, amount: Math.round(grams * pricePerKg / 1e3) };
+  const grams = Math.round(Number(weightKg) * 1000);
+  if (!Number.isFinite(grams) || grams <= 0) throw Object.assign(new Error('وزن معتبر نیست'),{status:400});
+  if (!Number.isInteger(pricePerKg) || pricePerKg <= 0) throw Object.assign(new Error('قیمت معتبر نیست'),{status:400});
+  return { grams, amount: Math.round(grams * pricePerKg / 1000) };
 }
 __name(amountFor, "amountFor");
 function isValidJalaliDate(s) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||''));
   if (!m) return false;
-  const y = +m[1], mo = +m[2], d = +m[3];
-  if (y < 1300 || y > 1500 || mo < 1 || mo > 12 || d < 1) return false;
-  const max = mo <= 6 ? 31 : mo <= 11 ? 30 : isLeapJalali(y) ? 30 : 29;
-  return d <= max;
+  const y=+m[1], mo=+m[2], d=+m[3];
+  if (y<1300||y>1500||mo<1||mo>12||d<1) return false;
+  const max = mo<=6?31:mo<=11?30:(isLeapJalali(y)?30:29);
+  return d<=max;
 }
 __name(isValidJalaliDate, "isValidJalaliDate");
 function isLeapJalali(y) {
-  const breaks = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
-  let jp = breaks[0], jump = 0;
-  for (let i = 1; i < breaks.length; i++) {
-    const jm = breaks[i];
-    jump = jm - jp;
-    if (y < jm) break;
-    jp = jm;
-  }
-  let n = y - jp;
-  if (jump - n < 6) n = n - jump + Math.floor((jump + 4) / 33) * 33;
-  let leap = ((n + 1) % 33 - 1) % 4;
-  if (leap === -1) leap = 4;
-  return leap === 0;
+  const breaks=[-61,9,38,199,426,686,756,818,1111,1181,1210,1635,2060,2097,2192,2262,2324,2394,2456,3178];
+  let jp=breaks[0], jump=0;
+  for(let i=1;i<breaks.length;i++){const jm=breaks[i];jump=jm-jp;if(y<jm)break;jp=jm;}
+  let n=y-jp;
+  if(jump-n<6)n=n-jump+Math.floor((jump+4)/33)*33;
+  let leap=((n+1)%33-1)%4;
+  if(leap===-1)leap=4;
+  return leap===0;
 }
 __name(isLeapJalali, "isLeapJalali");
-function monthOf(date2) {
-  return String(date2).slice(0, 7);
-}
+function monthOf(date){ return String(date).slice(0,7); }
 __name(monthOf, "monthOf");
-function requireRole(user, roles) {
-  if (!user || !user.is_active) {
-    const e = new Error("\u062F\u0633\u062A\u0631\u0633\u06CC \u0634\u0645\u0627 \u0641\u0639\u0627\u0644 \u0646\u06CC\u0633\u062A");
-    e.status = 403;
-    throw e;
-  }
-  if (!roles.includes(user.role)) {
-    const e = new Error("\u0628\u0631\u0627\u06CC \u0627\u06CC\u0646 \u06A9\u0627\u0631 \u062F\u0633\u062A\u0631\u0633\u06CC \u0646\u062F\u0627\u0631\u06CC\u062F");
-    e.status = 403;
-    throw e;
-  }
+function requireRole(user, roles){
+  if(!user || !user.is_active) { const e=new Error('دسترسی شما فعال نیست'); e.status=403; throw e; }
+  if(!roles.includes(user.role)){ const e=new Error('برای این کار دسترسی ندارید'); e.status=403; throw e; }
 }
 __name(requireRole, "requireRole");
 
 // src/auth.js
-var PASSWORD_ITERATIONS = 1e5;
-var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
-var SESSION_IDLE_MS = 24 * 60 * 60 * 1e3;
-var SESSION_TOUCH_MS = 5 * 60 * 1e3;
-var SESSION_COOKIE = "__Host-box-session";
+// Authentication primitives for Rasin Sazeh (PBKDF2 password/PIN hashing,
+// the strengthened password policy actually shipped in the Worker, and
+// session-cookie helpers). This module is the canonical text source: the
+// deployable bundle src/worker.generated.js is produced from it by
+// scripts/build-worker.mjs — edit here, then run `npm run build:worker`.
+// Keep values in sync with what the Worker ships (tests import this file
+// directly, and test/build-reproducible.test.js pins the parity).
+const PASSWORD_ITERATIONS = 100000;
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_IDLE_MS = 24 * 60 * 60 * 1000;
+const SESSION_TOUCH_MS = 5 * 60 * 1000;
+const SESSION_COOKIE = "__Host-box-session";
 // Preview channel: a server-side, per-session beta shell for the admin only.
 // The stable shell stays at version "79"; the preview overlay has its own version.
-var PREVIEW_VERSION = "82-preview.1";
-var PREVIEW_ASSET_PREFIX = "/__preview/";
-var enc = new TextEncoder();
+const PREVIEW_VERSION = "82-preview.1";
+const PREVIEW_ASSET_PREFIX = "/__preview/";
+const enc = new TextEncoder();
 function bytesToBase64Url(bytes) {
   let bin = "";
   for (const b of bytes) bin += String.fromCharCode(b);
@@ -102,7 +98,7 @@ __name(isValidUsername, "isValidUsername");
 // reset (never on /api/auth/login), so existing accounts are never locked out.
 // Checks run on a copy with Persian/Arabic digits normalized to ASCII; the password
 // itself is returned unchanged so hashing behaves exactly as before.
-var WEAK_PASSWORDS = /* @__PURE__ */ new Set([
+const WEAK_PASSWORDS = new Set([
   "12345678", "123456789", "1234567890", "123123123", "11223344", "12121212", "12341234", "12344321",
   "87654321", "987654321", "11111111", "00000000", "22222222", "aaaaaaaa", "abcd1234", "abcd12345",
   "abc12345", "a1234567", "1234abcd", "1234qwer", "qwerty12", "qwerty123", "qwertyui", "qwerty1234",
@@ -251,14 +247,14 @@ function redactSecrets(value) {
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [
       k,
-      /password|token|secret/i.test(k) ? "[\u062D\u0630\u0641 \u0634\u062F]" : redactSecrets(v)
+      /password|token|secret/i.test(k) ? "[حذف شد]" : redactSecrets(v)
     ]));
   }
   return value;
 }
 __name(redactSecrets, "redactSecrets");
 
-// src/worker.js
+// src/worker-main.js
 var json = /* @__PURE__ */ __name((data, status = 200, extraHeaders = {}) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...extraHeaders } }), "json");
 var now = /* @__PURE__ */ __name(() => Date.now(), "now");
 var uid = /* @__PURE__ */ __name(() => crypto.randomUUID(), "uid");
@@ -8754,12 +8750,7 @@ var worker_secure = {
     return new Response(secured.body, { status: secured.status, statusText: secured.statusText, headers });
   }
 };
+
 export {
   worker_secure as default
 };
-//# sourceMappingURL=worker.js.map
-
-
-
-
-

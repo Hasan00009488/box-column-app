@@ -1,3 +1,7 @@
+// DEPRECATED (manual use only): extracts the legacy snapshots/live-v82 archive.
+// The build, the tests, and the Cloudflare build command no longer call this;
+// canonical sources are the text files in src/ and public/. Kept only so the
+// old archive remains readable.
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import { brotliDecompressSync } from 'node:zlib';
 import path from 'node:path';

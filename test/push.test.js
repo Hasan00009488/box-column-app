@@ -13,7 +13,6 @@ const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
 const fromB64url = (s) => new Uint8Array(Buffer.from(s, 'base64url'));
 
 async function loadPush() {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const start = worker.indexOf('// --- Web Push notifications');
   const endMarker = '// --- End Web Push ---';
@@ -301,7 +300,6 @@ test('send logic: actor excluded, disabled/inactive skipped, expired deleted', a
 });
 
 test('wiring: permission only on click, routes behind session, SW handlers', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const app = await readFile('public/app.js', 'utf8');
   const sw = await readFile('public/sw.js', 'utf8');

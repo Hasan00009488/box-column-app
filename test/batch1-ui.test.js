@@ -6,7 +6,6 @@ import { execFileSync } from 'node:child_process';
 // Batch 1: home status + primary PIN reminder + discoverable section
 // entries + settings tabs + bottom-nav state/clearance.
 test('batch1 home status, PIN reminder, section entries and settings tabs are wired', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const css = await readFile('public/styles.css', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');

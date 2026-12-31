@@ -8,7 +8,6 @@ import { execFileSync } from 'node:child_process';
 // by Hasan) and English display name "Rasin Sazeh" (title, PWA manifest,
 // home-screen label, APK label). Persian in-app text stays untouched.
 test('new icon everywhere + English display name Rasin Sazeh', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const manifest = JSON.parse(await readFile('release-manifest.json', 'utf8'));
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const index = await readFile('public/index.html', 'utf8');

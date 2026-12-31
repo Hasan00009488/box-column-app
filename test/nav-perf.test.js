@@ -10,7 +10,6 @@ import { execFileSync } from 'node:child_process';
 // content, and the columns list built BOTH the desktop table and the
 // mobile cards (60 rows each) on every visit.
 test('page navigation is instant and light', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const index = await readFile('public/index.html', 'utf8');
 

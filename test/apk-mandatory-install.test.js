@@ -10,7 +10,6 @@ import { execFileSync } from 'node:child_process';
 // are plain Android WebViews with no version signal, and that absence means
 // old. Browser, installed PWA and iPhone are never blocked.
 test('old APK is blocked until APK 3.3 is installed', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const css = await readFile('public/styles.css', 'utf8');
   assert.match(app, /const REQUIRED_APK_VERSION='3\.3';/);

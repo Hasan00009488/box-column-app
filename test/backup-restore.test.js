@@ -46,7 +46,6 @@ function fakeSnapshotDb(capture) {
 }
 
 async function loadSnapshot({ maxChars = 1800 * 1024, nowTs = 1767225600000 } = {}) {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const start = worker.indexOf('let backupHealthTableReady = false;');
   const endMarker = '__name(snapshot, "snapshot");';
@@ -163,7 +162,6 @@ function fakeKv() {
 }
 
 async function loadExternal(nowTs, rows) {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const start = worker.indexOf('// --- External backup');
   const endMarker = '__name(runExternalBackup, "runExternalBackup");';
@@ -355,7 +353,6 @@ test('chunk assembly verifies SHA-256 and rejects tampered manifests', async () 
 });
 
 test('wiring: primary-only health + external download, UI warning, runbook present', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const app = await readFile('public/app.js', 'utf8');
   assert.match(worker, /const backupHealth = isPrimaryOwner\(user, env\) \? await getBackupHealth\(env\) : void 0;/);

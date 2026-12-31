@@ -10,7 +10,6 @@ import { execFileSync } from 'node:child_process';
 // primary-owner only; a missing binding must never break the app.
 
 async function loadExternalBackup(nowTs) {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const start = worker.indexOf('// --- External backup');
   const endMarker = '__name(runExternalBackup, "runExternalBackup");';
@@ -162,7 +161,6 @@ test('KV failure is recorded as error status, not thrown', async () => {
 });
 
 test('wiring: cron + KV binding without id or R2, primary-owner gate, scheduled handler, settings UI', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const app = await readFile('public/app.js', 'utf8');
   const wrangler = await readFile('wrangler.toml', 'utf8');

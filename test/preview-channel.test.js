@@ -8,7 +8,6 @@ import { execFileSync } from 'node:child_process';
 // is on, only that admin session receives the preview HTML/files/version and
 // every other request for the preview files is rejected by the Worker.
 test('preview channel is server-gated, session-scoped and admin-only', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const app = await readFile('public/app.js', 'utf8');
   const sw = await readFile('public/sw.js', 'utf8');
@@ -16,8 +15,8 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
   const previewCss = await readFile('public/__preview/preview.css', 'utf8');
 
   // Server-side state: one row per preview session, only valid for an active admin session.
-  assert.match(worker, /var PREVIEW_VERSION = "82-preview\.\d+";/);
-  assert.match(worker, /var PREVIEW_ASSET_PREFIX = "\/__preview\/";/);
+  assert.match(worker, /(?:var|const) PREVIEW_VERSION = "82-preview\.\d+";/);
+  assert.match(worker, /(?:var|const) PREVIEW_ASSET_PREFIX = "\/__preview\/";/);
   assert.match(worker, /CREATE TABLE IF NOT EXISTS preview_sessions \(session_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, enabled_at INTEGER NOT NULL\)/);
   assert.match(worker, /async function previewContext\(request, env\)/);
   assert.ok(worker.includes('FROM preview_sessions p JOIN sessions s ON s.id=p.session_id JOIN users u ON u.id=s.user_id'));
@@ -92,7 +91,7 @@ test('stable shell version stays in sync and preview overlay uses its own versio
   assert.ok(index.includes(`styles.css?v=${v}`));
   assert.match(worker, new RegExp(`version: "${v}"`));
   // The preview version is a separate version the stable shell never advertises.
-  const pv = worker.match(/var PREVIEW_VERSION = "([^"]+)"/)[1];
+  const pv = worker.match(/(?:var|const) PREVIEW_VERSION = "([^"]+)"/)[1];
   assert.notEqual(pv, v);
   assert.ok(index.includes(`app.js?v=${v}`) && !index.includes(pv), 'stable index.html never references the preview version');
 });

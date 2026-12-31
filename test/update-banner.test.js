@@ -9,7 +9,6 @@ import { execFileSync } from 'node:child_process';
 // a half-filled column form away. Detection is dual: waiting service
 // worker + /api/app-version polling (APK WebView may not fire SW updates).
 test('update banner replaces silent auto-reload', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   const sw = await readFile('public/sw.js', 'utf8');
   const index = await readFile('public/index.html', 'utf8');

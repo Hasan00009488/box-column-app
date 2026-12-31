@@ -1,14 +1,10 @@
-import { readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+// Legacy alias kept for existing callers (test/release.test.js, older docs).
+// The old verify extracted snapshots/live-v82 and fetched missing assets
+// from the live site; verification is now fully local and offline — see
+// scripts/verify-local.mjs and scripts/build-worker.mjs.
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'inherit' });
-execFileSync(process.execPath, ['scripts/fetch-live-assets.mjs'], { stdio: 'inherit' });
-const manifest = JSON.parse(await readFile('release-manifest.json', 'utf8'));
-for (const [assetPath, info] of Object.entries(manifest.assets)) {
-  const raw = await readFile(path.join('public', assetPath));
-  if (createHash('sha256').update(raw).digest('hex') !== info.sha256File) throw new Error('Asset hash mismatch: ' + assetPath);
-}
-const worker = await readFile('src/worker.generated.js');
-if (createHash('sha256').update(worker).digest('hex') !== manifest.workerSha256) throw new Error('Worker bundle hash mismatch');
-console.log(`Exact live Worker and all ${Object.keys(manifest.assets).length} public assets verified.`);
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+execFileSync(process.execPath, [path.join(root, 'scripts', 'verify-local.mjs')], { stdio: 'inherit', cwd: root });

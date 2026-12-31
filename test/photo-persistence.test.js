@@ -6,7 +6,6 @@ import { execFileSync } from 'node:child_process';
 // Regression: a column photo must never be reported as saved before the
 // server confirms it, and a failed/interrupted upload must stay queued.
 test('column photos are queued durably before upload and confirmed by server', async () => {
-  execFileSync(process.execPath, ['scripts/unpack-live-snapshot.mjs'], { stdio: 'pipe' });
   const app = await readFile('public/app.js', 'utf8');
   assert.match(app, /PHOTO_QUEUE_KEY='rasin_photo_queue_v1'/);
   assert.match(app, /OFFLINE_KV_KEYS=\[[^\]]*PHOTO_QUEUE_KEY\]/);
