@@ -42,7 +42,7 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
   // Version endpoint: preview version ONLY for the preview admin session; the
   // stable version (and channel "stable") for everyone else, always.
   assert.ok(worker.includes('if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.4" });'));
-  assert.ok(worker.includes('return json({ version: "85", apkUrl: "/rasin-saze.apk", apkVersion: "3.4", channel: "stable" });'));
+  assert.ok(worker.includes('return json({ version: "86", apkUrl: "/rasin-saze.apk", apkVersion: "3.4", channel: "stable" });'));
 
   // State tells admins whether the channel is available/enabled; non-admins
   // only ever hear "stable" (no preview version leaks to them).
@@ -65,7 +65,7 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
   assert.ok(app.includes("await switchShellChannel(next?'preview':'stable');"));
   assert.ok(app.includes('function dropShellCaches(){'));
   // Leaving the preview shell drops cached shells so the stable HTML is fetched at once.
-  assert.ok(app.includes("if(IS_PREVIEW_SHELL){ S=null; await dropShellCaches(); location.replace('/?t='+Date.now()); return; }"));
+  assert.ok(app.includes("if(IS_PREVIEW_SHELL){ S=null; try{delete document.documentElement.dataset.ownerLayout;}catch{} await dropShellCaches(); location.replace('/?t='+Date.now()); return; }"));
 
   // Service worker: forced reloads (?t=) prefer the network so the other
   // channel's cached HTML is never handed back.
@@ -85,7 +85,7 @@ test('stable shell version stays in sync and preview overlay uses its own versio
   const index = await readFile('public/index.html', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const v = sw.match(/const VERSION = '(\d+)'/)[1];
-  assert.equal(v, '85');
+  assert.equal(v, '86');
   assert.match(app, new RegExp(`APP_SHELL_VERSION='${v}'`));
   assert.ok(index.includes(`app.js?v=${v}`));
   assert.ok(index.includes(`styles.css?v=${v}`));

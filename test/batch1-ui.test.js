@@ -62,3 +62,20 @@ test('batch1 home status, PIN reminder, section entries and settings tabs are wi
   assert.match(worker, /فقط مدیر اصلی می‌تواند پشتیبان داخلی را دانلود کند/);
   assert.match(worker, /isPrimaryOwner\(user, env\) \? all\(env, "SELECT id,kind,label,created_at,length\(payload\) AS size FROM backups/);
 });
+
+test('owner bento layout is primary-only and print-safe', async () => {
+  const app = await readFile('public/app.js', 'utf8');
+  const css = await readFile('public/styles.css', 'utf8');
+  assert.match(app, /function syncOwnerLayout\(\)\{try\{if\(isPrimaryMe\(\)\)document\.documentElement\.dataset\.ownerLayout='bento';else delete document\.documentElement\.dataset\.ownerLayout;\}catch\{\}\}/);
+  assert.match(app, /function render\(\)\{\s*syncOwnerLayout\(\);/);
+  const homeStart = app.indexOf('function homePage()');
+  const home = app.slice(homeStart, app.indexOf('function options(', homeStart));
+  assert.match(home, /const ownerBento=isPrimaryMe\(\);/);
+  assert.match(home, /owner-bento-home/);
+  assert.match(home, /owner-hero-register/);
+  assert.match(home, /owner-bento-tools/);
+  assert.match(css, /html\[data-owner-layout="bento"\][\s\S]*\.owner-bento-tools/);
+  assert.match(css, /html\[data-owner-layout="bento"\][\s\S]*\.owner-hero-register\{order:-1/);
+  assert.match(css, /html\[data-owner-layout="bento"\][\s\S]*#bottomNav\{left:14px!important/);
+  assert.match(css, /@media print\{\s*html\[data-owner-layout="bento"\] body\{background:#fff!important/);
+});

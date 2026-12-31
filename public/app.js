@@ -1438,8 +1438,8 @@ window.logout=async()=>{
   offlineMode=false; offlineSavedAt=null;
   supportTicketsList=null; supportTicketsError='';
   if(window.__rasinInvestments&&window.__rasinInvestments.cleanupOnLogout)try{window.__rasinInvestments.cleanupOnLogout();}catch{}
-  if(IS_PREVIEW_SHELL){ S=null; await dropShellCaches(); location.replace('/?t='+Date.now()); return; }
-  S=null; page='home'; document.body.classList.remove('rd'); await load();
+  if(IS_PREVIEW_SHELL){ S=null; try{delete document.documentElement.dataset.ownerLayout;}catch{} await dropShellCaches(); location.replace('/?t='+Date.now()); return; }
+  S=null; page='home'; try{delete document.documentElement.dataset.ownerLayout;}catch{} document.body.classList.remove('rd'); await load();
 };
 function loadErrorScreen(msg){
   $('#bottomNav').innerHTML='';
@@ -1904,6 +1904,7 @@ function offlineQueueCard(){
 }
 let lastRenderedHtml='',lastRenderedPage='',lastRenderedMain=null;
 function render(){
+  syncOwnerLayout();
   document.body.classList.toggle('rd',redesignOn());
   nav();
   const pages={home:homePage,register:registerPage,columns:columnsPage,projects:projectsPage,report:reportPage,calendar:calendarPage,expenses:expensesPage,attendance:attendancePage,invoices:invoicesPage,payments:paymentsPage,notes:notesPage,compare:comparePage,settings:settingsPage,support:supportPage};
@@ -1962,6 +1963,7 @@ function attendanceTodayCard(){
   </div>`;
 }
 function isPrimaryMe(){try{return !!(S&&S.me&&isAdmin()&&Number(S.me.is_primary)===1);}catch{return false;}}
+function syncOwnerLayout(){try{if(isPrimaryMe())document.documentElement.dataset.ownerLayout='bento';else delete document.documentElement.dataset.ownerLayout;}catch{}}
 function primaryPinReminderCard(){
   if(!isPrimaryMe()||S.me.has_pin)return '';
   return `<div class="card pin-reminder-card" data-pin-reminder="1"><h2>پین مدیر اصلی تنظیم نشده است</h2><p class="muted" style="margin:0 0 10px">برای امنیت حسابت یک پین پنج‌رقمی بساز تا ورود با نام کاربری و پین فعال شود.</p><button class="primary" style="width:100%" data-ui="click:go" data-ui-args="${esc(JSON.stringify(['settings']))}">رفتن به تنظیمات و ساخت پین</button></div>`;
@@ -1998,7 +2000,8 @@ function homePage(){
   ].join('');
 
   const totalAmount=Number(S.summary.totalAmount||0), received=S.payments.reduce((sum,p)=>sum+Number(p.amount||0),0), debt=totalAmount-received;
-  return header('رصین سازه','مونتاژ باکس ستون')+`<main>
+  const ownerBento=isPrimaryMe();
+  return header('رصین سازه',ownerBento?'کارگاه، یک نگاه':'مونتاژ باکس ستون')+`<main${ownerBento?' class="owner-bento-home"':''}>
     <div class="card row"><div>وارد شده با <b>${esc(S.me.display_name||S.me.username||S.me.email)}</b><br><span class="muted" dir="ltr">${esc(S.me.username&&S.me.username!==S.me.email?S.me.username+' • '+S.me.email:S.me.email)}</span></div><button class="fixed" data-ui="click:logout">خروج</button></div>
     ${homeStatusCard()}
     ${primaryPinReminderCard()}
@@ -2020,9 +2023,9 @@ function homePage(){
       ${S.summary.shares.map((v,i)=>`<div class="dash-row"><span>${esc(partnerName(i+1))}</span><b>${fmt(v)} تومان</b></div>`).join('')}
     </div>
     <div class="card"><h2 style="margin:0 0 4px">وضعیت ستون‌ها</h2>${renderStatusStackBar(S.columns)}</div>
-    ${canEdit()?`<button class="primary" style="width:100%;min-height:64px;font-size:20px;margin-bottom:14px" data-ui="click:go" data-ui-args="[&quot;register&quot;]">ثبت ستون جدید</button>`:''}
+    ${canEdit()?`<button class="primary${ownerBento?' owner-hero-register':''}" style="width:100%;min-height:64px;font-size:20px;margin-bottom:14px" data-ui="click:go" data-ui-args="[&quot;register&quot;]">ثبت ستون جدید</button>`:''}
     <div class="section-title">ابزارها</div>
-    <div class="home-tools-grid">${toolCards.map(renderMenuCard).join('')}${sectionCards}</div>
+    <div class="home-tools-grid${ownerBento?' owner-bento-tools':''}">${toolCards.map(renderMenuCard).join('')}${sectionCards}</div>
   </main>`;
 }
 function options(list,value='',label=x=>x.name){return list.map(x=>`<option value="${x.id}" ${x.id===value?'selected':''}>${esc(label(x))}</option>`).join('');}
@@ -5242,7 +5245,7 @@ window.addEventListener('appinstalled',()=>{
 // chooses. The update is mandatory (Hasan: «اینو اجباری کن آپدیت»): the
 // banner is a full-screen blocking overlay with no «بعداً» dismiss, so the
 // old shell cannot keep being used once a newer version is on the server.
-const APP_SHELL_VERSION='85';
+const APP_SHELL_VERSION='86';
 // On the preview channel the shell's own version is the preview version the
 // Worker stamped into the HTML; the stable shell keeps APP_SHELL_VERSION.
 const SHELL_VERSION=IS_PREVIEW_SHELL&&PREVIEW_META.version?PREVIEW_META.version:APP_SHELL_VERSION;

@@ -4504,3 +4504,47 @@ html.inv-section-open #bottomNav button.active{background:transparent;color:var(
   html[data-ui="v82"] body main{padding-bottom:36px!important}
 }
 @media print{html[data-ui="v82"] body{padding-bottom:0!important}}
+
+
+/* Owner-only Bento layout: applied only when html[data-owner-layout="bento"]
+   is set by syncOwnerLayout() for the primary account. Non-primary admins
+   never get the attribute, so their shell is unchanged. Print/PDF stays
+   white and official via the print block at the end of this section. */
+html[data-owner-layout="bento"] body header{background:linear-gradient(135deg,#26324d,#4b5b84)!important;color:#fff!important;border-bottom:0!important;border-radius:0 0 26px 26px;box-shadow:0 12px 28px rgba(38,50,77,.25)!important}
+html[data-owner-layout="bento"] body header h1{color:#fff!important}
+html[data-owner-layout="bento"] body header p{color:rgba(255,255,255,.82)!important}
+html[data-owner-layout="bento"] body{padding-bottom:112px}
+html[data-owner-layout="bento"] body .owner-bento-home{display:flex;flex-direction:column}
+html[data-owner-layout="bento"] body .owner-bento-home>.card{border-radius:20px}
+html[data-owner-layout="bento"] body .owner-bento-home .owner-hero-register{order:-1;width:100%!important;min-height:104px!important;font-size:22px!important;background:linear-gradient(135deg,#f2b63d,#e8a317)!important;color:#201600!important;border:0!important;border-radius:22px!important;box-shadow:0 14px 28px rgba(232,163,23,.35)!important;margin:2px 0 14px!important}
+html[data-owner-layout="bento"] body .owner-bento-home .home-status-card{order:1}
+html[data-owner-layout="bento"] body .owner-bento-home [data-pin-reminder="1"]{order:2}
+html[data-owner-layout="bento"] body .owner-bento-home>.grid{order:3}
+html[data-owner-layout="bento"] body .owner-bento-home .kpi-card{min-height:104px;border-radius:20px}
+html[data-owner-layout="bento"] body .owner-bento-home .dark-card{background:linear-gradient(145deg,#26324d,#33415f)!important;border-radius:22px!important}
+html[data-owner-layout="bento"] body .owner-bento-home>.dark-card{order:4}
+html[data-owner-layout="bento"] body .owner-bento-home .section-title{order:5}
+html[data-owner-layout="bento"] body .owner-bento-home .home-tools-grid{order:6}
+html[data-owner-layout="bento"] body .owner-bento-tools{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card{min-height:78px;border-radius:18px}
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card:nth-child(1),
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card:nth-child(2){grid-column:span 3;min-height:94px;flex-direction:column;justify-content:center;text-align:center}
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card:nth-child(3),
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card:nth-child(4),
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card:nth-child(5){grid-column:span 2}
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card:nth-child(6),
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card:nth-child(7),
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card:nth-child(8),
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card:nth-child(9){grid-column:span 3}
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card.pl-home-card{order:-1;grid-column:1 / -1;min-height:66px;background:linear-gradient(135deg,#26324d,#3c4a6b)!important;color:#fff!important;border-color:transparent!important}
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card.pl-home-card .menu-ic{background:#f2b63d!important;color:#201600!important;border-color:transparent!important}
+html[data-owner-layout="bento"] body .owner-bento-tools .menu-card[data-section-entry="investments"]{grid-column:1 / -1}
+html[data-owner-layout="bento"] body.rd #bottomNav,
+html[data-owner-layout="bento"] body #bottomNav{left:14px!important;right:14px!important;bottom:calc(14px + env(safe-area-inset-bottom))!important;border-radius:999px!important;border:1px solid rgba(38,50,77,.12)!important;background:rgba(255,255,255,.95)!important;box-shadow:0 14px 34px rgba(38,50,77,.22)!important;padding:8px 6px!important}
+html[data-owner-layout="bento"][data-theme="dark"] body #bottomNav{background:rgba(27,34,52,.92)!important}
+html[data-owner-layout="bento"] body.rd #bottomNav button[data-nav-id="register"] .nav-ic{width:21px!important;height:21px!important;padding:0!important;margin:0!important;border-radius:0!important;background:transparent!important;color:inherit!important;stroke:currentColor!important;box-shadow:none!important}
+@media print{
+  html[data-owner-layout="bento"] body{background:#fff!important;color:#000!important;padding-bottom:0!important}
+  html[data-owner-layout="bento"] body header,html[data-owner-layout="bento"] #bottomNav,html[data-owner-layout="bento"] .owner-hero-register{display:none!important}
+  html[data-owner-layout="bento"] body .card,html[data-owner-layout="bento"] body .menu-card,html[data-owner-layout="bento"] body .dark-card{background:#fff!important;color:#000!important;border-color:#bbb!important;box-shadow:none!important}
+}
