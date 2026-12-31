@@ -258,6 +258,7 @@
     st.open = true;
     st.view = 'main';
     st.activePersonId = null;
+    if (window.__rasinSaveRoute) window.__rasinSaveRoute('#personal');
     if (pushHash !== false && location.hash !== '#personal') {
       try { history.pushState(null, '', '#personal'); } catch (e) { location.hash = '#personal'; }
     }
@@ -272,6 +273,7 @@
     st.activePersonId = personId;
     st.personDetail = null;
     var h = '#personal/person/' + encodeURIComponent(personId);
+    if (window.__rasinSaveRoute) window.__rasinSaveRoute(h);
     if (pushHash !== false && location.hash !== h) {
       try { history.pushState(null, '', h); } catch (e) { location.hash = h; }
     }
@@ -295,6 +297,7 @@
     if (location.hash.indexOf('#personal') === 0) {
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
     }
+    if (window.__rasinSaveRoute) window.__rasinSaveRoute('#home');
     var homeBtn = document.querySelector('#bottomNav button[data-nav-id="home"], #bottomNav button:first-child');
     if (homeBtn) homeBtn.click();
     else if (typeof window.go === 'function') window.go('home');

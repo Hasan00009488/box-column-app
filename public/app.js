@@ -33,7 +33,53 @@ function num(s){
   return Number(t);
 }
 let S=null, page='home', reportMonth='', calMonth='', search='', filters={}, offlineMode=false;
-try{const _hp=String(location.hash||'').slice(1);if(['home','register','columns','projects','report','calendar','expenses','attendance','invoices','payments','notes','compare','settings','support'].includes(_hp))page=_hp;}catch{}
+// Refresh/reopen route restore: the APK and the installed PWA open at '/'
+// (no hash), so the current page is also kept in localStorage and restored
+// before the first render. Only the route name is stored — never any
+// personal/investment data — and owner/admin routes are re-checked against
+// the signed-in user after load (rasinGuardRouteForUser).
+const RASIN_ROUTE_KEY='rasinCurrentRoute';
+const RASIN_MAIN_PAGES=['home','register','columns','projects','report','calendar','expenses','attendance','invoices','payments','notes','compare','settings','support'];
+function rasinValidRoute(h){
+  h=String(h||''); if(!h.startsWith('#')||h.length<2||h.length>140) return '';
+  const p=h.slice(1);
+  if(RASIN_MAIN_PAGES.includes(p)||p==='personal'||p==='investments'||p==='my-investments') return h;
+  if(/^personal\/person\/[^/\s]+$/.test(p)) return h;
+  if(/^investments\/partner\/[123]$/.test(p)) return h;
+  if(/^investment\/[^/\s]+$/.test(p)) return h;
+  return '';
+}
+function rasinSaveRoute(h){
+  try{ const v=rasinValidRoute(String(h||'').startsWith('#')?h:'#'+h); if(v) localStorage.setItem(RASIN_ROUTE_KEY,v); }catch{}
+}
+function rasinClearRoute(){ try{ localStorage.removeItem(RASIN_ROUTE_KEY); }catch{} }
+window.__rasinSaveRoute=rasinSaveRoute;
+window.__rasinClearRoute=rasinClearRoute;
+function rasinGuardRouteForUser(){
+  try{
+    const h=rasinValidRoute(location.hash||'');
+    let bad=false;
+    if(h==='#personal'||h.indexOf('#personal/')===0||h==='#my-investments'){ if(!isPrimaryMe()) bad=true; }
+    else if(h==='#investments'||h.indexOf('#investments/')===0||h.indexOf('#investment/')===0){ if(!isAdmin()) bad=true; }
+    if(bad){
+      rasinSaveRoute('#home');
+      try{ history.replaceState(null,'','#home'); }catch{}
+      page='home';
+    }
+  }catch{}
+}
+let rasinRouteRestored=false;
+try{
+  const _curHash=String(location.hash||'');
+  if(rasinValidRoute(_curHash)) rasinSaveRoute(_curHash);
+  else{
+    let _stored=''; try{ _stored=rasinValidRoute(localStorage.getItem(RASIN_ROUTE_KEY)||''); }catch{}
+    if(_stored){ try{ history.replaceState(null,'',_stored); }catch{ location.hash=_stored; } rasinRouteRestored=true; }
+  }
+  try{ const _navT=((performance.getEntriesByType&&performance.getEntriesByType('navigation')[0])||{}).type; if(_navT==='reload') rasinRouteRestored=true; }catch{}
+  if(rasinRouteRestored) document.documentElement.classList.add('rs-route-restored');
+}catch{}
+try{const _hp=String(location.hash||'').slice(1).split('?')[0];if(RASIN_MAIN_PAGES.includes(_hp))page=_hp;}catch{}
 // Preview channel: the Worker injects these meta tags ONLY into the HTML it
 // serves to an admin session that turned the preview channel on. Every other
 // request has no tags and stays on the stable shell and stable version.
@@ -1357,7 +1403,7 @@ function authScreen(setup,adminEmail='',mode='pin'){
       try{
         await authPost('/api/auth/login-pin',{username:String(data.username||'').trim(),pin:faDigits(data.pin)});
         try{localStorage.setItem('rasin_username',String(data.username||'').trim());}catch(_){}
-        await loginProgress.complete(); page='home'; await load(); loginProgress.reset();
+        await loginProgress.complete(); page='home'; rasinSaveRoute('#home'); try{history.replaceState(null,'','#home');}catch{} await load(); loginProgress.reset();
       }catch(err){ loginProgress.reset(); $('#authError').textContent=err.message; btn.disabled=false; }
     };
     return;
@@ -1390,7 +1436,7 @@ function authScreen(setup,adminEmail='',mode='pin'){
       if(setup && data.password!==data.password2) throw new Error('رمز و تکرارش یکی نیست');
       await authPost(setup?'/api/auth/setup':'/api/auth/login',{email:data.email,password:data.password});
       await loginProgress.complete();
-      page='home'; await load();
+      page='home'; rasinSaveRoute('#home'); try{history.replaceState(null,'','#home');}catch{} await load();
       loginProgress.reset();
     }catch(err){ loginProgress.reset(); $('#authError').textContent=err.message; btn.disabled=false; }
   };
@@ -1414,7 +1460,7 @@ function changePasswordScreen(){
     try{
       if(data.newPassword!==data.newPassword2) throw new Error('رمز تازه و تکرارش یکی نیست');
       await authPost('/api/auth/change-password',{currentPassword:data.currentPassword,newPassword:data.newPassword});
-      toast('رمز عوض شد','success'); page='home'; await load();
+      toast('رمز عوض شد','success'); page='home'; rasinSaveRoute('#home'); try{history.replaceState(null,'','#home');}catch{} await load();
     }catch(err){ $('#authError').textContent=err.message; btn.disabled=false; }
   };
 }
@@ -1440,8 +1486,9 @@ window.logout=async()=>{
   supportTicketsList=null; supportTicketsError='';
   if(window.__rasinInvestments&&window.__rasinInvestments.cleanupOnLogout)try{window.__rasinInvestments.cleanupOnLogout();}catch{}
   if(window.__rasinOwnerUI&&window.__rasinOwnerUI.cleanup)try{window.__rasinOwnerUI.cleanup();}catch{}
+  rasinClearRoute();
   if(IS_PREVIEW_SHELL){ S=null; try{delete document.documentElement.dataset.ownerLayout;}catch{} await dropShellCaches(); location.replace('/?t='+Date.now()); return; }
-  S=null; page='home'; try{delete document.documentElement.dataset.ownerLayout;}catch{} document.body.classList.remove('rd'); await load();
+  S=null; page='home'; try{history.replaceState(null,'','#home');}catch{} try{delete document.documentElement.dataset.ownerLayout;}catch{} document.body.classList.remove('rd'); await load();
 };
 function loadErrorScreen(msg){
   $('#bottomNav').innerHTML='';
@@ -1505,6 +1552,7 @@ async function load(attempt=0){
   lastStateSyncAt=fetchStartedAt;
   }
   showingCachedWhileLoading=false; offlineMode=false;
+  rasinGuardRouteForUser();
   if(typeof reconcileNativeSyncOutcomes==='function') reconcileNativeSyncOutcomes();
   if(typeof mirrorQueuesToNative==='function') mirrorQueuesToNative();
   cacheState(S); offlineSavedAt=Date.now();
@@ -1789,17 +1837,26 @@ window.setSettingsTab=(tab)=>{
 window.openPersonalSection=()=>{
   if(!isPrimaryMe())return;
   if(window.__rasinPersonal&&window.__rasinPersonal.openMain){window.__rasinPersonal.openMain(true);return;}
+  rasinSaveRoute('#personal');
   if(location.hash!=='#personal'){try{history.pushState(null,'','#personal');}catch{} location.hash='#personal';}
 };
 window.openInvestmentsSection=()=>{
   if(!isAdmin())return;
   if(window.__rasinInvestments&&window.__rasinInvestments.openList){window.__rasinInvestments.openList(true);return;}
+  rasinSaveRoute('#investments');
   if(location.hash!=='#investments'){try{history.pushState(null,'','#investments');}catch{} location.hash='#investments';}
+};
+window.openOwnerPortfolio=()=>{
+  if(!isPrimaryMe())return;
+  if(window.__rasinOwnerUI&&window.__rasinOwnerUI.openPortfolio){window.__rasinOwnerUI.openPortfolio(true);return;}
+  rasinSaveRoute('#my-investments');
+  if(location.hash!=='#my-investments'){try{history.pushState(null,'','#my-investments');}catch{} location.hash='#my-investments';}
 };
 window.go=(p,push=true)=>{
   if(columnOnly()&&!['columns','register'].includes(p)) p='columns';
   if(p!=='register')pendingColumnPhotos=[];
   page=p;
+  rasinSaveRoute('#'+p);
   if(push&&window.history&&history.pushState&&location.hash!=='#'+p){
     try{history.pushState({page:p},'','#'+p);}catch{}
   }
@@ -1813,6 +1870,7 @@ window.addEventListener('popstate',e=>{
   if(m&&m.innerHTML){closeModal();return;}
   if(S)go(e.state?.page||'home',false);
 });
+window.addEventListener('hashchange',()=>{ if(rasinValidRoute(location.hash||'')) rasinSaveRoute(location.hash); });
 const THEME_KEY='rasinTheme';
 const _themeMql=window.matchMedia?window.matchMedia('(prefers-color-scheme: dark)'):null;
 function getThemePref(){
@@ -2060,6 +2118,7 @@ function homePage(){
     ${ownerBento?`<div class="owner-lux-actions" role="group" aria-label="بخش‌های اختصاصی مالک">
       <button type="button" class="owner-lux-btn owner-lux-personal pl-home-card" data-pl-home-card="1" data-section-entry="personal" data-ui="click:openPersonalSection" aria-label="حساب شخصی من — فقط مالک">${svgIcon('wallet')}<span>حساب شخصی من</span><span class="owner-lux-chip">${svgIcon('lock')}<span>فقط مالک</span></span></button>
       <button type="button" class="owner-lux-btn owner-lux-invest" data-section-entry="investments" data-ui="click:openInvestmentsSection" aria-label="سرمایه‌گذاری من — فقط مالک">${svgIcon('trendingUp')}<span>سرمایه‌گذاری من</span><span class="owner-lux-chip">${svgIcon('lock')}<span>فقط مالک</span></span></button>
+      <button type="button" class="pl-home-card or-portfolio-home-card" data-or-portfolio-entry="1" data-ui="click:openOwnerPortfolio" aria-label="سرمایه‌گذاری من — پرتفوی شخصی، فقط مالک"><span class="pl-home-ic" style="background:var(--or-purple-soft);color:var(--or-purple);border-color:var(--or-border-purple)" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span><span class="pl-home-txt"><b>سرمایه‌گذاری من</b><span>پرتفوی شخصی (فقط مالک)</span></span></button>
     </div>`:''}
     <div class="card"><h2 style="margin:0 0 4px">وضعیت ستون‌ها</h2>${renderStatusStackBar(S.columns)}</div>
     ${canEdit()?`<button class="primary${ownerBento?' owner-hero-register':''}" style="width:100%;min-height:64px;font-size:20px;margin-bottom:14px" data-ui="click:go" data-ui-args="[&quot;register&quot;]">ثبت ستون جدید</button>`:''}
@@ -8688,6 +8747,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     st.open = true;
     st.view = 'list';
     st.activeId = null;
+    rasinSaveRoute('#investments');
     if (pushHash !== false && location.hash !== '#investments') {
       try { history.pushState(null, '', '#investments'); } catch (e) { location.hash = '#investments'; }
     }
@@ -8705,6 +8765,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     st.activeId = null;
     st.partnerDetail = null;
     var targetHash = '#investments/partner/' + s;
+    rasinSaveRoute(targetHash);
     if (pushHash !== false && location.hash !== targetHash) {
       try { history.pushState(null, '', targetHash); } catch (e) { location.hash = targetHash; }
     }
@@ -8727,6 +8788,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     st.activeId = assetId;
     st.activeTab = 'partners';
     var targetHash = '#investment/' + encodeURIComponent(assetId);
+    rasinSaveRoute(targetHash);
     if (pushHash !== false && location.hash !== targetHash) {
       try { history.pushState(null, '', targetHash); } catch (e) { location.hash = targetHash; }
     }
@@ -8744,6 +8806,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     if (location.hash.indexOf('#investment') === 0) {
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
     }
+    rasinSaveRoute('#home');
     var homeBtn = document.querySelector('#bottomNav button[data-ui-args*="home"], #bottomNav button:first-child');
     if (homeBtn) homeBtn.click();
     else if (typeof window.go === 'function') window.go('home');

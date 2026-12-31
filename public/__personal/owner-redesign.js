@@ -666,6 +666,7 @@
     if (pushHash !== false && location.hash !== '#my-investments') {
       try { history.pushState({ orPortfolio: true }, '', '#my-investments'); } catch (e) {}
     }
+    if (window.__rasinSaveRoute) window.__rasinSaveRoute('#my-investments');
     loadPortfolio();
   }
 
@@ -681,6 +682,7 @@
       if (location.hash === '#my-investments') {
         try { history.replaceState({}, '', '#home'); } catch (e) {}
       }
+      if (window.__rasinSaveRoute) window.__rasinSaveRoute('#home');
       var b = bridge();
       if (b && b.render) b.render();
     }

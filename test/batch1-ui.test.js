@@ -261,3 +261,38 @@ test('clean online banner is an icon-only signal chip; offline/queue bar unchang
   assert.match(css, /\.online-signal\{width:fit-content;flex-wrap:nowrap;/);
   assert.match(css, /\.online-signal-icon svg\{width:20px;height:20px;/);
 });
+
+test('refresh/reopen restores the current page and the owner entries do not jump', async () => {
+  const app = await readFile('public/app.js', 'utf8');
+  const css = await readFile('public/styles.css', 'utf8');
+  const personal = await readFile('public/__personal/personal.js', 'utf8');
+  const ownerUi = await readFile('public/__personal/owner-redesign.js', 'utf8');
+  // Route (name only, never data) is kept across refresh and across the
+  // APK/PWA root open, which arrives without a hash.
+  assert.match(app, /RASIN_ROUTE_KEY='rasinCurrentRoute'/);
+  assert.match(app, /history\.replaceState\(null,'',_stored\)/);
+  assert.match(app, /rs-route-restored/);
+  assert.match(app, /rasinSaveRoute\('#'\+p\)/);
+  assert.match(app, /window\.addEventListener\('hashchange',\(\)=>\{ if\(rasinValidRoute/);
+  // Owner/admin routes are re-checked against the signed-in user after load.
+  assert.match(app, /function rasinGuardRouteForUser\(\)/);
+  assert.match(app, /if\(!isPrimaryMe\(\)\) bad=true/);
+  assert.match(app, /rasinGuardRouteForUser\(\);/);
+  // Logout clears the stored route so the next account never inherits it.
+  assert.match(app, /rasinClearRoute\(\);/);
+  // Personal/portfolio modules record their routes through the app helper
+  // only; personal data itself is still never written to storage here.
+  assert.match(personal, /__rasinSaveRoute\('#personal'\)/);
+  assert.match(ownerUi, /__rasinSaveRoute\('#my-investments'\)/);
+  assert.doesNotMatch(personal, /localStorage\.setItem/);
+  // The portfolio entry is part of the first home paint (owner-only), so the
+  // late owner script no longer inserts it and shoves the page down; its
+  // opening stays primary-gated.
+  const homeStart = app.indexOf('function homePage()');
+  const home = app.slice(homeStart, app.indexOf('function options(', homeStart));
+  assert.match(home, /or-portfolio-home-card/);
+  assert.match(home, /data-ui="click:openOwnerPortfolio"/);
+  assert.match(app, /window\.openOwnerPortfolio=\(\)=>\{\s*if\(!isPrimaryMe\(\)\)return;/);
+  assert.match(css, /\.or-portfolio-home-card\{display:flex;/);
+  assert.match(css, /rs-route-restored body \.owner-lux-btn\{animation:none!important\}/);
+});
