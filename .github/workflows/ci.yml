@@ -1,0 +1,36 @@
+name: CI
+
+# Offline build from the tracked text sources (src/lib.js, src/auth.js,
+# src/worker-main.js) plus the full test suite. The build does not read
+# snapshots/ or the live site any more, so CI needs no secrets and no
+# network access beyond dependency installation.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build offline from text sources and run full tests
+        run: npm run build
+
+      - name: Fail if the committed generated bundle drifts from sources
+        run: git diff --exit-code -- src/worker.generated.js release-manifest.json
