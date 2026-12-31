@@ -42,7 +42,7 @@ test('preview channel is server-gated, session-scoped and admin-only', async () 
   // Version endpoint: preview version ONLY for the preview admin session; the
   // stable version (and channel "stable") for everyone else, always.
   assert.ok(worker.includes('if (pv) return json({ version: PREVIEW_VERSION, channel: "preview", apkUrl: "/rasin-saze.apk", apkVersion: "3.4" });'));
-  assert.ok(worker.includes('return json({ version: "91", apkUrl: "/rasin-saze.apk", apkVersion: "3.4", channel: "stable" });'));
+  assert.ok(worker.includes('return json({ version: "92", apkUrl: "/rasin-saze.apk", apkVersion: "3.4", channel: "stable" });'));
 
   // State tells admins whether the channel is available/enabled; non-admins
   // only ever hear "stable" (no preview version leaks to them).
@@ -85,7 +85,7 @@ test('stable shell version stays in sync and preview overlay uses its own versio
   const index = await readFile('public/index.html', 'utf8');
   const worker = await readFile('src/worker.generated.js', 'utf8');
   const v = sw.match(/const VERSION = '(\d+)'/)[1];
-  assert.equal(v, '91');
+  assert.equal(v, '92');
   assert.match(app, new RegExp(`APP_SHELL_VERSION='${v}'`));
   assert.ok(index.includes(`app.js?v=${v}`));
   assert.ok(index.includes(`styles.css?v=${v}`));
