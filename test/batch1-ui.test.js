@@ -193,3 +193,41 @@ test('v91 owner luxury layout match is primary-only and mobile-first', async () 
   assert.match(lux, /@media screen\{/);
   assert.doesNotMatch(lux, /@media print\{[^}]*owner-hero-register\{display:block/);
 });
+
+test('owner column shape appears in register form and empty-photo card slot, primary-only', async () => {
+  const app = await readFile('public/app.js', 'utf8');
+  const css = await readFile('public/styles.css', 'utf8');
+  // JS gate: the tile helper renders nothing unless the signed-in user is
+  // the primary owner, so admin accounts never get the shape in the DOM.
+  assert.match(app, /function ownerColShapeSvg\(\)/);
+  assert.match(app, /class="ocs-front"/);
+  assert.match(app, /function ownerColShapeTile\(cls\)\{\s*if\(!isPrimaryMe\(\)\)return '';/);
+  // Register form: owner-only preview block with the live code label.
+  const regStart = app.indexOf('function registerPage(');
+  const regEnd = app.indexOf('function renderColumnsList', regStart);
+  assert.ok(regStart > -1 && regEnd > regStart, 'registerPage located');
+  const reg = app.slice(regStart, regEnd);
+  assert.match(reg, /owner-col-preview/);
+  assert.match(reg, /ownerColShapeTile\('owner-col-shape-lg'\)/);
+  assert.match(reg, /id="ownerColShapeCode"/);
+  // Live label follows typing and autocomplete picks.
+  assert.match(app, /addEventListener\('input',updateShapeCode\)/);
+  assert.match(app, /getElementById\('ownerColShapeCode'\)/);
+  // Column card: shape fills the empty-photo slot only when no photo exists.
+  const colStart = app.indexOf('function renderColumnsList()');
+  const cols = app.slice(colStart, colStart + 9000);
+  assert.match(cols, /isPrimaryMe\(\)\?ownerColShapeTile\('owner-col-shape-card'\)/);
+  // CSS: every shape rule is scoped under the owner layout; no bare
+  // selectors leak to other accounts, and the old outline ::before tile
+  // is gone (replaced by this real filled tile).
+  const shape = css.slice(css.indexOf('Owner column shape'));
+  assert.ok(shape.length > 800, 'owner column shape layer present');
+  assert.match(shape, /html\[data-owner-layout="bento"\] body \.owner-col-shape\{display:inline-flex/);
+  assert.match(shape, /\.ocs-front\{fill:#B9C4D1/);
+  assert.match(shape, /\.owner-col-shape-lg svg\{width:56px/);
+  assert.match(shape, /\.owner-col-preview\{display:flex/);
+  assert.doesNotMatch(shape, /^\.owner-col-shape/m);
+  assert.doesNotMatch(css, /col-card-code-wrap::before/);
+  // Print keeps paper clean: shape and preview are hidden.
+  assert.match(shape, /@media print\{\s*html\[data-owner-layout="bento"\] body \.owner-col-shape,html\[data-owner-layout="bento"\] body \.owner-col-preview\{display:none!important\}/);
+});

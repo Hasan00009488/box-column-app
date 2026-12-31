@@ -4870,7 +4870,6 @@ html[data-owner-layout="bento"] body.rd button.primary{background:linear-gradien
   html[data-owner-layout="bento"] body .col-card .code{font-size:21px;font-weight:800;color:var(--own-text)!important}
   html[data-owner-layout="bento"] body .col-card-ident{align-items:center}
   html[data-owner-layout="bento"] body .col-card-code-wrap{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
-  html[data-owner-layout="bento"] body .col-card-ident:not(:has(img))>.col-card-code-wrap::before{content:"";width:62px;height:62px;border-radius:18px;flex:0 0 auto;background-color:rgba(20,184,166,.14);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath d='M15 11h18v26H15z M15 11l5-4h18v26l-5 4 M33 11v26' fill='none' stroke='%2314B8A6' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:36px 36px;border:2px solid rgba(20,184,166,.50)}
   html[data-owner-layout="bento"] body .col-card:has(img) .col-card-lead-thumb{width:62px;height:62px;border-radius:18px;border:2px solid rgba(20,184,166,.50)}
   html[data-owner-layout="bento"] body .col-card .badge{border-radius:999px!important;padding:5px 13px!important;font-weight:800;font-size:12.5px}
   html[data-owner-layout="bento"] body .col-card .badge-assembled{background:rgba(243,201,105,.18)!important;color:#FCD34D!important;border:1px solid rgba(243,201,105,.50)!important}
@@ -4973,7 +4972,6 @@ html[data-owner-layout="bento"] body.rd main>.card.dark-card .dash-row:nth-of-ty
   html[data-owner-layout="bento"] body .owner-lux-btn>svg{width:20px;height:20px}
   html[data-owner-layout="bento"] body .col-card-ident{flex:1 1 auto!important;min-width:0}
   html[data-owner-layout="bento"] body .col-card-amount-wrap{flex:0 0 auto!important}
-  html[data-owner-layout="bento"] body .col-card-ident:not(:has(img))>.col-card-code-wrap::before{width:54px;height:54px;background-size:32px 32px}
   html[data-owner-layout="bento"] body .col-card .code{font-size:19px!important}
 }
 }
@@ -5012,4 +5010,28 @@ html[data-owner-layout="bento"][data-ui="v82"].inv-section-open .inv-shell .inv-
 html[data-owner-layout="bento"][data-ui="v82"].inv-section-open .inv-shell .inv-type-pill.active{background-image:linear-gradient(135deg,#F3C969,#B98A2F)!important;background-color:#C99A35!important;color:#1A1405!important;border-color:transparent!important;font-weight:800}
 html[data-owner-layout="bento"][data-ui="v82"].inv-section-open .inv-shell .inv-kpi-grid .inv-kpi-card.is-hero{grid-column:1/-1!important}
 html[data-owner-layout="bento"][data-ui="v82"].inv-section-open .inv-shell .inv-kpi-card.is-hero{background-image:radial-gradient(520px 240px at 90% -40px,rgba(243,201,105,.22),transparent 60%),linear-gradient(145deg,#12233B,#0C1B2E)!important;background-color:#12233B!important;border:1px solid rgba(243,201,105,.35)!important;border-radius:28px!important}
+}
+
+/* Owner column shape: filled hollow box-section tile (register preview +
+   empty-photo slot in the column card). Rendered only for the primary
+   account (ownerColShapeTile gates on isPrimaryMe) and styled only under
+   the owner layout, so admin accounts never see it. */
+@media screen{
+html[data-owner-layout="bento"] body .owner-col-shape{display:inline-flex;align-items:center;justify-content:center;width:62px;height:62px;border-radius:18px;flex:0 0 auto;background:radial-gradient(120% 120% at 30% 20%,rgba(20,184,166,.34),rgba(6,182,212,.10) 60%),linear-gradient(145deg,#16324A,#0C1B2E);border:2px solid rgba(20,184,166,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 18px rgba(3,7,17,.35)}
+html[data-owner-layout="bento"] body .owner-col-shape svg{width:38px;height:38px;display:block}
+html[data-owner-layout="bento"] body .owner-col-shape .ocs-top{fill:#D9E2EC;stroke:#334155;stroke-width:1.6;stroke-linejoin:round}
+html[data-owner-layout="bento"] body .owner-col-shape .ocs-side{fill:#8FA0B3;stroke:#334155;stroke-width:1.6;stroke-linejoin:round}
+html[data-owner-layout="bento"] body .owner-col-shape .ocs-front{fill:#B9C4D1;stroke:#2E3B4D;stroke-width:1.8;stroke-linejoin:round}
+html[data-owner-layout="bento"] body .owner-col-shape .ocs-sheen{fill:#E6EDF4;opacity:.55}
+html[data-owner-layout="bento"] body .owner-col-shape .ocs-hole{fill:#0F172A;stroke:#52637A;stroke-width:1.2}
+html[data-owner-layout="bento"] body .owner-col-shape-lg{width:86px;height:86px;border-radius:22px}
+html[data-owner-layout="bento"] body .owner-col-shape-lg svg{width:56px;height:56px}
+html[data-owner-layout="bento"] body .owner-col-preview{display:flex;align-items:center;gap:14px;background:rgba(255,255,255,.06);border:1px solid rgba(243,201,105,.35);border-radius:20px;padding:12px;margin:2px 0 16px}
+html[data-owner-layout="bento"] body .owner-col-preview-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+html[data-owner-layout="bento"] body .owner-col-preview-text b{color:var(--own-text);font-size:16px}
+html[data-owner-layout="bento"] body .owner-col-preview-code{color:var(--own-gold-1);font-weight:800;font-size:20px;letter-spacing:.02em}
+html[data-owner-layout="bento"] body .owner-col-preview-text small{color:var(--own-text-2);font-size:12.5px;line-height:1.6}
+}
+@media print{
+html[data-owner-layout="bento"] body .owner-col-shape,html[data-owner-layout="bento"] body .owner-col-preview{display:none!important}
 }

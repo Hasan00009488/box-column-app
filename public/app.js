@@ -1964,6 +1964,19 @@ function attendanceTodayCard(){
 }
 function isPrimaryMe(){try{return !!(S&&S.me&&isAdmin()&&Number(S.me.is_primary)===1);}catch{return false;}}
 function syncOwnerLayout(){try{if(isPrimaryMe())document.documentElement.dataset.ownerLayout='bento';else delete document.documentElement.dataset.ownerLayout;}catch{}}
+function ownerColShapeSvg(){
+  return '<svg class="owner-col-shape-svg" viewBox="0 0 64 64" aria-hidden="true" focusable="false">'
+    +'<polygon class="ocs-top" points="18,22 46,22 58,10 30,10"/>'
+    +'<polygon class="ocs-side" points="46,22 46,50 58,38 58,10"/>'
+    +'<path class="ocs-front" fill-rule="evenodd" d="M18 22h28v28H18z M25 29h14v14H25z"/>'
+    +'<polygon class="ocs-sheen" points="18,22 26,22 26,50 18,50"/>'
+    +'<rect class="ocs-hole" x="25" y="29" width="14" height="14"/>'
+    +'</svg>';
+}
+function ownerColShapeTile(cls){
+  if(!isPrimaryMe())return '';
+  return '<span class="owner-col-shape '+(cls||'owner-col-shape-card')+'" aria-hidden="true">'+ownerColShapeSvg()+'</span>';
+}
 function primaryPinReminderCard(){
   if(!isPrimaryMe()||S.me.has_pin)return '';
   return `<div class="card pin-reminder-card" data-pin-reminder="1"><h2>پین مدیر اصلی تنظیم نشده است</h2><p class="muted" style="margin:0 0 10px">برای امنیت حسابت یک پین پنج‌رقمی بساز تا ورود با نام کاربری و پین فعال شود.</p><button class="primary" style="width:100%" data-ui="click:go" data-ui-args="${esc(JSON.stringify(['settings']))}">رفتن به تنظیمات و ساخت پین</button></div>`;
@@ -2054,6 +2067,7 @@ function registerPage(edit=null,draft=null){
   const statusVal=draft?draft.status:(edit?.status||'assembled');
   return header(edit?'ویرایش ستون':'ثبت ستون')+`<main>${!edit?partsQuickCardHtml():''}<form class="card" data-action="${edit?'column.update':'column.create'}" id="columnForm">
     ${edit?`<input type="hidden" name="id" value="${edit.id}">`:''}
+    ${isPrimaryMe()?`<div class="owner-col-preview">${ownerColShapeTile('owner-col-shape-lg')}<div class="owner-col-preview-text"><b>شکل ستون</b><span class="owner-col-preview-code" id="ownerColShapeCode" dir="ltr">${esc(codeVal||'ستون جدید')}</span><small class="muted">همان شکلی که بعد از ثبت در کارت ستون می‌بینی</small></div></div>`:''}
     <label for="colProject">پروژه</label><select name="project_id" id="colProject">${options(colProjects,pid)}</select>
     <div class="field-head"><label for="colPhase">فاز</label>${isAdmin()?'<button type="button" class="inline-add-btn" id="toggleAddPhase">+ فاز جدید</button>':''}</div>
     <select name="phase_id" id="colPhase"><option value="">بدون فاز</option>${options(phases,phid)}</select>
@@ -2145,7 +2159,7 @@ function renderColumnsList(){
 
   const mobileCards=!isMobileCols?'':`<div class="col-cards-mobile">${cols.map(c=>{
     const photos=Array.isArray(c.photos)?c.photos:[];
-    const leadThumb=photos.length?`<img class="col-card-lead-thumb" src="${esc(photos[0].url)}" alt="عکس ستون" loading="lazy" decoding="async" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, 0]))}">`:'';
+    const leadThumb=photos.length?`<img class="col-card-lead-thumb" src="${esc(photos[0].url)}" alt="عکس ستون" loading="lazy" decoding="async" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, 0]))}">`:(isPrimaryMe()?ownerColShapeTile('owner-col-shape-card'):'');
     const extraStrip=photos.length>1?`<div class="col-photo-strip">${photos.slice(0,4).map((ph,idx)=>`<img class="col-photo-thumb" src="${esc(ph.url)}" alt="عکس ستون" loading="lazy" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, idx]))}">`).join('')}${photos.length>4?`<button type="button" class="col-photo-more" data-ui="click:openPhotoLightbox" data-ui-args="${esc(JSON.stringify([c.id, 4]))}">+${fmt(photos.length-4)}</button>`:''}</div>`:'';
     const selOn=isAdmin()&&colSelectMode&&colSelected.has(String(c.id));
     return `<div class="card col-card${selOn?' col-selected':''}${isAdmin()&&colSelectMode?' col-card-selecting':''}">
@@ -4669,6 +4683,9 @@ function bindForms(){
     };
     const editColOrig=editColId?S.columns.find(x=>x.id===editColId):null;
     const updateLive=()=>{const p=findProject(cp.value);const rate=(editColOrig&&cp.value===editColOrig.project_id)?Number(editColOrig.price_per_kg||0):Number(p?.price_per_kg||0);const w=num(document.querySelector('[name=weight_kg]')?.value||0);$('#liveAmount').textContent=rate&&w?fmt(Math.round(w*rate))+' تومان':'—';};
+    const shapeCodeEl=$('#ownerColShapeCode'), shapeCodeInp=form?.querySelector('[name="code"]');
+    const updateShapeCode=()=>{if(shapeCodeEl&&shapeCodeInp)shapeCodeEl.textContent=(shapeCodeInp.value||'').trim()||'ستون جدید';};
+    if(shapeCodeInp){shapeCodeInp.addEventListener('input',updateShapeCode);updateShapeCode();}
     cp.onchange=()=>{cph.innerHTML='<option value="">بدون فاز</option>'+options(S.phases.filter(p=>p.project_id===cp.value));cpr.innerHTML='<option value="">بدون اولویت</option>';if(prioBox)prioBox.hidden=true;updateLive();};
     cph.onchange=()=>{cpr.innerHTML='<option value="">بدون اولویت</option>'+options(S.priorities.filter(p=>p.phase_id===cph.value));if(prioBox&&!cph.value)prioBox.hidden=true;};
     document.querySelector('[name=weight_kg]').oninput=updateLive; updateLive();
@@ -4810,6 +4827,7 @@ function bindCodeAutocomplete(){
   // explicit=true: user picked from the list (always apply weight). explicit=false: exact typed match (never fight a manual weight).
   const apply=(p,explicit)=>{
     inp.value=p.code;
+    const _shapeCode=document.getElementById('ownerColShapeCode'); if(_shapeCode)_shapeCode.textContent=inp.value||'ستون جدید';
     const wv=acWeightInputValue(p);
     if(wv&&(explicit||!weightTouched||!String(wEl.value).trim())){
       if(wEl.value!==wv){ wEl.value=wv; flash(); }
