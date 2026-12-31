@@ -210,3 +210,39 @@ test('page background-sync registration is a harmless no-op without SyncManager 
   vm.runInNewContext(block + '\nthis.requestBackgroundSync = requestBackgroundSync;', ctx);
   await ctx.requestBackgroundSync(); // must resolve, not throw
 });
+
+test('worker replay sends the stable queue key with offline support tickets', async () => {
+  const { store, calls, fire } = makeSwCtx({
+    clients: [],
+    fetchImpl: async () => resp(201, { ok: true, ticket: { id: 7 } }),
+  });
+  seedState(store);
+  store.set(Q, JSON.stringify([{ key: 'tk1', type: 'ticket.create', owner: ME, queuedAt: 1, payload: { subject: 's', message: 'm', category: 'bug' } }]));
+  const out = await fire();
+  assert.equal(out.sent, 1);
+  assert.equal(calls[0].url, '/api/support/tickets');
+  assert.equal(JSON.parse(calls[0].opts.body).idempotencyKey, 'tk1', 'ticket replay must carry the stable queue key so a lost response cannot duplicate');
+  assert.equal(JSON.parse(store.get(Q)).length, 0);
+});
+
+test('worker parks a permanently rejected photo in the failed list instead of retrying forever', async () => {
+  const { store, fire } = makeSwCtx({
+    clients: [],
+    fetchImpl: async () => resp(400, { ok: false, error: 'فرمت عکس پشتیبانی نمی‌شود' }),
+  });
+  seedState(store);
+  store.set(Q, JSON.stringify([]));
+  store.set(MAP, JSON.stringify({}));
+  store.set(PQ, JSON.stringify([{ key: 'ph1', idempotencyKey: 'ph1', columnId: 'real-1', mimeType: 'image/jpeg', dataBase64: 'AA==', owner: ME, queuedAt: 1 }]));
+  const out = await fire();
+  assert.equal(out.sent, 0);
+  assert.equal(JSON.parse(store.get(PQ)).length, 0, 'doomed photo leaves the retry queue');
+  const failed = JSON.parse(store.get(FQ));
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0].kind, 'photo');
+  assert.equal(failed[0].status, 400);
+});
+
+test('notificationclick only opens same-origin app paths', () => {
+  assert.match(swJs, /!rawTarget\.startsWith\('\/\/'\)/);
+});

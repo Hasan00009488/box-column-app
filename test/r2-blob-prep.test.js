@@ -81,13 +81,14 @@ async function loadExternal(nowTs, rows) {
     '__name', 'now', 'all', 'TABLES', 'OPTIONAL_BACKUP_TABLES',
     'ensureSupportTicketsTable', 'ensureProjectPartsTable', 'ensureUsernameColumn',
     'ensurePinColumns', 'ensureLastSeenColumn', 'ensureColumnPhotosTable', 'ensureInvestmentAssetTables',
-    'bytesToBase64', 'base64ToBytes',
+    'bytesToBase64', 'base64ToBytes', 'PERSONAL_BACKUP_TABLES', 'ensurePersonalLedgerTables',
     code + '\nreturn { runExternalBackup, readExternalBackup, getExternalBackupStatus, photoBlobBackend, backupBlobR2Bound, getPhotoBlobBytes };'
   );
   return factory((fn) => fn, () => nowTs,
     async (env, sql) => { const m = /FROM (\w+)/.exec(sql); return structuredClone(rows[m[1]] || []); },
     ['users', 'projects'], [], noop, noop, noop, noop, noop, noop, noop,
-    workerBytesToBase64, workerBase64ToBytes);
+    workerBytesToBase64, workerBase64ToBytes,
+    ['personal_people', 'personal_entries', 'personal_entry_history', 'finance_accounts', 'finance_categories', 'finance_transactions', 'finance_journal_entries', 'finance_journal_lines'], noop);
 }
 
 const ROWS = {

@@ -36,7 +36,7 @@ async function loadExternalBackup(nowTs) {
     '__name', 'now', 'all', 'TABLES', 'OPTIONAL_BACKUP_TABLES',
     'ensureSupportTicketsTable', 'ensureProjectPartsTable', 'ensureUsernameColumn',
     'ensurePinColumns', 'ensureLastSeenColumn', 'ensureColumnPhotosTable', 'ensureInvestmentAssetTables',
-    'bytesToBase64', 'base64ToBytes',
+    'bytesToBase64', 'base64ToBytes', 'PERSONAL_BACKUP_TABLES', 'ensurePersonalLedgerTables',
     code + '\nreturn { runExternalBackup, readExternalBackup, getExternalBackupStatus, tehranDateParts };'
   );
   return factory(
@@ -44,7 +44,8 @@ async function loadExternalBackup(nowTs) {
     ['users', 'projects', 'phases', 'priorities', 'box_columns', 'company_payments', 'partner_payouts', 'expenses', 'attendance', 'daily_notes', 'invoices', 'invoice_columns'],
     ['support_tickets', 'project_parts', 'investment_assets', 'investment_asset_partner_txns', 'investment_asset_expenses'],
     noop, noop, noop, noop, noop, noop, noop,
-    workerBytesToBase64, workerBase64ToBytes
+    workerBytesToBase64, workerBase64ToBytes,
+    ['personal_people', 'personal_entries', 'personal_entry_history', 'finance_accounts', 'finance_categories', 'finance_transactions', 'finance_journal_entries', 'finance_journal_lines'], noop
   );
 }
 
@@ -128,6 +129,9 @@ test('daily + monthly chunked dump includes photos, verified restore, retention 
   assert.equal(parsed.data.column_photos[0].data_base64, 'aGVsbG8=');
   assert.equal(parsed.data.box_columns[0].code, 'A1');
   assert.ok(!('sessions' in parsed.data) && !('backups' in parsed.data));
+  assert.deepEqual(parsed.data.personal_people, [], 'personal tables ride along in the external dump');
+  assert.deepEqual(parsed.data.finance_journal_lines, []);
+  assert.ok(!('personal_backups' in parsed.data), 'the snapshot store itself is excluded');
   const monthly = await readExternalBackup(env, 'monthly/backup-2027-01');
   assert.equal(monthly.payload, restored.payload, 'monthly copy must be the same full payload');
   assert.ok(!kv.store.has('daily/backup-2026-11-01/manifest.json'), 'stale daily pruned');

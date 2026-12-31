@@ -27,4 +27,6 @@ test('session cookie is HttpOnly Secure SameSite and secrets are redacted', () =
   assert.equal(parseCookies(cookie)[SESSION_COOKIE], 'abc123');
   assert.deepEqual(redactSecrets({password: 'x', nested: {token: 'y', ok: 1}}),
     {password: '[حذف شد]', nested: {token: '[حذف شد]', ok: 1}});
+  assert.deepEqual(redactSecrets({pin_hash: 'p', pin_salt: 's', nested: {password_iterations: 1, ok: 1}}),
+    {pin_hash: '[حذف شد]', pin_salt: '[حذف شد]', nested: {password_iterations: '[حذف شد]', ok: 1}});
 });

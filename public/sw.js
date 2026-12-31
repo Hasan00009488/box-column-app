@@ -243,7 +243,8 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || '/';
+  const rawTarget = (event.notification.data && event.notification.data.url) || '/';
+  const target = (typeof rawTarget === 'string' && rawTarget.startsWith('/') && !rawTarget.startsWith('//')) ? rawTarget : '/';
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clients) {
@@ -419,7 +420,7 @@ async function replayOfflineQueues() {
     let r;
     try {
       r = isTicket
-        ? await bsyncFetch('/api/support/tickets', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-box-app': '1' }, body: JSON.stringify(payload), cache: 'no-store' }, 30000)
+        ? await bsyncFetch('/api/support/tickets', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-box-app': '1' }, body: JSON.stringify({ ...payload, idempotencyKey: item.key }), cache: 'no-store' }, 30000)
         : await bsyncFetch('/api/action', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'idempotency-key': item.key, 'x-box-app': '1' }, body: JSON.stringify({ type: item.type, payload }), cache: 'no-store' }, 30000);
     } catch (e) {
       await persist();
@@ -483,8 +484,18 @@ async function replayOfflineQueues() {
       photos = photos.filter(i => i.key !== item.key);
       await bsyncPut(BSYNC_PQ, JSON.stringify(photos));
       sent++;
+    } else if (r.status >= 400 && r.status < 500) {
+      // Permanent rejection (401/408/429 already handled above as retryable):
+      // park it in the failed list the page shows, instead of retrying the
+      // same doomed photo on every background-sync wake forever.
+      const { _attempts, ...rest } = item;
+      photos = photos.filter(i => i.key !== item.key);
+      failed.unshift({ ...rest, kind: 'photo', actionLabel: 'آپلود عکس', summary: '', error: (d && d.error) || ('خطای درخواست (' + r.status + ')'), status: r.status, failedAt: Date.now() });
+      await bsyncPut(BSYNC_PQ, JSON.stringify(photos));
+      await bsyncPut(BSYNC_FQ, JSON.stringify(failed));
     }
-    // Any other failure: item stays queued, exactly like the page path.
+    // Any other failure (an ok response without a photo id): item stays
+    // queued, exactly like the page path.
   }
   return { sent };
 }

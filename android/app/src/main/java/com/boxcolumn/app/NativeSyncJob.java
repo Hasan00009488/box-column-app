@@ -148,7 +148,13 @@ public class NativeSyncJob extends JobService {
             String idempotencyKey = null;
             if (ticket) {
                 url = BASE_URL + "/api/support/tickets";
-                body = payload.toString();
+                try {
+                    JSONObject ticketBody = new JSONObject(payload.toString());
+                    if (!key.isEmpty()) ticketBody.put("idempotencyKey", key);
+                    body = ticketBody.toString();
+                } catch (Exception ignored) {
+                    body = payload.toString();
+                }
             } else {
                 url = BASE_URL + "/api/action";
                 JSONObject envelope = new JSONObject();

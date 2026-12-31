@@ -203,3 +203,33 @@ test('payout.update stamps updated_at so the edit is visible to delta', async ()
   assert.ok(row, 'edited payout must appear in delta changed rows');
   assert.equal(row.amount, 777);
 });
+
+test('column photo upload rejects bytes that are not a real image despite a jpeg mime claim', async () => {
+  const { db, call, adminCookie } = await boot();
+  await insertColumn(db, { id: 'col-fake', code: 'F1' });
+  const fakeB64 = Buffer.from('this is not a jpeg file at all').toString('base64');
+  const res = await call('/api/columns/col-fake/photos', {
+    method: 'POST', cookie: adminCookie,
+    body: { mimeType: 'image/jpeg', dataBase64: fakeB64, idempotencyKey: 'fake-key-1' },
+  });
+  assert.equal(res.status, 400, JSON.stringify(res.data));
+  assert.equal(res.data.code, 'INVALID_IMAGE_MAGIC');
+  assert.equal((await photoRows(db, 'col-fake')).length, 0, 'no row stored for fake image bytes');
+});
+
+test('support ticket create is idempotent by queue key and never leaks the key', async () => {
+  const { db, call, adminCookie } = await boot();
+  const body = { subject: 'کمک', message: 'متن تیکت', category: 'general', idempotencyKey: 'ticket-key-1' };
+  const first = await call('/api/support/tickets', { method: 'POST', cookie: adminCookie, body });
+  assert.equal(first.status, 201, JSON.stringify(first.data));
+  assert.equal(first.data.ticket.idempotency_key, undefined);
+  const second = await call('/api/support/tickets', { method: 'POST', cookie: adminCookie, body });
+  assert.equal(second.status, 200, JSON.stringify(second.data));
+  assert.equal(second.data.idempotent, true);
+  assert.equal(second.data.ticket.id, first.data.ticket.id, 'retry returns the same ticket');
+  const rows = await db.prepare('SELECT id FROM support_tickets').all();
+  assert.equal((rows.results || rows).length, 1, 'no duplicate ticket row');
+  const list = await call('/api/support/tickets', { cookie: adminCookie });
+  assert.equal(list.status, 200);
+  assert.ok((list.data.tickets || []).every((t) => t.idempotency_key === undefined), 'list must not expose idempotency keys');
+});

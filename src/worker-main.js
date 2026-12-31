@@ -14,6 +14,10 @@ var now = /* @__PURE__ */ __name(() => Date.now(), "now");
 var uid = /* @__PURE__ */ __name(() => crypto.randomUUID(), "uid");
 var TABLES = ["users", "projects", "phases", "priorities", "box_columns", "company_payments", "partner_payouts", "expenses", "attendance", "daily_notes", "invoices", "invoice_columns"];
 var OPTIONAL_BACKUP_TABLES = ["support_tickets", "project_parts", "investment_assets", "investment_asset_partner_txns", "investment_asset_expenses", "investment_partners", "investment_contribution_ledger", "investment_settlement_payments"];
+// Personal ledger + finance tables ride along ONLY in the external KV backup
+// (run/download/restore are primary-owner only). personal_backups is excluded:
+// it stores the snapshots themselves. Internal snapshot() stays lean on purpose.
+var PERSONAL_BACKUP_TABLES = ["personal_people", "personal_entries", "personal_entry_history", "finance_accounts", "finance_categories", "finance_transactions", "finance_journal_entries", "finance_journal_lines"];
 var AUTO_BACKUP_THROTTLE_MS = 5 * 60 * 1e3;
 var RESTORE_CHUNK_SIZE = 50;
 // v40: stay safely below D1's 2,000,000-byte maximum row size for backups.payload.
@@ -139,6 +143,12 @@ async function ensureSupportTicketsTable(env) {
     )`),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_support_tickets_status_created ON support_tickets(status, created_at)")
   ]);
+  try {
+    await env.DB.prepare("ALTER TABLE support_tickets ADD COLUMN idempotency_key TEXT").run();
+  } catch (e) {
+    if (!String(e?.message || "").toLowerCase().includes("duplicate column")) throw e;
+  }
+  await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS uq_support_tickets_user_idem ON support_tickets(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL").run();
   supportTicketsTableReady = true;
 }
 __name(ensureSupportTicketsTable, "ensureSupportTicketsTable");
@@ -3960,14 +3970,14 @@ async function separatePhotoBlobs(env, photoLists) {
 }
 __name(separatePhotoBlobs, "separatePhotoBlobs");
 async function buildExternalBackupPayload(env, ts) {
-  await Promise.all([ensureSupportTicketsTable(env), ensureProjectPartsTable(env), ensureInvestmentAssetTables(env), ensureUsernameColumn(env), ensurePinColumns(env), ensureLastSeenColumn(env), ensureColumnPhotosTable(env)]);
+  await Promise.all([ensureSupportTicketsTable(env), ensureProjectPartsTable(env), ensureInvestmentAssetTables(env), ensureUsernameColumn(env), ensurePinColumns(env), ensureLastSeenColumn(env), ensureColumnPhotosTable(env), ensurePersonalLedgerTables(env)]);
   // Full business dump. Sessions, login attempts, idempotency keys and the
   // in-D1 backups table itself are deliberately excluded (secrets/bloat).
   // User rows carry only safe columns: credential columns NEVER leave D1 in
   // the external payload (a leaked KV dump must not hand over password/PIN
   // hashes; a 5-digit PIN has only 100k options). After a disaster restore,
   // the primary PIN is reset with scripts/restore-external-backup.mjs.
-  const tables = [...TABLES, ...OPTIONAL_BACKUP_TABLES, "events"];
+  const tables = [...TABLES, ...OPTIONAL_BACKUP_TABLES, ...PERSONAL_BACKUP_TABLES, "events"];
   const data = {};
   const rows = await Promise.all(tables.map((t) => t === "users" ? all(env, "SELECT id,email,username,display_name,role,partner_slot,is_active,must_change_password,last_seen_at,created_at,updated_at FROM users") : all(env, `SELECT * FROM ${t}`)));
   tables.forEach((t, i) => { data[t] = rows[i]; });
@@ -8467,7 +8477,7 @@ var worker_default = {
         }
         const next = validatePassword(newPassword, { username: user2.username, email: user2.email, role: user2.role });
         if (next === String(currentPassword || "")) throw httpError("رمز جدید باید با رمز فعلی فرق داشته باشد", 400);
-        const hashed = await hashPassword(next);
+        const hashed = await hashPassword(next, PASSWORD_ITERATIONS, { username: user2.username, email: user2.email, role: user2.role });
         const t = now();
         await env.DB.batch([
           env.DB.prepare(`UPDATE users SET password_hash=?,password_salt=?,password_iterations=?,password_updated_at=?,must_change_password=0,updated_at=? WHERE id=?`).bind(hashed.password_hash, hashed.password_salt, hashed.password_iterations, t, t, user2.id),
@@ -8567,6 +8577,9 @@ var worker_default = {
         const { bytes, clean } = base64ToBytes(raw);
         if (!bytes.byteLength) throw httpError("فایل عکس خالی است", 400);
         if (bytes.byteLength > MAX_PHOTO_BYTES) throw httpError("حجم عکس پس از فشرده‌سازی بیش از حد مجاز است (حداکثر ۹۵۰ کیلوبایت)", 413);
+        const verifiedMime = detectImageMagicBytes(bytes);
+        if (!verifiedMime || !ALLOWED_PHOTO_MIMES.has(verifiedMime)) throw httpError("محتوای فایل عکس معتبر نیست (فقط JPG، PNG یا WebP واقعی مجاز است)", 400, "INVALID_IMAGE_MAGIC");
+        mimeType = verifiedMime;
         const id = uid();
         const ts = new Date().toISOString();
         let storageType = "d1";
@@ -8611,7 +8624,7 @@ var worker_default = {
         const { bytes } = base64ToBytes(ph.data_base64);
         return new Response(bytes, {
           status: 200,
-          headers: { "content-type": ph.mime_type || "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" }
+          headers: { "content-type": detectImageMagicBytes(bytes) || ph.mime_type || "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" }
         });
       }
       if (mColPhotoItem && request.method === "DELETE") {
@@ -8632,18 +8645,41 @@ var worker_default = {
           ? env.DB.prepare("SELECT * FROM support_tickets ORDER BY id DESC LIMIT 200")
           : env.DB.prepare("SELECT * FROM support_tickets WHERE user_id=? ORDER BY id DESC LIMIT 200").bind(user.id);
         const r = await q.all();
-        return json({ ok: true, tickets: r.results || [] });
+        const tickets = (r.results || []).map((tk) => { const pub = { ...tk }; delete pub.idempotency_key; return pub; });
+        return json({ ok: true, tickets });
       }
       if (url.pathname === "/api/support/tickets" && request.method === "POST") {
         requireSameOrigin(request, url, env);
         await ensureSupportTicketsTable(env);
         const body = await readJson(request);
         const { subject, message, category } = validateSupportTicketInput(body);
+        const idemKey = normalizePhotoIdempotencyKey(body.idempotencyKey || body.idempotency_key || request.headers.get("idempotency-key"));
+        if (idemKey) {
+          const existingTicket = await env.DB.prepare("SELECT * FROM support_tickets WHERE user_id=? AND idempotency_key=?").bind(user.id, idemKey).first();
+          if (existingTicket) {
+            const pubExisting = { ...existingTicket }; delete pubExisting.idempotency_key;
+            return json({ ok: true, idempotent: true, ticket: pubExisting });
+          }
+        }
         const ts = new Date().toISOString();
-        const r = await env.DB.prepare(
-          "INSERT INTO support_tickets(user_id,user_name,user_email,category,subject,message,status,admin_reply,replied_by,created_at,updated_at) VALUES(?,?,?,?,?,?,'open','','',?,?)"
-        ).bind(user.id, user.display_name || user.email, user.email, category, subject, message, ts, ts).run();
-        const ticket = await env.DB.prepare("SELECT * FROM support_tickets WHERE id=?").bind(r.meta?.last_row_id).first();
+        let r;
+        try {
+          r = await env.DB.prepare(
+            "INSERT INTO support_tickets(user_id,user_name,user_email,category,subject,message,status,admin_reply,replied_by,created_at,updated_at,idempotency_key) VALUES(?,?,?,?,?,?,'open','','',?,?,?)"
+          ).bind(user.id, user.display_name || user.email, user.email, category, subject, message, ts, ts, idemKey).run();
+        } catch (e) {
+          if (idemKey && /unique/i.test(String(e?.message || ""))) {
+            const raced = await env.DB.prepare("SELECT * FROM support_tickets WHERE user_id=? AND idempotency_key=?").bind(user.id, idemKey).first();
+            if (raced) {
+              const pubRaced = { ...raced }; delete pubRaced.idempotency_key;
+              return json({ ok: true, idempotent: true, ticket: pubRaced });
+            }
+          }
+          throw e;
+        }
+        const ticketRow = await env.DB.prepare("SELECT * FROM support_tickets WHERE id=?").bind(r.meta?.last_row_id).first();
+        const ticket = ticketRow ? { ...ticketRow } : ticketRow;
+        if (ticket) delete ticket.idempotency_key;
         await event(env, user, "support.ticket.create", subject.slice(0, 120)).catch(() => {});
         return json({ ok: true, ticket }, 201);
       }

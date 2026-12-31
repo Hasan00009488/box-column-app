@@ -570,7 +570,7 @@ async function syncQueue(){
     }
     try{
       r=isTicket
-        ? await fetchTimeout('/api/support/tickets',{method:'POST',headers:{'content-type':'application/json','x-box-app':'1'},body:JSON.stringify(payload),cache:'no-store'},30000)
+        ? await fetchTimeout('/api/support/tickets',{method:'POST',headers:{'content-type':'application/json','idempotency-key':item.key,'x-box-app':'1'},body:JSON.stringify({...payload,idempotencyKey:item.key}),cache:'no-store'},30000)
         : await fetchTimeout('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':item.key,'x-box-app':'1'},body:JSON.stringify({type:item.type,payload}),cache:'no-store'},30000);
     }
     catch{ break; } // network error: retryable, keep queued

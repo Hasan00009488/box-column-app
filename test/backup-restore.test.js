@@ -178,13 +178,14 @@ async function loadExternal(nowTs, rows) {
     '__name', 'now', 'all', 'TABLES', 'OPTIONAL_BACKUP_TABLES',
     'ensureSupportTicketsTable', 'ensureProjectPartsTable', 'ensureUsernameColumn',
     'ensurePinColumns', 'ensureLastSeenColumn', 'ensureColumnPhotosTable', 'ensureInvestmentAssetTables',
-    'bytesToBase64', 'base64ToBytes',
+    'bytesToBase64', 'base64ToBytes', 'PERSONAL_BACKUP_TABLES', 'ensurePersonalLedgerTables',
     code + '\nreturn { runExternalBackup, readExternalBackup };'
   );
   return factory((fn) => fn, () => nowTs,
     async (env, sql) => { const m = /FROM (\w+)/.exec(sql); return structuredClone(rows[m[1]] || []); },
     ['users', 'projects'], [], noop, noop, noop, noop, noop, noop, noop,
-    workerBytesToBase64, workerBase64ToBytes);
+    workerBytesToBase64, workerBase64ToBytes,
+    ['personal_people', 'personal_entries', 'personal_entry_history', 'finance_accounts', 'finance_categories', 'finance_transactions', 'finance_journal_entries', 'finance_journal_lines'], noop);
 }
 
 test('external KV payload excludes all credential columns (v4, photos separated)', async () => {
@@ -210,6 +211,8 @@ test('external KV payload excludes all credential columns (v4, photos separated)
   assert.equal(parsed.version, 4);
   assert.equal(parsed.photos_separated, true);
   assert.equal(parsed.credentials_excluded, true);
+  assert.deepEqual(parsed.data.personal_people, []);
+  assert.deepEqual(parsed.data.finance_transactions, []);
   assert.deepEqual(Object.keys(parsed.data.users[0]).sort(), ['display_name', 'email', 'id', 'role', 'username']);
 });
 

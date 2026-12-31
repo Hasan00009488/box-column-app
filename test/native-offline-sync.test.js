@@ -269,3 +269,7 @@ test('PWA service worker fallback is untouched and APK 3.4 is the required shell
   assert.match(appJs, /v\[1\]<4/);
   assert.match(appJs, /rasin-saze\.apk\?v=3\.4/);
 });
+
+test('native ticket replay carries the stable idempotency key', () => {
+  assert.match(job, /ticketBody\.put\("idempotencyKey", key\)/);
+});

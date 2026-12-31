@@ -171,7 +171,7 @@ export function redactSecrets(value) {
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [
       k,
-      /password|token|secret/i.test(k) ? "[حذف شد]" : redactSecrets(v)
+      /password|passwd|pin|token|secret|hash|salt|credential|cookie|authorization/i.test(k) ? "[حذف شد]" : redactSecrets(v)
     ]));
   }
   return value;
