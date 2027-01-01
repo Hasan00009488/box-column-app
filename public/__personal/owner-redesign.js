@@ -635,6 +635,8 @@
       var stIc = c.status === 'assembled' ? svgGear() : svgCheck();
       var sectionInfo = b.phaseName(c.phase_id) + ' • ' + b.kg(c.weight_grams) + ' کیلو';
       var projInfo = b.projectName(c.project_id);
+      var wdName = b.jalaliWeekdayName ? b.jalaliWeekdayName(c.work_date) : '';
+      var colDateTxt = (wdName ? esc(wdName) + ' ' : '') + slashDate(c.work_date);
       var photos = (Array.isArray(c.photos) ? c.photos : []).filter(function (ph) { return ph && ph.url; });
       var tileHtml = photos.length
         ? '<button type="button" class="or-col-photo" data-or-photo="0" aria-label="عکس ستون"><img src="' + esc(photos[0].url) + '" alt="عکس ستون" loading="lazy" decoding="async"></button>'
@@ -661,7 +663,7 @@
           '<div class="or-col-prog"><i class="' + st.cls + '" style="width:' + st.pct + '%"></i></div>' +
           '<span class="or-col-amt">' + fmt(c.amount) + ' تومان</span>' +
         '</div>' +
-        '<span class="or-col-date">' + slashDate(c.work_date) + '</span>' +
+        '<span class="or-col-date">' + (colDateTxt ? '<bdi dir="rtl">' + colDateTxt + '</bdi>' : '') + '</span>' +
         '<span class="or-col-chev" aria-hidden="true">' + svgChevron() + '</span>' +
       '</div>';
     }).join('');

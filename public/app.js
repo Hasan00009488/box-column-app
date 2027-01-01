@@ -823,6 +823,11 @@ function parseJalaliDate(v){
   if(d<1||d>maxD) return null;
   return {y,m:mo,d};
 }
+function jalaliWeekdayName(v){
+  const p=parseJalaliDate(v);
+  if(!p) return '';
+  return JALALI_WEEKDAYS_FULL[jalaliWeekday(p.y,p.m,p.d)]||'';
+}
 function parseJalaliYM(v){
   const s=faDigits(String(v||'')).trim().replace(/\//g,'-');
   const m=/^(\d{4})-(\d{1,2})$/.exec(s);
@@ -878,8 +883,9 @@ function renderJalaliPicker(){
     <div class="jp-months">${JALALI_MONTHS.map((name,idx)=>{
       const mo=idx+1;
       const ym=formatJalaliYM(st.viewY,mo);
-      const cls=[ym===selYm?'selected':'',ym===curYm?'today':''].filter(Boolean).join(' ');
-      return `<button type="button" class="${cls}" data-ui="click:jpPickMonth" data-ui-args="[${mo}]">${name}</button>`;
+      const isTodayM=ym===curYm;
+      const cls=[ym===selYm?'selected':'',isTodayM?'today':''].filter(Boolean).join(' ');
+      return `<button type="button" class="${cls}" data-ui="click:jpPickMonth" data-ui-args="[${mo}]"${isTodayM?` aria-label="${name} — امروز"`:''}>${name}${isTodayM?'<span class="jp-today-tag">امروز</span><span class="jp-today-dot" aria-hidden="true"></span>':''}</button>`;
     }).join('')}</div>
     <div class="jp-foot">
       <button type="button" class="primary" data-ui="click:jpPickToday">${st.mode==='month'?'این ماه':'امروز'}</button>
@@ -894,8 +900,10 @@ function renderJalaliPicker(){
     for(let d=1;d<=days;d++){
       const iso=formatJalaliDate(st.viewY,st.viewM,d);
       const isFri=((offset+d-1)%7)===6;
-      const cls=['jp-day',isFri?'fri':'',iso===todayStr?'today':'',iso===st.selectedDate?'selected':''].filter(Boolean).join(' ');
-      cells.push(`<button type="button" class="${cls}" data-ui="click:jpPickDay" data-ui-args="[${d}]" aria-label="${faNum(d)} ${JALALI_MONTHS[st.viewM-1]} ${faNum(st.viewY)}">${fmt(d)}</button>`);
+      const isToday=iso===todayStr;
+      const cls=['jp-day',isFri?'fri':'',isToday?'today':'',iso===st.selectedDate?'selected':''].filter(Boolean).join(' ');
+      const dayAria=faNum(d)+' '+JALALI_MONTHS[st.viewM-1]+' '+faNum(st.viewY)+(isToday?' — امروز ('+jalaliWeekdayName(iso)+')':'')+(iso===st.selectedDate?' — انتخاب‌شده':'');
+      cells.push(`<button type="button" class="${cls}" data-ui="click:jpPickDay" data-ui-args="[${d}]" aria-label="${dayAria}">${fmt(d)}${isToday?'<span class="jp-today-dot" aria-hidden="true"></span><span class="jp-today-tag">امروز</span>':''}</button>`);
     }
     body=`<div class="jp-head">
       <button type="button" class="jp-nav" aria-label="ماه قبل" data-ui="click:jpNavMonth" data-ui-args="[-1]">›</button>
@@ -2275,7 +2283,7 @@ function renderColumnsList(){
       <td><span class="code">${esc(c.code)}</span> ${pendingBadge(c)}</td>
       <td>${statusBadge(c.status)}</td>
       <td>${esc(projectName(c.project_id))}<div class="muted" style="font-size:12px">${esc(phaseName(c.phase_id))} • ${esc(priorityName(c.priority_id))}</div></td>
-      <td dir="ltr">${dateHtml(c.work_date)}</td>
+      <td dir="ltr">${dateWithWeekdayHtml(c.work_date)}</td>
       <td>${kg(c.weight_grams)} کیلو<div class="muted" style="font-size:12px">فی ${fmt(c.price_per_kg)}</div></td>
       <td><b style="color:var(--accent-text)">${fmt(c.amount)}</b></td>
       <td>${photoCell}</td>
@@ -2302,14 +2310,14 @@ function renderColumnsList(){
         </div>
         <div class="col-card-amount-wrap">
           <div class="col-card-amount">${fmt(c.amount)} تومان</div>
-          <div class="col-card-date" dir="ltr">${dateHtml(c.work_date)}</div>
+          <div class="col-card-date" dir="ltr">${dateWithWeekdayHtml(c.work_date)}</div>
         </div>
       </div>
       <div class="col-card-meta-grid spec-grid">
         <div class="col-meta-item spec-item"><span class="col-meta-label spec-k">پروژه / فاز</span><span class="col-meta-val spec-v">${esc(projectName(c.project_id))} • ${esc(phaseName(c.phase_id))}</span></div>
         <div class="col-meta-item spec-item"><span class="col-meta-label spec-k">اولویت</span><span class="col-meta-val spec-v">${esc(priorityName(c.priority_id))}</span></div>
         <div class="col-meta-item spec-item"><span class="col-meta-label spec-k">وزن و نرخ واحد</span><span class="col-meta-val spec-v">${kg(c.weight_grams)} کیلو • فی ${fmt(c.price_per_kg)} تومان</span></div>
-        <div class="col-meta-item spec-item"><span class="col-meta-label spec-k">تاریخ ثبت</span><span class="col-meta-val spec-v" dir="ltr">${dateHtml(c.work_date)}</span></div>
+        <div class="col-meta-item spec-item"><span class="col-meta-label spec-k">تاریخ ثبت</span><span class="col-meta-val spec-v" dir="ltr">${dateWithWeekdayHtml(c.work_date)}</span></div>
       </div>
       ${extraStrip}
       ${editable?`<div class="col-card-actions no-print">
@@ -2512,6 +2520,14 @@ function faOut(v){
 // v34: Jalali date/month display helpers. Stored/API values stay ASCII; only the visible text is Persian + direction-isolated.
 const faDate=v=>faNum(String(v??''));
 function dateHtml(v){const s=String(v??'').trim();return s?'<bdi dir="ltr" class="num-ltr">'+esc(faDate(s))+'</bdi>':'';}
+function dateWithWeekdayHtml(v){
+  const s=String(v??'').trim();
+  if(!s) return '';
+  const wd=jalaliWeekdayName(s);
+  const d=dateHtml(s);
+  if(!wd) return d;
+  return '<bdi class="col-date-full"><span class="col-date-wd">'+esc(wd)+'</span> '+d+'</bdi>';
+}
 function datePlain(v){const s=String(v??'').trim();return s?'\u2066'+faDate(s)+'\u2069':'';}
 const dateInputVal=v=>faDate(v);
 // Locale date-times (timestamps): Persian digits, Persian separators, isolated LTR.
@@ -9703,6 +9719,7 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
       partnerName: partnerName,
       datePlain: datePlain,
       dateHtml: dateHtml,
+      jalaliWeekdayName: jalaliWeekdayName,
       monthOfDate: monthOfDate,
       shiftMonth: shiftMonth,
       filteredColumns: filteredColumns,
