@@ -241,7 +241,9 @@
       });
     });
     pendingInvoices.slice(0, 6).forEach(function (inv) {
-      var rem = Math.max(0, Number(inv.total_amount || inv.amount || 0) - (paidByInv[inv.id] || 0));
+      var invTotal = Number(inv.total_amount || inv.amount || 0);
+      var linkedAmount = Number(paidByInv[inv.id] || 0);
+      var rem = Math.max(0, invTotal - linkedAmount);
       rows.push({
         badge: 'ص',
         amount: rem,
@@ -249,7 +251,10 @@
         status: 'pending',
         statusLabel: 'در انتظار',
         note: inv.invoice_no ? 'صورت‌وضعیت ' + inv.invoice_no : '',
-        invoiceId: inv.id
+        invoiceId: inv.id,
+        invoiceNo: inv.invoice_no || '',
+        invoiceTotal: invTotal,
+        linkedAmount: linkedAmount
       });
     });
 
@@ -264,7 +269,10 @@
         '<span class="or-pill ' + pillCls + '">' + pillIc + '<span>' + esc(r.statusLabel) + '</span></span>' +
         (r.status === 'received'
           ? '<button type="button" class="or-btn-danger-outline" data-or-delete-pay="' + esc(r.payId || '') + '" aria-label="حذف این دریافتی">حذف دریافت</button>'
-          : '<button type="button" class="or-btn-gold-outline" data-or-focus-pay="' + esc(r.invoiceId || '') + '">ثبت دریافت</button>') +
+          : '<span class="or-receipt-actions">' +
+              '<button type="button" class="or-btn-gold-outline" data-or-focus-pay="' + esc(r.invoiceId || '') + '">ثبت دریافت</button>' +
+              '<button type="button" class="or-btn-danger-outline" data-or-delete-invoice="' + esc(r.invoiceId || '') + '" aria-label="حذف این صورت‌وضعیت">حذف صورت‌وضعیت</button>' +
+            '</span>') +
       '</div>';
     }).join('') : '<div class="or-card" style="text-align:center;color:var(--or-muted)">هنوز دریافتی‌ای ثبت نشده است.</div>';
 
@@ -314,6 +322,26 @@
         var inv = pay.invoice_id ? invoices.find(function (i) { return String(i.id) === String(pay.invoice_id); }) : null;
         var msg = 'این دریافتی ' + fmt(pay.amount) + ' تومان مورخ ' + slashDate(pay.pay_date) + ' حذف شود؟ مبلغ از مجموع دریافتی کم و مانده طلب شرکت دوباره زیاد می‌شود.' + (inv && inv.invoice_no ? ' صورت‌وضعیت ' + inv.invoice_no + ' دوباره در انتظار پرداخت می‌ماند.' : '');
         window.confirmAction('payment.delete', pay.id, msg);
+      });
+    });
+
+    wrap.querySelectorAll('[data-or-delete-invoice]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var invId = btn.getAttribute('data-or-delete-invoice');
+        var inv = invoices.find(function (x) { return String(x.id) === String(invId); });
+        if (!inv) return;
+        var linkedPays = payments.filter(function (p) { return String(p.invoice_id || '') === String(inv.id); });
+        var linkedAmount = linkedPays.reduce(function (s, p) { return s + (Number(p.amount) || 0); }, 0);
+        var invTotal = Number(inv.total_amount || inv.amount || 0);
+        var remain = Math.max(0, invTotal - linkedAmount);
+        var label = inv.invoice_no ? 'صورت‌وضعیت ' + inv.invoice_no : 'این صورت‌وضعیت';
+        if (linkedPays.length) {
+          if (b && b.toast) b.toast(label + ' دریافتی فعال/پرداخت لینک‌شده دارد و حذف نمی‌شود؛ اول دریافتی لینک‌شده را حذف کن.', 'error');
+          return;
+        }
+        if (typeof window.confirmAction !== 'function') return;
+        var msg = label + ' به مبلغ ' + fmt(invTotal) + ' تومان (مانده ' + fmt(remain) + ' تومان) حذف شود؟ ستون‌های این صورت‌وضعیت آزاد می‌شوند و می‌توانند در صورت‌وضعیت دیگری استفاده شوند.';
+        window.confirmAction('invoice.delete', inv.id, msg);
       });
     });
 

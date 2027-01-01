@@ -1252,3 +1252,23 @@ html.or-owner-active body .or-receipt-row button.or-btn-danger-outline {
     padding: 2px 4px !important; font-size: 9.5px !important;
   }
 }
+
+/* Invoice delete lives beside ثبت دریافت on pending owner receipt rows. */
+html.or-owner-active .or-receipt-actions {
+  display: inline-flex; align-items: center; gap: 5px;
+  flex: 0 1 auto; min-width: 0;
+}
+html.or-owner-active .or-receipt-actions button {
+  flex: 0 1 auto; min-width: 0; white-space: nowrap;
+}
+@media (max-width: 640px) {
+  html.or-owner-active .or-receipt-row:has(> .or-receipt-actions) {
+    flex-wrap: wrap !important; row-gap: 6px;
+  }
+  html.or-owner-active .or-receipt-row:has(> .or-receipt-actions) .or-receipt-actions {
+    flex: 1 1 100%; justify-content: flex-start;
+  }
+}
+@media (max-width: 375px) {
+  html.or-owner-active .or-receipt-actions { gap: 3px; }
+}
