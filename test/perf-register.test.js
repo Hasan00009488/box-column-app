@@ -22,9 +22,11 @@ test('register/date path is light', async () => {
   assert.match(app, /function acRegisteredCounts\(pid\)/);
   assert.match(app, /acPartInfo\(pid,p,counts\)/);
 
-  // Column create does not await the full state reload; draft survives it.
+  // Every successful action refreshes in the background instead of awaiting
+  // the full state reload; the column-register draft survives it.
   assert.match(app, /backgroundLoad:form\.dataset\.action==='column\.create'/);
-  assert.match(app, /if\(opts\.backgroundLoad\)\{ load\(\)\.catch/);
+  assert.match(app, /Refresh in the background:[\s\S]*?load\(\)\.catch\(\(\)=>\{\}\);/);
+  assert.doesNotMatch(app, /if\(opts\.backgroundLoad\)\{ load\(\)\.catch/);
   assert.match(app, /let regDraft=null/);
 
   // Whole-state cache write is deferred off the render path.

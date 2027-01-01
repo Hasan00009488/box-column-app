@@ -427,6 +427,10 @@ async function replayOfflineQueues() {
       await persist();
       throw e; // browser retries the sync event with its own backoff
     }
+    if (r.status === 409) {
+      let d409 = null; try { d409 = await r.clone().json(); } catch {}
+      if (d409 && /در حال انجام/.test(d409.error || '')) throw new Error('bsync pending 409');
+    }
     if (bsyncRetryable(r.status)) {
       if (r.status === 401) { await persist(); return { sent, auth: true }; }
       if (r.status >= 500) {

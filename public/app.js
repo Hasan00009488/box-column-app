@@ -340,6 +340,7 @@ const myPhotoQueue=()=>S?photoQueue().filter(i=>i.owner===S.me.email):[];
 const OFFLINE_CACHE_TTL_MS=48*60*60*1000;
 // Actions that can be recorded offline and replayed later (idempotent thanks to idempotency-key).
 const OFFLINE_QUEUEABLE=new Set(['column.create','column.update','column.status','expense.create','expense.update','attendance.upsert','note.create','note.update','phase.create','priority.create','project.create','project.update','payment.create','payment.delete','payout.create']);
+const ACTION_STALL_MS=8000;
 const ONLINE_ONLY_MSG='این عملیات نیاز به اینترنت دارد';
 const isLocalId=id=>typeof id==='string'&&id.startsWith('local-');
 const newLocalId=()=>'local-'+crypto.randomUUID();
@@ -622,6 +623,12 @@ async function syncQueue(){
         : await fetchTimeout('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':item.key,'x-box-app':'1'},body:JSON.stringify({type:item.type,payload}),cache:'no-store'},30000);
     }
     catch{ break; } // network error: retryable, keep queued
+    if(r.status===409){
+      // Same key already being processed by an earlier (stalled) attempt:
+      // keep queued and retry shortly instead of parking as failed.
+      let d409=null; try{ d409=await r.clone().json(); }catch{}
+      if(d409&&/در حال انجام/.test(d409.error||'')) break;
+    }
     if(isRetryableOfflineStatus(r.status)){
       if(r.status===401)needsAuthReload=true;
       if(r.status>=500){
@@ -994,6 +1001,7 @@ function openModal(html,extraClass=''){
   if(extraClass.includes('invoice-modal')) document.body.classList.add('printing-invoice');
 }
 let pendingColumnPhotos=[], lightboxState=null, quickPhotoTargetId=null;
+let editingColumnId=null, regFormDirty=false;
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape'){closeModal();return;}
   if(lightboxState){
@@ -1590,7 +1598,22 @@ async function action(type,payload={},opts={}){
   try{
     let r;
     const key=crypto.randomUUID();
-    try{ r=await fetchTimeout('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':key,'x-box-app':'1'},body:JSON.stringify({type,payload})},30000); }
+    try{
+      const fp=fetchTimeout('/api/action',{method:'POST',headers:{'content-type':'application/json','idempotency-key':key,'x-box-app':'1'},body:JSON.stringify({type,payload})},30000).then(resp=>({resp})).catch(err=>({err}));
+      let raced=await Promise.race([fp,new Promise(res=>setTimeout(()=>res(null),ACTION_STALL_MS))]);
+      if(raced===null){
+        if(OFFLINE_QUEUEABLE.has(type)){
+          // Network stalls (workshop wifi without upstream): queue now with
+          // the same key instead of freezing on submitting for 30s. A late
+          // response is deduped server-side by this idempotency key.
+          offlineMode=true;
+          return await queueOfflineAction(type,payload,key);
+        }
+        raced=await fp;
+      }
+      if(raced.err) throw raced.err;
+      r=raced.resp;
+    }
     catch(e){
       if(OFFLINE_QUEUEABLE.has(type)){
         // Same idempotency key is kept in the queue: if the request actually
@@ -1604,7 +1627,10 @@ async function action(type,payload={},opts={}){
     let d; try{d=await r.json();}catch{toast('پاسخ سرور کامل نرسید؛ صفحه را تازه کن و چک کن ثبت شده یا نه.','error');throw new Error('bad response');}
     if(!r.ok){toast(d.error||'خطا رخ داد','error');if(r.status===401||d.code==='PASSWORD_CHANGE_REQUIRED')await load();throw new Error(d.error);}
     if(type==='expense.update'||type==='expense.delete')editingExpenseId=null;if(type==='payment.update'||type==='payment.delete')editingPaymentId=null;if(!opts.suppressSuccessToast)toast(successMessage(type,payload,d.result),'success');
-    if(opts.backgroundLoad){ load().catch(()=>{}); } else { await load(); }
+    // Refresh in the background: the record is already saved server-side, so
+    // the form must free up (and the next entry must be allowed) immediately
+    // instead of waiting for the full state reload on slow connections.
+    load().catch(()=>{});
     return d.result;
   } finally {
     actionBusy=false;
@@ -1856,6 +1882,7 @@ window.openOwnerPortfolio=()=>{
 };
 window.go=(p,push=true)=>{
   if(columnOnly()&&!['columns','register'].includes(p)) p='columns';
+  editingColumnId=null; if(p==='register')regFormDirty=false;
   if(p!=='register')pendingColumnPhotos=[];
   page=p;
   rasinSaveRoute('#'+p);
@@ -1981,7 +2008,14 @@ function offlineQueueCard(){
     ${failedItemsHtml(failed)}
   </div>`;
 }
-let lastRenderedHtml='',lastRenderedPage='',lastRenderedMain=null;
+let lastRenderedHtml='',lastRenderedPage='',lastRenderedMain=null,lastRenderSwapped=true;
+function regFormPreserveNeeded(){
+  try{
+    if(!document.querySelector('#columnForm')) return false;
+    if(editingColumnId!=null) return true;
+    return page==='register'&&(regFormDirty||pendingColumnPhotos.length>0);
+  }catch{ return false; }
+}
 function render(){
   syncOwnerLayout();
   if(S&&columnOnly()&&!['columns','register'].includes(page)) page='columns';
@@ -1998,10 +2032,16 @@ function render(){
     if(window.__rasinOwnerUI&&window.__rasinOwnerUI.onAfterRender&&isPrimaryMe()){try{if(!appEl.querySelector('[data-or-panel]')&&(page==='payments'||page==='report'||page==='columns'))window.__rasinOwnerUI.onAfterRender(page);}catch{}}
     return;
   }
+  // A background load/sync must never wipe the column form the user is
+  // filling (edit form opened over another page, or a dirty create form):
+  // keep the live DOM node (values, photos, focus, scroll) and let the
+  // submit/navigation path re-render when the entry is done.
+  if(regFormPreserveNeeded()){ lastRenderSwapped=false; if(window.__pvHooks&&window.__pvHooks.onAfterRender)try{window.__pvHooks.onAfterRender(page,false);}catch{} return; }
   // Detach the personal home card so the very same node survives this render
   // instead of being destroyed and recreated (visible flicker).
   let preservedPersonalCard=null;
   try{ const pc=appEl&&appEl.querySelector('[data-pl-home-card="1"]'); if(pc&&isPrimaryMe()){ preservedPersonalCard=pc; pc.remove(); } }catch{}
+  lastRenderSwapped=true;
   appEl.innerHTML=nextHtml;
   lastRenderedHtml=nextHtml; lastRenderedPage=page; lastRenderedMain=appEl.querySelector('main');
   if(preservedPersonalCard&&page==='home'&&isPrimaryMe()){
@@ -2035,6 +2075,7 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) resumePe
 window.addEventListener('focus',()=>resumePendingSync());
 window.addEventListener('pageshow',()=>resumePendingSync());
 window.addEventListener('offline',()=>{ if(S&&!offlineMode){ offlineMode=true; render(); } });
+document.addEventListener('input',e=>{ try{ if(e.target&&e.target.closest&&e.target.closest('#columnForm')) regFormDirty=true; }catch{} });
 function attendanceTodayCard(){
   const today=todayJalali();
   const labels={present:'حاضر',absent:'غایب',half:'نیم‌روز'};
@@ -2195,7 +2236,7 @@ function registerPage(edit=null,draft=null){
     ${edit?'<button type="button" style="width:100%;margin-top:8px" data-ui="click:go" data-ui-args="[&quot;columns&quot;]">انصراف</button>':''}
   </form></main>`;
 }
-window.editColumn=id=>{const c=S.columns.find(x=>x.id===id);$('#app').innerHTML=offlineBanner()+registerPage(c);bindForms();window.scrollTo(0,0);};
+window.editColumn=id=>{const c=S.columns.find(x=>x.id===id);editingColumnId=id;regFormDirty=false;$('#app').innerHTML=offlineBanner()+registerPage(c);bindForms();window.scrollTo(0,0);};
 function filteredColumns(){
   const q=normalizeCode(search);
   const fm=faDigits(filters.month||'').trim().replace(/\//g,'-');
@@ -4710,6 +4751,7 @@ function bindForms(){
       try{
         const res=await action(form.dataset.action,data,{suppressSuccessToast:hasPendingPhotos,backgroundLoad:form.dataset.action==='column.create'});
         if(form.dataset.action==='column.create'){
+          editingColumnId=null; regFormDirty=false;
           safeSetStorage('lastColumn',JSON.stringify({project_id:data.project_id,phase_id:data.phase_id,priority_id:data.priority_id,work_date:data.work_date}));
           quickRegisterDate='';
           page='register';
@@ -4739,7 +4781,7 @@ function bindForms(){
               toast('ستون ثبت نشد؛ عکس‌ها نگه داشته شدند','error');
             }
           }
-        }
+        }else if(form.dataset.action==='column.update'){ editingColumnId=null; regFormDirty=false; render(); }
       }catch(_){} finally { if(btn&&btn.isConnected){btn.disabled=false;btn.innerHTML=btnHtml;} }
     };
   });
