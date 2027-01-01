@@ -59,12 +59,13 @@ function makeFakeIDB(store) {
 function makeSwCtx({ clients = [], fetchImpl }) {
   const store = new Map();
   const handlers = {};
+  const puts = [];
   const calls = [];
   const ctx = {
     console, setTimeout, clearTimeout, AbortController, URL, Headers, Response, Request,
     indexedDB: makeFakeIDB(store),
     caches: {
-      open: async () => ({ match: async () => null, put: async () => {}, delete: async () => {} }),
+      open: async () => ({ match: async () => null, put: async (req) => { puts.push(req); }, delete: async () => {} }),
       keys: async () => [],
       delete: async () => {},
     },
@@ -86,7 +87,7 @@ function makeSwCtx({ clients = [], fetchImpl }) {
     for (const fn of handlers.periodicsync || []) fn(ev);
     return p;
   };
-  return { ctx, store, calls, fire };
+  return { ctx, store, calls, fire, handlers, puts };
 }
 
 function seedState(store) {
@@ -245,4 +246,30 @@ test('worker parks a permanently rejected photo in the failed list instead of re
 
 test('notificationclick only opens same-origin app paths', () => {
   assert.match(swJs, /!rawTarget\.startsWith\('\/\/'\)/);
+});
+
+test('SW fetch bypasses /__personal/ (never cached, never respondWith) but still serves the app shell offline', async () => {
+  const { handlers, puts } = makeSwCtx({
+    clients: [],
+    fetchImpl: async () => ({ ...resp(200, { ok: true }), type: 'basic', clone() { return this; } }),
+  });
+  const fireFetch = (url) => {
+    let responded = null;
+    const ev = {
+      request: { method: 'GET', url, mode: 'cors' },
+      respondWith: (p) => { responded = p; },
+    };
+    for (const fn of handlers.fetch || []) fn(ev);
+    return responded;
+  };
+  // Owner-only assets stay session-gated: no SW handling at all, so nothing
+  // personal can be replayed from cache after logout or for another user.
+  assert.equal(fireFetch('https://app.example/__personal/personal.js?v=94'), null, '__personal bypasses the SW entirely');
+  assert.equal(fireFetch('https://app.example/__personal/owner-redesign.js?v=94'), null, 'owner redesign bypasses the SW entirely');
+  // The stable shell asset still gets cache-first handling with revalidation.
+  const shell = fireFetch('https://app.example/app.js?v=94');
+  assert.ok(shell, 'stable shell asset is handled by the SW');
+  const res = await shell;
+  assert.equal(res.status, 200);
+  assert.ok(puts.length >= 1, 'shell asset re-cached after revalidation (personal assets never are)');
 });

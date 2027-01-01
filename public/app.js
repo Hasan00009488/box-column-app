@@ -627,7 +627,7 @@ async function syncQueue(){
       // Same key already being processed by an earlier (stalled) attempt:
       // keep queued and retry shortly instead of parking as failed.
       let d409=null; try{ d409=await r.clone().json(); }catch{}
-      if(d409&&/در حال انجام/.test(d409.error||'')) break;
+      if(d409&&(d409.code==='IDEMPOTENCY_PENDING'||/در حال انجام/.test(d409.error||''))){ syncRetryDelayOverride=5000; break; }
     }
     if(isRetryableOfflineStatus(r.status)){
       if(r.status===401)needsAuthReload=true;
@@ -674,7 +674,7 @@ async function syncQueue(){
   if(failedCount){ rebuildOfflineView(); render(); }
   if(myPendingQueue().length) scheduleSyncRetry();
 }
-let syncRetryTimer=null, syncRetryAttempts=0;
+let syncRetryTimer=null, syncRetryAttempts=0, syncRetryDelayOverride=null;
 const OFFLINE_SERVER_FAIL_LIMIT=5;
 function clearSyncRetry(){ if(syncRetryTimer!=null){ clearTimeout(syncRetryTimer); syncRetryTimer=null; } }
 // After a retryable failure (network drop, timeout, 5xx) nothing else would
@@ -684,7 +684,11 @@ function clearSyncRetry(){ if(syncRetryTimer!=null){ clearTimeout(syncRetryTimer
 function scheduleSyncRetry(){
   if(syncRetryTimer!=null||!S) return;
   if(!myPendingQueue().length&&!myPhotoQueue().length) return;
-  const delay=Math.min(30000*Math.pow(2,syncRetryAttempts),300000);
+  // A 409-pending retry comes back quickly (5s): the earlier attempt is
+  // still inside the server's 60s pending window and will finish on its own,
+  // so waiting the full 30s base backoff only delayed the replay.
+  const delay=syncRetryDelayOverride!=null?syncRetryDelayOverride:Math.min(30000*Math.pow(2,syncRetryAttempts),300000);
+  syncRetryDelayOverride=null;
   syncRetryAttempts++;
   syncRetryTimer=setTimeout(()=>{ syncRetryTimer=null; return retryPendingSync(); },delay);
   requestBackgroundSync();
@@ -2075,7 +2079,11 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden) resumePe
 window.addEventListener('focus',()=>resumePendingSync());
 window.addEventListener('pageshow',()=>resumePendingSync());
 window.addEventListener('offline',()=>{ if(S&&!offlineMode){ offlineMode=true; render(); } });
-document.addEventListener('input',e=>{ try{ if(e.target&&e.target.closest&&e.target.closest('#columnForm')) regFormDirty=true; }catch{} });
+const markColumnFormDirty=e=>{ try{ if(e.target&&e.target.closest&&e.target.closest('#columnForm')) regFormDirty=true; }catch{} };
+document.addEventListener('input',markColumnFormDirty);
+// Some browsers fire only 'change' for <select>/date controls: the same
+// dirty flag must be set there too or a background render erases the choice.
+document.addEventListener('change',markColumnFormDirty);
 function attendanceTodayCard(){
   const today=todayJalali();
   const labels={present:'حاضر',absent:'غایب',half:'نیم‌روز'};
@@ -4751,21 +4759,27 @@ function bindForms(){
       try{
         const res=await action(form.dataset.action,data,{suppressSuccessToast:hasPendingPhotos,backgroundLoad:form.dataset.action==='column.create'});
         if(form.dataset.action==='column.create'){
-          editingColumnId=null; regFormDirty=false;
-          safeSetStorage('lastColumn',JSON.stringify({project_id:data.project_id,phase_id:data.phase_id,priority_id:data.priority_id,work_date:data.work_date}));
-          quickRegisterDate='';
-          page='register';
-          pendingColumnPhotos=hasPendingPhotos?pendingColumnPhotos:[];
-          render();
-          if(hasPendingPhotos){
-            const toUpload=pendingColumnPhotos.slice();
-            if(res&&res.id){
+          const savedColumnId=res&&res.id?res.id:null;
+          const toUpload=hasPendingPhotos?pendingColumnPhotos.slice():[];
+          if(savedColumnId){
+            editingColumnId=null; regFormDirty=false;
+            safeSetStorage('lastColumn',JSON.stringify({project_id:data.project_id,phase_id:data.phase_id,priority_id:data.priority_id,work_date:data.work_date}));
+            quickRegisterDate='';
+            page='register';
+            // Clear the pending photos BEFORE render(): with photos still
+            // queued, regFormPreserveNeeded() kept the just-submitted filled
+            // form alive, so the next entry started from the previous
+            // code/weight (risk of a wrong or duplicate registration). The
+            // copies in toUpload are queued durably right below.
+            pendingColumnPhotos=[];
+            render();
+            if(toUpload.length){
               // Queue durably first: closing the app mid-upload must not lose photos.
-              const queuedItems=await queueColumnPhotos(res.id,toUpload);
+              const queuedItems=await queueColumnPhotos(savedColumnId,toUpload);
               if(!queuedItems){
+                pendingColumnPhotos=toUpload;
                 toast('ستون ثبت شد ولی ذخیره عکس‌ها روی گوشی ممکن نشد؛ برنامه را نبندید و دوباره تلاش کنید','error');
               }else{
-                pendingColumnPhotos=[];
                 renderFormPhotoPreviews(null);
                 if(res.queued){
                   toast('ستون و عکس‌ها آفلاین ذخیره شدند؛ با اتصال اینترنت خودشان ارسال می‌شوند');
@@ -4777,9 +4791,18 @@ function bindForms(){
                   else toast('ستون ثبت شد ولی '+fmt(mine)+' عکس هنوز آپلود نشده و در صف ارسال مانده است؛ با اتصال اینترنت خودش ارسال می‌شود','error');
                 }
               }
-            }else{
-              toast('ستون ثبت نشد؛ عکس‌ها نگه داشته شدند','error');
             }
+          }else if(hasPendingPhotos){
+            // No id to attach the photos to (busy/offline-save failed): keep
+            // the form and its photos intact so nothing is silently lost.
+            toast('ستون ثبت نشد؛ عکس‌ها نگه داشته شدند','error');
+          }else{
+            editingColumnId=null; regFormDirty=false;
+            safeSetStorage('lastColumn',JSON.stringify({project_id:data.project_id,phase_id:data.phase_id,priority_id:data.priority_id,work_date:data.work_date}));
+            quickRegisterDate='';
+            page='register';
+            pendingColumnPhotos=[];
+            render();
           }
         }else if(form.dataset.action==='column.update'){ editingColumnId=null; regFormDirty=false; render(); }
       }catch(_){} finally { if(btn&&btn.isConnected){btn.disabled=false;btn.innerHTML=btnHtml;} }
@@ -9700,9 +9723,22 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
     };
   };
   var loaded = false;
+  var loading = false;
   function maybeLoadPersonal(){
-    if (loaded || !window.__rasinIsPrimaryOwner()) return;
-    loaded = true;
+    if (loaded || loading || !window.__rasinIsPrimaryOwner()) return;
+    loading = true;
+    var jsPending = 0;
+    var failed = false;
+    function assetFailed(el) {
+      // Cold-start offline (or a dropped request) must not stick: drop the
+      // failed element and reopen the gate so the MutationObserver retries
+      // after reconnect instead of waiting for a full page reload. The
+      // assets stay uncached (server sends private/no-store and the SW
+      // bypasses /__personal/), so this only re-asks the session-gated URL.
+      failed = true;
+      try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) {}
+      loading = false;
+    }
     var assets = [
       { type: 'css', href: '/__personal/personal.css?v=' + APP_SHELL_VERSION },
       { type: 'css', href: '/__personal/owner-redesign.css?v=' + APP_SHELL_VERSION },
@@ -9716,15 +9752,23 @@ function a11yEnhanceAll(){ try{ ensureAccessibleNames(document); enhanceModals()
         link.rel = 'stylesheet';
         link.href = a.href;
         link.setAttribute('data-owner-asset', '1');
+        link.onerror = (function (el) { return function () { assetFailed(el); }; })(link);
         document.head.appendChild(link);
       } else {
+        jsPending++;
         var sc = document.createElement('script');
         sc.src = a.src;
         sc.defer = true;
         sc.setAttribute('data-owner-asset', '1');
+        sc.onerror = (function (el) { return function () { assetFailed(el); }; })(sc);
+        sc.onload = function () {
+          jsPending--;
+          if (jsPending <= 0 && !failed) { loaded = true; loading = false; }
+        };
         document.body.appendChild(sc);
       }
     }
+    if (!jsPending) { loaded = true; loading = false; }
   }
   var mo = new MutationObserver(function(){
     if (window.__rasinIsPrimaryOwner()) maybeLoadPersonal();

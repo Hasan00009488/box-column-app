@@ -9,9 +9,15 @@ test('column photos are queued durably before upload and confirmed by server', a
   const app = await readFile('public/app.js', 'utf8');
   assert.match(app, /PHOTO_QUEUE_KEY='rasin_photo_queue_v1'/);
   assert.match(app, /OFFLINE_KV_KEYS=\[[^\]]*PHOTO_QUEUE_KEY\]/);
-  const queueAt = app.indexOf('await queueColumnPhotos(res.id,toUpload)');
-  const clearAt = app.indexOf('pendingColumnPhotos=[];', queueAt);
-  assert.ok(queueAt > 0 && clearAt > queueAt, 'photos must be queued before pending list is cleared');
+  // Critique round 2: the pending list is cleared BEFORE render() so the
+  // preserve guard cannot keep the just-submitted filled form, but the
+  // photos are copied first and queued durably before any upload starts.
+  const copyAt = app.indexOf('pendingColumnPhotos.slice()');
+  const clearAt = app.indexOf('pendingColumnPhotos=[];', copyAt);
+  const queueAt = app.indexOf('await queueColumnPhotos(savedColumnId,toUpload)');
+  const flushAt = app.indexOf('await flushPhotoQueue()', queueAt);
+  assert.ok(copyAt > 0 && clearAt > copyAt && queueAt > clearAt && flushAt > queueAt,
+    'photos copied before the pending list is cleared, then queued durably before upload');
   assert.match(app, /suppressSuccessToast:hasPendingPhotos/);
   assert.match(app, /if\(!d\.photo\|\|!d\.photo\.id\) throw/);
   assert.match(app, /syncQueue\(\)\.then\(\(\)=>flushPhotoQueue\(\)\)/);

@@ -273,3 +273,22 @@ test('PWA service worker fallback is untouched and APK 3.4 is the required shell
 test('native ticket replay carries the stable idempotency key', () => {
   assert.match(job, /ticketBody\.put\("idempotencyKey", key\)/);
 });
+
+test('native replay keeps a 409 idempotency-pending item queued (retry, never park) in both ops and photos', () => {
+  const helper = extract(job, 'private static boolean isIdempotencyPending', 'private static String errorMessage');
+  assert.match(helper, /resp\.status != 409/);
+  assert.match(helper, /IDEMPOTENCY_PENDING/);
+  assert.match(helper, /در حال انجام/, 'Persian fallback kept for older servers');
+  assert.doesNotMatch(helper, /bumpOpAttempts|bumpPhotoAttempts|recordFailed|removeOp|removePhoto/);
+  const retryChecks = job.split('if (isIdempotencyPending(resp)) return RESULT_RETRY;').length - 1;
+  assert.equal(retryChecks, 2, 'pending check exists in both replayOps and replayPhotos');
+  // The pending check must win over the permanent-failure branch in each loop.
+  for (const marker of ['private int replayOps', 'private int replayPhotos']) {
+    const start = job.indexOf(marker);
+    assert.ok(start > 0, marker + ' exists');
+    const seg = job.slice(start, start + 6000);
+    const pendingAt = seg.indexOf('isIdempotencyPending(resp)) return RESULT_RETRY');
+    const parkAt = seg.indexOf('if (resp.status >= 400)');
+    assert.ok(pendingAt > 0 && parkAt > 0 && pendingAt < parkAt, marker + ': pending retry is checked before the >=400 park branch');
+  }
+});

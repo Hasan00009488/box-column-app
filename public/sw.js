@@ -429,7 +429,7 @@ async function replayOfflineQueues() {
     }
     if (r.status === 409) {
       let d409 = null; try { d409 = await r.clone().json(); } catch {}
-      if (d409 && /در حال انجام/.test(d409.error || '')) throw new Error('bsync pending 409');
+      if (d409 && (d409.code === 'IDEMPOTENCY_PENDING' || /در حال انجام/.test(d409.error || ''))) throw new Error('bsync pending 409');
     }
     if (bsyncRetryable(r.status)) {
       if (r.status === 401) { await persist(); return { sent, auth: true }; }

@@ -41,5 +41,5 @@ test('APK WebView gets a clear camera hint and honest button label', async () =>
     'browser/PWA keeps the direct-camera label');
   // Durable photo queue from PR #5 must stay intact.
   assert.match(app, /PHOTO_QUEUE_KEY='rasin_photo_queue_v1'/);
-  assert.match(app, /await queueColumnPhotos\(res\.id,toUpload\)/);
+  assert.match(app, /await queueColumnPhotos\(savedColumnId,toUpload\)/);
 });

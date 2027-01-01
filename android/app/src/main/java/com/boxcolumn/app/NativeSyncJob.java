@@ -39,6 +39,9 @@ import java.util.UUID;
  * - network errors, 408, 429 and 5xx: retry with JobScheduler exponential
  *   backoff (30s base). 5xx failures are counted per item and parked into
  *   the failed outcomes after 5 attempts instead of blocking the queue.
+ * - 409 with the idempotency-pending code (an earlier attempt with the
+ *   same key is still being processed): retry later via JobScheduler
+ *   backoff, without parking the item or counting a 5xx attempt.
  * - other 4xx (permanent): park the item into the failed outcomes and move
  *   on to the next item.
  * - a live page owns replay while it is open (page-seen timestamp), so the
@@ -173,6 +176,7 @@ public class NativeSyncJob extends JobService {
                 return RESULT_RETRY;
             }
             if (resp.status == 401) return RESULT_STOP;
+            if (isIdempotencyPending(resp)) return RESULT_RETRY;
             if (isRetryable(resp.status)) {
                 if (resp.status >= 500) {
                     int attempts = NativeSyncStore.bumpOpAttempts(this, key);
@@ -243,6 +247,7 @@ public class NativeSyncJob extends JobService {
                 return RESULT_RETRY;
             }
             if (resp.status == 401) return RESULT_STOP;
+            if (isIdempotencyPending(resp)) return RESULT_RETRY;
             if (isRetryable(resp.status)) {
                 if (resp.status >= 500) {
                     int attempts = NativeSyncStore.bumpPhotoAttempts(this, key);
@@ -333,6 +338,16 @@ public class NativeSyncJob extends JobService {
 
     private static boolean isRetryable(int status) {
         return status == 408 || status == 429 || status >= 500;
+    }
+
+    // Same idempotency key already being processed by an earlier attempt
+    // (server pending window, 60s): keep the item queued and retry later.
+    // Never park it as failed and never burn a 5xx attempt. The structured
+    // code is preferred; the Persian text is the fallback for older servers.
+    private static boolean isIdempotencyPending(Resp resp) {
+        if (resp.status != 409 || resp.body == null) return false;
+        return resp.body.contains("IDEMPOTENCY_PENDING")
+                || resp.body.contains("در حال انجام");
     }
 
     private static String errorMessage(Resp resp) {
